@@ -613,11 +613,29 @@ func TestSubAgentTool_ConcurrentParents(t *testing.T) {
 	}
 }
 
-func TestRegistry_PersistAndLoad(t *testing.T) {
-	sessionID := "sess-persist"
-	parent := agent.New("persist-parent")
+func scopedRegistry(t *testing.T) (*registry, *agent.Agent, string) {
+	t.Helper()
 	r := newRegistry()
+	parent := agent.New("parent-" + t.Name())
+	sessionID := "session-" + t.Name()
 	r.onSessionAttached(parent.ID, sessionID)
+	return r, parent, sessionID
+}
+
+// reloadRegistry reads the session file back the way a restart would, with the
+// same parent bound to the same session.
+func reloadRegistry(t *testing.T, parent *agent.Agent, sessionID string) *registry {
+	t.Helper()
+	loaded := newRegistry()
+	if err := loaded.init(); err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	loaded.onSessionAttached(parent.ID, sessionID)
+	return loaded
+}
+
+func TestRegistry_PersistAndLoad(t *testing.T) {
+	r, parent, sessionID := scopedRegistry(t)
 	sa, err := r.spawn("persist-1", "sub-agent", []string{"todo-9"}, false, parent)
 	if err != nil {
 		t.Fatalf("spawn: %v", err)
@@ -633,11 +651,7 @@ func TestRegistry_PersistAndLoad(t *testing.T) {
 		t.Fatalf("subagents %s.json not written: %v", sessionID, err)
 	}
 
-	loaded := newRegistry()
-	if err := loaded.init(); err != nil {
-		t.Fatalf("load: %v", err)
-	}
-	loaded.onSessionAttached(parent.ID, sessionID)
+	loaded := reloadRegistry(t, parent, sessionID)
 	got, ok := loaded.get("persist-1", parent)
 	if !ok {
 		t.Fatal("persisted subagent not loaded")
@@ -655,21 +669,14 @@ func TestRegistry_PersistAndLoad(t *testing.T) {
 }
 
 func TestRegistry_LoadInterruptsRunning(t *testing.T) {
-	sessionID := "sess-interrupt"
-	parent := agent.New("interrupt-parent")
-	r := newRegistry()
-	r.onSessionAttached(parent.ID, sessionID)
+	r, parent, sessionID := scopedRegistry(t)
 	sa, err := r.spawn("interrupt-1", "sub-agent", nil, true, parent)
 	if err != nil {
 		t.Fatalf("spawn: %v", err)
 	}
 	r.start(sa)
 
-	loaded := newRegistry()
-	if err := loaded.init(); err != nil {
-		t.Fatalf("load: %v", err)
-	}
-	loaded.onSessionAttached(parent.ID, sessionID)
+	loaded := reloadRegistry(t, parent, sessionID)
 	got, ok := loaded.get("interrupt-1", parent)
 	if !ok {
 		t.Fatal("running subagent not loaded")
