@@ -1,6 +1,7 @@
 package vfs
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -916,4 +917,89 @@ func TestConcurrentAccess(t *testing.T) {
 		}(i)
 	}
 	wg.Wait()
+}
+
+func TestSymlinkedRootResolves(t *testing.T) {
+	base := t.TempDir()
+	real := filepath.Join(base, "real")
+	if err := os.MkdirAll(filepath.Join(real, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(real, "sub", "hello.txt"), []byte("hi"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(base, "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+
+	fs, err := New(link, Options{})
+	if err != nil {
+		t.Fatalf("New through symlinked root: %v", err)
+	}
+
+	phys, err := fs.Resolve("sub/hello.txt")
+	if err != nil {
+		t.Fatalf("resolve relative path under symlinked root: %v", err)
+	}
+	// Resolved paths come back in the spelling the caller used for the root.
+	want := filepath.Join(link, "sub", "hello.txt")
+	if phys != want {
+		t.Fatalf("resolve = %q, want %q", phys, want)
+	}
+	if got := fs.Virtual(phys); got != "sub/hello.txt" {
+		t.Fatalf("virtual = %q, want %q", got, "sub/hello.txt")
+	}
+	// The fully resolved spelling must map back to the same vpath.
+	resolvedSpelling := filepath.Join(canonical(real), "sub", "hello.txt")
+	if got := fs.Virtual(resolvedSpelling); got != "sub/hello.txt" {
+		t.Fatalf("virtual of resolved spelling = %q, want %q", got, "sub/hello.txt")
+	}
+
+	if _, err := fs.Resolve(want); err != nil {
+		t.Fatalf("resolve absolute symlinked path: %v", err)
+	}
+	if _, err := fs.Resolve(resolvedSpelling); err != nil {
+		t.Fatalf("resolve absolute resolved path: %v", err)
+	}
+
+	data, _, err := fs.ReadBytesCtx(context.Background(), "sub/hello.txt")
+	if err != nil {
+		t.Fatalf("read through symlinked root: %v", err)
+	}
+	if string(data) != "hi" {
+		t.Fatalf("content = %q, want %q", data, "hi")
+	}
+
+	outside := filepath.Join(base, "outside.txt")
+	if err := os.WriteFile(outside, []byte("no"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fs.Resolve(outside); err == nil {
+		t.Fatal("path outside a symlinked root should still be rejected")
+	}
+}
+
+func TestSymlinkedProjectRootResolves(t *testing.T) {
+	base := t.TempDir()
+	workspace := filepath.Join(base, "workspace")
+	realProject := filepath.Join(base, "state")
+	if err := os.MkdirAll(workspace, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(realProject, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(base, "state-link")
+	if err := os.Symlink(realProject, link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+
+	fs := newProjectVFS(t, workspace, link)
+	if _, err := fs.Write(PlansDir+"/plan.md", []byte("plan")); err != nil {
+		t.Fatalf("write into symlinked project root: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(realProject, "plans", "plan.md")); err != nil {
+		t.Fatalf("expected file under the real project root: %v", err)
+	}
 }

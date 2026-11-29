@@ -22,15 +22,18 @@ type Options struct {
 
 type VFS struct {
 	root        string
+	canonRoot   string
 	scope       string
 	wscope      string
 	writeOnly   string
 	projectRoot string
-	mu          sync.RWMutex
-	snapshots   *snapshotStore
-	ignorer     *Ignorer
-	hooks       vfsHooks
-	log         *logger.Logger
+	// canonProjectRoot is projectRoot with every symlink resolved.
+	canonProjectRoot string
+	mu               sync.RWMutex
+	snapshots        *snapshotStore
+	ignorer          *Ignorer
+	hooks            vfsHooks
+	log              *logger.Logger
 }
 
 func New(root string, opts Options) (*VFS, error) {
@@ -48,6 +51,7 @@ func New(root string, opts Options) (*VFS, error) {
 	if !fi.IsDir() {
 		return nil, fmt.Errorf("vfs: root %q is not a directory", abs)
 	}
+	root = filepath.Clean(abs)
 	projectRoot := ""
 	if opts.ProjectRoot != "" {
 		if resolved, err := filepath.Abs(opts.ProjectRoot); err == nil {
@@ -55,13 +59,71 @@ func New(root string, opts Options) (*VFS, error) {
 		}
 	}
 	return &VFS{
-		root:        filepath.Clean(abs),
-		projectRoot: projectRoot,
-		snapshots:   newSnapshotStore(opts.SnapshotPath, filepath.Clean(abs), opts.Log),
-		ignorer:     newIgnorer(filepath.Clean(abs)),
-		hooks:       newHooks(),
-		log:         opts.Log,
+		root:             root,
+		canonRoot:        canonical(root),
+		projectRoot:      projectRoot,
+		canonProjectRoot: canonical(projectRoot),
+		snapshots:        newSnapshotStore(opts.SnapshotPath, root, opts.Log),
+		ignorer:          newIgnorer(root),
+		hooks:            newHooks(),
+		log:              opts.Log,
 	}, nil
+}
+
+// canonical resolves every symlink in path, keeping any trailing components
+// that do not exist yet. It returns the cleaned absolute path unchanged when
+// nothing can be resolved.
+func canonical(path string) string {
+	if path == "" {
+		return ""
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		abs = path
+	}
+	abs = filepath.Clean(abs)
+	var rest []string
+	probe := abs
+	for {
+		if resolved, err := filepath.EvalSymlinks(probe); err == nil {
+			return filepath.Clean(filepath.Join(resolved, filepath.Join(rest...)))
+		}
+		parent := filepath.Dir(probe)
+		if parent == probe {
+			return abs
+		}
+		rest = append([]string{filepath.Base(probe)}, rest...)
+		probe = parent
+	}
+}
+
+// rebase rewrites a path that sits under from so that it sits under to. It is
+// how a symlink-resolved path is put back into the spelling the caller used
+// for the workspace root, which every containment check below compares
+// against.
+func rebase(path, from, to string) (string, bool) {
+	if from == "" || to == "" || from == to {
+		return path, false
+	}
+	if path == from {
+		return to, true
+	}
+	if rest := strings.TrimPrefix(path, from+string(filepath.Separator)); rest != path {
+		return filepath.Join(to, rest), true
+	}
+	return path, false
+}
+
+// unresolve maps a symlink-resolved path back onto the workspace or project
+// root as the caller spelled it. Paths outside both are returned untouched.
+func (v *VFS) unresolve(phys string) string {
+	if mapped, ok := rebase(phys, v.canonRoot, v.root); ok {
+		return mapped
+	}
+	if mapped, ok := rebase(phys, v.canonProjectRoot, v.projectRoot); ok {
+		return mapped
+	}
+	return phys
 }
 
 func (v *VFS) Root() string {
@@ -80,13 +142,15 @@ func (v *VFS) Scoped(relScope string) (*VFS, error) {
 		return nil, err
 	}
 	return &VFS{
-		root:        v.root,
-		scope:       clean,
-		projectRoot: v.projectRoot,
-		snapshots:   v.snapshots,
-		ignorer:     v.ignorer,
-		hooks:       v.hooks,
-		log:         v.log,
+		root:             v.root,
+		canonRoot:        v.canonRoot,
+		scope:            clean,
+		projectRoot:      v.projectRoot,
+		canonProjectRoot: v.canonProjectRoot,
+		snapshots:        v.snapshots,
+		ignorer:          v.ignorer,
+		hooks:            v.hooks,
+		log:              v.log,
 	}, nil
 }
 
@@ -102,13 +166,15 @@ func (v *VFS) WriteScope(relScope string) (*VFS, error) {
 		return nil, err
 	}
 	return &VFS{
-		root:        v.root,
-		wscope:      clean,
-		projectRoot: v.projectRoot,
-		snapshots:   v.snapshots,
-		ignorer:     v.ignorer,
-		hooks:       v.hooks,
-		log:         v.log,
+		root:             v.root,
+		canonRoot:        v.canonRoot,
+		wscope:           clean,
+		projectRoot:      v.projectRoot,
+		canonProjectRoot: v.canonProjectRoot,
+		snapshots:        v.snapshots,
+		ignorer:          v.ignorer,
+		hooks:            v.hooks,
+		log:              v.log,
 	}, nil
 }
 
@@ -216,7 +282,7 @@ func (v *VFS) resolve(vpath string, ctx context.Context) (string, error) {
 }
 
 func (v *VFS) Virtual(ppath string) string {
-	clean := filepath.Clean(ppath)
+	clean := v.unresolve(filepath.Clean(ppath))
 	if v.projectRoot != "" {
 		base := filepath.Clean(v.projectRoot)
 		if rel, err := filepath.Rel(base, clean); err == nil && rel != ".." &&
@@ -247,7 +313,7 @@ func (v *VFS) evalWithinRootCtx(ctx context.Context, phys string) (string, error
 	for {
 		resolved, err := filepath.EvalSymlinks(probe)
 		if err == nil {
-			full := filepath.Clean(filepath.Join(resolved, filepath.Join(rest...)))
+			full := v.unresolve(filepath.Clean(filepath.Join(resolved, filepath.Join(rest...))))
 			if !v.within(full) {
 				req := AccessRequest{Op: OpResolve, Path: full, Ctx: ctx}
 				verdict := v.checkAccess(req)

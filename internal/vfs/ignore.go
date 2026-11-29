@@ -26,11 +26,9 @@ func isGlobalWritable(abs string) bool {
 	if err != nil || home == "" {
 		return false
 	}
-	if resolved, err := filepath.EvalSymlinks(home); err == nil {
-		home = resolved
-	}
+	home = canonical(home)
 	base := filepath.Join(home, config.GlobalConfigDirName)
-	clean := filepath.Clean(abs)
+	clean := canonical(abs)
 	if clean == filepath.Join(base, config.GlobalConfigFileName) {
 		return true
 	}
@@ -39,8 +37,8 @@ func isGlobalWritable(abs string) bool {
 }
 
 func isTempStorePath(abs string) bool {
-	root := filepath.Join(os.TempDir(), "pegg")
-	clean := filepath.Clean(abs)
+	root := canonical(filepath.Join(os.TempDir(), "pegg"))
+	clean := canonical(abs)
 	return clean == root || strings.HasPrefix(clean, root+string(filepath.Separator))
 }
 
