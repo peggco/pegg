@@ -97,12 +97,25 @@ func ProjectRootFor(dir string) (string, bool, error) {
 	return filepath.Join(global, "projects", WorkspaceKey(abs)), true, nil
 }
 
+// WorkspaceKey derives the stable per-project key used to name a workspace's
+// directory under the global project state.
+//
+// Symlinks are resolved first, so the same directory reached through different
+// paths maps to one key: on macOS /tmp and /private/tmp name the same place,
+// and checkouts commonly sit behind a symlink. resolveProjectRoot keys off
+// os.Getwd, which is already symlink-free, while ProjectRootFor takes a path
+// from its caller (an editor over ACP, say) — without this the two entry
+// points could disagree and split one project's state in two.
 func WorkspaceKey(dir string) string {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
 		abs = dir
 	}
-	sum := sha256.Sum256([]byte(filepath.Clean(abs)))
+	abs = filepath.Clean(abs)
+	if resolved, err := filepath.EvalSymlinks(abs); err == nil {
+		abs = resolved
+	}
+	sum := sha256.Sum256([]byte(abs))
 	return hex.EncodeToString(sum[:])[:16]
 }
 

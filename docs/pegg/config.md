@@ -30,8 +30,10 @@ Project data normally lives in `<project>/.pegg/` so it can be committed with
 the repository. When that directory cannot be created — a read-only mount, a
 sandboxed process, or a working directory such as `/` — Pegg keeps running and
 stores the same data in `~/.pegg/projects/<workspace-key>/` instead. The
-workspace key is derived from the absolute working directory, so the data
-stays separated per project. Pegg logs the relocation once at startup.
+workspace key is derived from the absolute working directory with symlinks
+resolved, so the data stays separated per project and one project reached
+through different paths (on macOS `/tmp` and `/private/tmp`, or a symlinked
+checkout) maps to a single key. Pegg logs the relocation once at startup.
 
 `pegg files` prints every resolved path and whether it exists.
 

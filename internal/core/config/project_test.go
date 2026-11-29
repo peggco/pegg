@@ -97,3 +97,21 @@ func TestWorkspaceKeyIsStable(t *testing.T) {
 		t.Fatal("different directories must produce different keys")
 	}
 }
+
+func TestWorkspaceKeyResolvesSymlinks(t *testing.T) {
+	real := t.TempDir()
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	if got, want := WorkspaceKey(link), WorkspaceKey(real); got != want {
+		t.Fatalf("key via symlink = %q, want %q", got, want)
+	}
+}
+
+func TestWorkspaceKeyHandlesMissingDirectory(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "does-not-exist")
+	if key := WorkspaceKey(missing); len(key) != 16 {
+		t.Fatalf("key = %q, want 16 characters", key)
+	}
+}
