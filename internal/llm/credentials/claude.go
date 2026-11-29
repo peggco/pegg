@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -22,14 +23,33 @@ const (
 	refreshSkew = 60 * time.Second
 )
 
+// claudeSource records where a set of credentials was read from, so a refreshed
+// token is written back to the same place.
+type claudeSource int
+
+const (
+	claudeSourceFile claudeSource = iota
+	claudeSourceKeychain
+)
+
 type Claude struct {
 	path     string
 	tokenURL string
+	// keychain is the macOS login keychain item Claude Code uses there; nil on
+	// platforms that have none.
+	keychain claudeKeychain
 	mu       sync.Mutex
 }
 
 func NewClaude() *Claude {
-	return &Claude{path: claudeCredentialsPath(), tokenURL: claudeTokenURL}
+	c := &Claude{path: claudeCredentialsPath(), tokenURL: claudeTokenURL}
+	// An explicit CLAUDE_CONFIG_DIR names the credentials file to use, so honour
+	// it exactly. Otherwise fall back to the macOS login keychain, which is
+	// where Claude Code keeps its credentials on that platform.
+	if strings.TrimSpace(os.Getenv("CLAUDE_CONFIG_DIR")) == "" {
+		c.keychain = newClaudeKeychain()
+	}
+	return c
 }
 
 func claudeCredentialsPath() string {
@@ -48,8 +68,8 @@ func (c *Claude) AccessToken(ctx context.Context) (string, error) {
 	defer c.mu.Unlock()
 
 	var token string
-	err := lockFile(c.path+".lock", func() error {
-		root, oauth, err := c.load()
+	err := c.withLock(func() error {
+		root, oauth, source, err := c.load()
 		if err != nil {
 			return err
 		}
@@ -72,7 +92,7 @@ func (c *Claude) AccessToken(ctx context.Context) (string, error) {
 			}
 			oauth["expiresAt"] = jsonInt(expiryValue(tokens.ExpiresIn, unitMs))
 			root["claudeAiOauth"] = marshalRaw(oauth)
-			if err := c.save(root); err != nil {
+			if err := c.save(root, source); err != nil {
 				return err
 			}
 		}
@@ -88,8 +108,8 @@ func (c *Claude) AccessToken(ctx context.Context) (string, error) {
 func (c *Claude) Refresh(ctx context.Context) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return lockFile(c.path+".lock", func() error {
-		root, oauth, err := c.load()
+	return c.withLock(func() error {
+		root, oauth, source, err := c.load()
 		if err != nil {
 			return err
 		}
@@ -108,12 +128,12 @@ func (c *Claude) Refresh(ctx context.Context) error {
 		}
 		oauth["expiresAt"] = jsonInt(expiryValue(tokens.ExpiresIn, unitMs))
 		root["claudeAiOauth"] = marshalRaw(oauth)
-		return c.save(root)
+		return c.save(root, source)
 	})
 }
 
 func (c *Claude) Status() Status {
-	_, oauth, err := c.load()
+	_, oauth, _, err := c.load()
 	if err != nil {
 		return Status{Provider: "claude"}
 	}
@@ -127,7 +147,43 @@ func (c *Claude) Status() Status {
 	}
 }
 
-func (c *Claude) load() (map[string]json.RawMessage, map[string]json.RawMessage, error) {
+// withLock serializes reads and refreshes across processes. The lock file sits
+// next to the credentials file on every platform, including the macOS keychain
+// path, so concurrent refreshes cannot overwrite each other either way.
+func (c *Claude) withLock(fn func() error) error {
+	lock := c.path + ".lock"
+	if err := os.MkdirAll(filepath.Dir(lock), 0o700); err != nil {
+		return fmt.Errorf("credentials: create claude config dir: %w", err)
+	}
+	return lockFile(lock, fn)
+}
+
+// load reads the credentials from .credentials.json, falling back to the macOS
+// login keychain when the file is missing or carries no usable OAuth block.
+// The returned source says where they came from.
+func (c *Claude) load() (map[string]json.RawMessage, map[string]json.RawMessage, claudeSource, error) {
+	root, oauth, fileErr := c.loadFile()
+	if fileErr == nil && hasClaudeOAuth(oauth) {
+		return root, oauth, claudeSourceFile, nil
+	}
+	if c.keychain != nil {
+		kcRoot, kcOAuth, kcErr := c.loadKeychain()
+		if kcErr == nil && hasClaudeOAuth(kcOAuth) {
+			return kcRoot, kcOAuth, claudeSourceKeychain, nil
+		}
+		// Report a keychain failure only when the file had nothing to offer,
+		// so a broken keychain item cannot mask working file credentials.
+		if fileErr != nil && kcErr != nil && !errors.Is(kcErr, ErrNotLoggedIn) {
+			return nil, nil, claudeSourceKeychain, kcErr
+		}
+	}
+	if fileErr != nil {
+		return nil, nil, claudeSourceFile, fileErr
+	}
+	return root, oauth, claudeSourceFile, nil
+}
+
+func (c *Claude) loadFile() (map[string]json.RawMessage, map[string]json.RawMessage, error) {
 	data, err := os.ReadFile(c.path)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -135,6 +191,18 @@ func (c *Claude) load() (map[string]json.RawMessage, map[string]json.RawMessage,
 		}
 		return nil, nil, fmt.Errorf("credentials: read claude credentials: %w", err)
 	}
+	return parseClaudeCredentials(data)
+}
+
+func (c *Claude) loadKeychain() (map[string]json.RawMessage, map[string]json.RawMessage, error) {
+	data, err := c.keychain.Load()
+	if err != nil {
+		return nil, nil, err
+	}
+	return parseClaudeCredentials(data)
+}
+
+func parseClaudeCredentials(data []byte) (map[string]json.RawMessage, map[string]json.RawMessage, error) {
 	var root map[string]json.RawMessage
 	if err := json.Unmarshal(data, &root); err != nil {
 		return nil, nil, fmt.Errorf("credentials: parse claude credentials: %w", err)
@@ -148,7 +216,23 @@ func (c *Claude) load() (map[string]json.RawMessage, map[string]json.RawMessage,
 	return root, oauth, nil
 }
 
-func (c *Claude) save(root map[string]json.RawMessage) error {
+func hasClaudeOAuth(oauth map[string]json.RawMessage) bool {
+	return rawString(oauth, "accessToken") != "" || rawString(oauth, "refreshToken") != ""
+}
+
+// save writes the credentials back to wherever they were read from, so a token
+// refreshed out of the keychain is never spilled to disk in plain text.
+func (c *Claude) save(root map[string]json.RawMessage, source claudeSource) error {
+	if source == claudeSourceKeychain {
+		if c.keychain == nil {
+			return fmt.Errorf("credentials: no claude keychain available")
+		}
+		data, err := json.Marshal(root)
+		if err != nil {
+			return fmt.Errorf("credentials: marshal claude credentials: %w", err)
+		}
+		return c.keychain.Save(data)
+	}
 	data, err := json.MarshalIndent(root, "", "  ")
 	if err != nil {
 		return fmt.Errorf("credentials: marshal claude credentials: %w", err)
