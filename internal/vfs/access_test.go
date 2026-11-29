@@ -44,24 +44,38 @@ func TestAccessDefaultDeniesEscape(t *testing.T) {
 
 func TestAccessFilterCanAllowEscape(t *testing.T) {
 	fs := newTestFS(t)
+	// Use an out-of-bounds path this test owns rather than a system path such
+	// as /etc/passwd: resolution reports canonical paths, and on macOS /etc is
+	// a symlink to /private/etc, so a hard-coded system path would assert the
+	// host's filesystem layout instead of the access filter's behaviour.
+	outside := filepath.Join(filepath.Dir(fs.Root()), "outside.txt")
+	if err := os.WriteFile(outside, []byte("outside\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dir, err := filepath.EvalSymlinks(filepath.Dir(outside))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(dir, filepath.Base(outside))
+
 	fs.OnAccessCheck(func(req AccessRequest, verdict AccessVerdict) AccessVerdict {
 		if req.Op != OpResolve {
 			t.Errorf("expected OpResolve, got %q", req.Op)
 		}
-		if req.Path != "/etc/passwd" {
-			t.Errorf("expected path /etc/passwd, got %q", req.Path)
+		if req.Path != want {
+			t.Errorf("expected path %s, got %q", want, req.Path)
 		}
 		verdict.Allow = true
 		verdict.Err = nil
 		return verdict
 	})
 
-	path, err := fs.ResolveCtx(context.Background(), "/etc/passwd")
+	path, err := fs.ResolveCtx(context.Background(), outside)
 	if err != nil {
 		t.Fatalf("ResolveCtx with allowing filter: %v", err)
 	}
-	if path != "/etc/passwd" {
-		t.Fatalf("path = %q, want /etc/passwd", path)
+	if path != want {
+		t.Fatalf("path = %q, want %q", path, want)
 	}
 }
 
