@@ -94,10 +94,19 @@ regular API key for the `pegg-forever` provider.
 
 | Provider | Signs in with | Credentials |
 |---|---|---|
-| `claude` | `claude` (Claude Code) | `~/.claude/.credentials.json` (or `$CLAUDE_CONFIG_DIR`) |
+| `claude` | `claude` (Claude Code) | `~/.claude/.credentials.json` (or `$CLAUDE_CONFIG_DIR`); on macOS the `Claude Code-credentials` login keychain item |
 | `codex` | `codex` | `~/.codex/auth.json` (or `$CODEX_HOME`) |
 | `cline` | `cline auth` | `~/.cline/data/settings/providers.json` (or `$CLINE_DATA_DIR`) |
 | `cline-pass` | `cline auth` (ClinePass) | `~/.cline/data/settings/providers.json` |
+
+On macOS, Claude Code keeps its credentials in the login keychain rather than in
+`.credentials.json`. Pegg reads the file first and falls back to the
+`Claude Code-credentials` keychain item (through `/usr/bin/security`) when the
+file is missing or holds no OAuth block. A token refreshed from the keychain is
+written back to the keychain, never to disk, so macOS needs no extra setup. The
+keychain may ask you to allow access the first time. Setting `CLAUDE_CONFIG_DIR`
+pins Pegg to that directory's `.credentials.json` and turns the keychain
+fallback off.
 
 Cline exposes two separate providers: `cline` is pay-as-you-go (billed against
 your account balance) and `cline-pass` uses your ClinePass subscription. The
