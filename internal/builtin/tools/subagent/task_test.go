@@ -614,27 +614,33 @@ func TestSubAgentTool_ConcurrentParents(t *testing.T) {
 }
 
 func TestRegistry_PersistAndLoad(t *testing.T) {
+	// A dedicated session keeps this round trip in its own file, so writes from
+	// the package-global registry used by the other tests cannot rewrite it.
+	sessionID := "sess-persist"
+	parent := agent.New("persist-parent")
 	r := newRegistry()
-	sa, err := r.spawn("persist-1", "sub-agent", []string{"todo-9"}, false, nil)
+	r.onSessionAttached(parent.ID, sessionID)
+	sa, err := r.spawn("persist-1", "sub-agent", []string{"todo-9"}, false, parent)
 	if err != nil {
 		t.Fatalf("spawn: %v", err)
 	}
 	r.start(sa)
 	r.finish(sa, "persisted output", nil)
 
-	file, err := config.GetProjectConfigPath("subagents", "default.json")
+	file, err := config.GetProjectConfigPath("subagents", sessionID+".json")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(file); err != nil {
-		t.Fatalf("subagents default.json not written: %v", err)
+		t.Fatalf("subagents %s.json not written: %v", sessionID, err)
 	}
 
 	loaded := newRegistry()
 	if err := loaded.init(); err != nil {
 		t.Fatalf("load: %v", err)
 	}
-	got, ok := loaded.get("persist-1", nil)
+	loaded.onSessionAttached(parent.ID, sessionID)
+	got, ok := loaded.get("persist-1", parent)
 	if !ok {
 		t.Fatal("persisted subagent not loaded")
 	}
@@ -651,8 +657,11 @@ func TestRegistry_PersistAndLoad(t *testing.T) {
 }
 
 func TestRegistry_LoadInterruptsRunning(t *testing.T) {
+	sessionID := "sess-interrupt"
+	parent := agent.New("interrupt-parent")
 	r := newRegistry()
-	sa, err := r.spawn("interrupt-1", "sub-agent", nil, true, nil)
+	r.onSessionAttached(parent.ID, sessionID)
+	sa, err := r.spawn("interrupt-1", "sub-agent", nil, true, parent)
 	if err != nil {
 		t.Fatalf("spawn: %v", err)
 	}
@@ -662,7 +671,8 @@ func TestRegistry_LoadInterruptsRunning(t *testing.T) {
 	if err := loaded.init(); err != nil {
 		t.Fatalf("load: %v", err)
 	}
-	got, ok := loaded.get("interrupt-1", nil)
+	loaded.onSessionAttached(parent.ID, sessionID)
+	got, ok := loaded.get("interrupt-1", parent)
 	if !ok {
 		t.Fatal("running subagent not loaded")
 	}
@@ -675,8 +685,10 @@ func TestRegistry_LoadInterruptsRunning(t *testing.T) {
 }
 
 func TestRegistry_ResumeAfterReloadNotifiesNewParent(t *testing.T) {
+	sessionID := "sess-resume-reload"
 	oldParent := agent.New("old-parent", agent.WithBus(testBus))
 	r := newRegistry()
+	r.onSessionAttached(oldParent.ID, sessionID)
 	sa, err := r.spawn("resume-reload-1", "sub-agent", nil, true, oldParent)
 	if err != nil {
 		t.Fatalf("spawn: %v", err)
@@ -689,6 +701,7 @@ func TestRegistry_ResumeAfterReloadNotifiesNewParent(t *testing.T) {
 		t.Fatalf("load: %v", err)
 	}
 	newParent := agent.New("new-parent", agent.WithBus(testBus))
+	loaded.onSessionAttached(newParent.ID, sessionID)
 	resumed, err := loaded.resume("resume-reload-1", newParent)
 	if err != nil {
 		t.Fatalf("resume: %v", err)
