@@ -32,6 +32,10 @@ func (s *sseTestServer) serve(ln net.Listener) {
 	}
 }
 
+// handle serves exactly one request per connection and closes it afterwards, so
+// every response it writes announces "Connection: close". Without that header
+// the client keeps the socket in its idle pool and reuses it for the next POST,
+// which then fails with EOF or a reset because the server has already hung up.
 func (s *sseTestServer) handle(conn net.Conn) {
 	defer conn.Close()
 
@@ -45,7 +49,7 @@ func (s *sseTestServer) handle(conn net.Conn) {
 	headers := parseHeaders(head)
 
 	if s.authCheck != "" && headers["authorization"] != s.authCheck {
-		conn.Write([]byte("HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n"))
+		conn.Write([]byte("HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"))
 		return
 	}
 
@@ -56,7 +60,7 @@ func (s *sseTestServer) handle(conn net.Conn) {
 		body := readRequestBody(r, headers)
 		resp := makeResponse(body)
 		s.responses <- resp
-		conn.Write([]byte("HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\n\r\n"))
+		conn.Write([]byte("HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"))
 		return
 	}
 
