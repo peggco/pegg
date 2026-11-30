@@ -1,0 +1,93 @@
+name: Installers
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/install.sh"
+      - "scripts/install.ps1"
+      - ".github/workflows/installers.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "scripts/install.sh"
+      - "scripts/install.ps1"
+      - ".github/workflows/installers.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: installers
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: POSIX syntax
+        run: |
+          sh -n scripts/install.sh
+          bash -n scripts/install.sh
+      - name: Shellcheck
+        run: shellcheck -s sh -S error scripts/install.sh
+      - name: PowerShell syntax
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile(
+            (Join-Path $PWD 'scripts/install.ps1'), [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Host "::error::$($_.Message)" }
+            exit 1
+          }
+
+  publish:
+    needs: validate
+    if: github.event_name != 'pull_request'
+    environment: production
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      R2_BUCKET: ${{ vars.R2_BUCKET || secrets.R2_BUCKET }}
+      CLOUDFLARE_ZONE_ID: ${{ vars.CLOUDFLARE_ZONE_ID || secrets.CLOUDFLARE_ZONE_ID }}
+      CDN_BASE: ${{ vars.CDN_BASE || secrets.CDN_BASE }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check publish configuration
+        run: |
+          missing=0
+          for name in R2_BUCKET CLOUDFLARE_ZONE_ID CDN_BASE CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID; do
+            if [ -z "${!name}" ]; then
+              echo "::error::$name is not set"
+              missing=1
+            fi
+          done
+          exit "$missing"
+      - name: Upload installers to R2
+        run: |
+          npx --yes wrangler@4 r2 object put "$R2_BUCKET/install.sh" \
+            --remote \
+            --file scripts/install.sh \
+            --content-type "text/x-sh; charset=utf-8" \
+            --cache-control "public, max-age=300, s-maxage=300"
+          npx --yes wrangler@4 r2 object put "$R2_BUCKET/install.ps1" \
+            --remote \
+            --file scripts/install.ps1 \
+            --content-type "text/plain; charset=utf-8" \
+            --cache-control "public, max-age=300, s-maxage=300"
+      - name: Purge CDN cache
+        run: |
+          for file in install.sh install.ps1; do
+            response=$(curl -sS --fail-with-body -X POST \
+              "https://api.cloudflare.com/client/v4/zones/$CLOUDFLARE_ZONE_ID/purge_cache" \
+              -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+              -H "Content-Type: application/json" \
+              --data "{\"files\":[\"$CDN_BASE/$file\"]}")
+            echo "$response"
+            echo "$response" | jq -e '.success == true' > /dev/null
+          done
