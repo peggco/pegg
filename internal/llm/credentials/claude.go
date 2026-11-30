@@ -20,7 +20,8 @@ const (
 	claudeTokenURL = "https://console.anthropic.com/v1/oauth/token"
 	claudeClientID = "9d1c250a-e61b-44d9-88ed-5944d1962f5e"
 
-	refreshSkew = 60 * time.Second
+	refreshSkew      = 60 * time.Second
+	keychainCacheTTL = time.Minute
 )
 
 // claudeSource records where a set of credentials was read from, so a refreshed
@@ -37,8 +38,11 @@ type Claude struct {
 	tokenURL string
 	// keychain is the macOS login keychain item Claude Code uses there; nil on
 	// platforms that have none.
-	keychain claudeKeychain
-	mu       sync.Mutex
+	keychain         claudeKeychain
+	mu               sync.Mutex
+	cacheMu          sync.Mutex
+	cachedKeychain   []byte
+	cachedKeychainAt time.Time
 }
 
 func NewClaude() *Claude {
@@ -171,9 +175,7 @@ func (c *Claude) load() (map[string]json.RawMessage, map[string]json.RawMessage,
 		if kcErr == nil && hasClaudeOAuth(kcOAuth) {
 			return kcRoot, kcOAuth, claudeSourceKeychain, nil
 		}
-		// Report a keychain failure only when the file had nothing to offer,
-		// so a broken keychain item cannot mask working file credentials.
-		if fileErr != nil && kcErr != nil && !errors.Is(kcErr, ErrNotLoggedIn) {
+		if kcErr != nil && !errors.Is(kcErr, ErrNotLoggedIn) {
 			return nil, nil, claudeSourceKeychain, kcErr
 		}
 	}
@@ -195,11 +197,32 @@ func (c *Claude) loadFile() (map[string]json.RawMessage, map[string]json.RawMess
 }
 
 func (c *Claude) loadKeychain() (map[string]json.RawMessage, map[string]json.RawMessage, error) {
-	data, err := c.keychain.Load()
-	if err != nil {
-		return nil, nil, err
+	data, ok := c.cachedKeychainBlob()
+	if !ok {
+		loaded, err := c.keychain.Load()
+		if err != nil {
+			return nil, nil, err
+		}
+		data = loaded
+		c.storeKeychainBlob(data)
 	}
 	return parseClaudeCredentials(data)
+}
+
+func (c *Claude) cachedKeychainBlob() ([]byte, bool) {
+	c.cacheMu.Lock()
+	defer c.cacheMu.Unlock()
+	if c.cachedKeychain == nil || time.Since(c.cachedKeychainAt) > keychainCacheTTL {
+		return nil, false
+	}
+	return c.cachedKeychain, true
+}
+
+func (c *Claude) storeKeychainBlob(data []byte) {
+	c.cacheMu.Lock()
+	c.cachedKeychain = append([]byte(nil), data...)
+	c.cachedKeychainAt = time.Now()
+	c.cacheMu.Unlock()
 }
 
 func parseClaudeCredentials(data []byte) (map[string]json.RawMessage, map[string]json.RawMessage, error) {
@@ -231,7 +254,11 @@ func (c *Claude) save(root map[string]json.RawMessage, source claudeSource) erro
 		if err != nil {
 			return fmt.Errorf("credentials: marshal claude credentials: %w", err)
 		}
-		return c.keychain.Save(data)
+		if err := c.keychain.Save(data); err != nil {
+			return err
+		}
+		c.storeKeychainBlob(data)
+		return nil
 	}
 	data, err := json.MarshalIndent(root, "", "  ")
 	if err != nil {
