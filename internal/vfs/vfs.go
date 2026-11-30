@@ -21,13 +21,12 @@ type Options struct {
 }
 
 type VFS struct {
-	root        string
-	canonRoot   string
-	scope       string
-	wscope      string
-	writeOnly   string
-	projectRoot string
-	// canonProjectRoot is projectRoot with every symlink resolved.
+	root             string
+	canonRoot        string
+	scope            string
+	wscope           string
+	writeOnly        string
+	projectRoot      string
 	canonProjectRoot string
 	mu               sync.RWMutex
 	snapshots        *snapshotStore
@@ -70,9 +69,6 @@ func New(root string, opts Options) (*VFS, error) {
 	}, nil
 }
 
-// canonical resolves every symlink in path, keeping any trailing components
-// that do not exist yet. It returns the cleaned absolute path unchanged when
-// nothing can be resolved.
 func canonical(path string) string {
 	if path == "" {
 		return ""
@@ -97,10 +93,6 @@ func canonical(path string) string {
 	}
 }
 
-// rebase rewrites a path that sits under from so that it sits under to. It is
-// how a symlink-resolved path is put back into the spelling the caller used
-// for the workspace root, which every containment check below compares
-// against.
 func rebase(path, from, to string) (string, bool) {
 	if from == "" || to == "" || from == to {
 		return path, false
@@ -114,8 +106,6 @@ func rebase(path, from, to string) (string, bool) {
 	return path, false
 }
 
-// unresolve maps a symlink-resolved path back onto the workspace or project
-// root as the caller spelled it. Paths outside both are returned untouched.
 func (v *VFS) unresolve(phys string) string {
 	if mapped, ok := rebase(phys, v.canonRoot, v.root); ok {
 		return mapped

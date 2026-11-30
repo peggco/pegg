@@ -942,7 +942,6 @@ func TestSymlinkedRootResolves(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resolve relative path under symlinked root: %v", err)
 	}
-	// Resolved paths come back in the spelling the caller used for the root.
 	want := filepath.Join(link, "sub", "hello.txt")
 	if phys != want {
 		t.Fatalf("resolve = %q, want %q", phys, want)
@@ -950,7 +949,6 @@ func TestSymlinkedRootResolves(t *testing.T) {
 	if got := fs.Virtual(phys); got != "sub/hello.txt" {
 		t.Fatalf("virtual = %q, want %q", got, "sub/hello.txt")
 	}
-	// The fully resolved spelling must map back to the same vpath.
 	resolvedSpelling := filepath.Join(canonical(real), "sub", "hello.txt")
 	if got := fs.Virtual(resolvedSpelling); got != "sub/hello.txt" {
 		t.Fatalf("virtual of resolved spelling = %q, want %q", got, "sub/hello.txt")

@@ -109,8 +109,6 @@ func (a *App) ensureClient() (*acpclient.Client, error) {
 	return client, nil
 }
 
-// agentCwd is the directory the ACP agent is started in: the open project, or
-// the home directory when no valid project is selected.
 func (a *App) agentCwd() string {
 	cwd := a.currentWorkspace()
 	if _, err := workspace.Valid(cwd); err != nil {

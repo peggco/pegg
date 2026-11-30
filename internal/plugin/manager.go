@@ -207,9 +207,6 @@ func (m *Manager) pluginExcluded(name string) bool {
 	return m.exclude[name]
 }
 
-// connectPlugin starts one plugin process, performs the handshake and Boot, and
-// fetches its capability metadata. It does not touch shared manager state, so
-// plugins can be connected concurrently.
 func (m *Manager) connectPlugin(path string) (*PluginInstance, error) {
 	name := filepath.Base(path)
 	if m.pluginExcluded(name) {
@@ -297,9 +294,6 @@ func (m *Manager) connectPlugin(path string) (*PluginInstance, error) {
 	return instance, nil
 }
 
-// registerPlugin publishes a connected plugin into the manager and global
-// registries. It must run serially so tool/skill/page registration stays
-// deterministic.
 func (m *Manager) registerPlugin(instance *PluginInstance) error {
 	if instance == nil {
 		return fmt.Errorf("plugin is nil")
@@ -415,8 +409,6 @@ func (m *Manager) registerCapabilities(instance *PluginInstance) {
 	}
 }
 
-// captureCapabilities is kept for callers that register a plugin by hand
-// (tests). Production loading uses fetchCapabilities + registerPlugin.
 func (m *Manager) captureCapabilities(instance *PluginInstance) {
 	m.fetchCapabilities(instance)
 	m.mu.Lock()
