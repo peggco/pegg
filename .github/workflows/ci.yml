@@ -25,6 +25,21 @@ jobs:
       - name: Run tests
         run: go test -v ./...
 
+  test-macos:
+    name: Test (macOS)
+    runs-on: macos-15
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.5'
+
+      - name: Run tests
+        run: go test -v ./...
+
   fmt:
     name: Format
     runs-on: ubuntu-latest
