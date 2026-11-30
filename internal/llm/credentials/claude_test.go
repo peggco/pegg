@@ -381,3 +381,79 @@ func TestNewClaudeSkipsKeychainForExplicitConfigDir(t *testing.T) {
 		t.Fatal("CLAUDE_CONFIG_DIR should pin credentials to the named file")
 	}
 }
+
+func TestClaudeKeychainErrorSurfacesWhenFileHasNoOAuth(t *testing.T) {
+	path := filepath.Join(t.TempDir(), ".credentials.json")
+	writeClaudeFile(t, path, `{"otherProvider":{"accessToken":"nope"}}`)
+	boom := errors.New("keychain locked")
+	c := &Claude{
+		path:     path,
+		tokenURL: "http://unused",
+		keychain: &fakeKeychain{loadErr: boom},
+	}
+	if _, err := c.AccessToken(context.Background()); !errors.Is(err, boom) {
+		t.Fatalf("err = %v, want %v", err, boom)
+	}
+}
+
+func TestClaudeCachesKeychainRead(t *testing.T) {
+	path := filepath.Join(t.TempDir(), ".credentials.json")
+	exp := time.Now().Add(time.Hour).UnixMilli()
+	kc := &fakeKeychain{data: []byte(`{"claudeAiOauth":{"accessToken":"tok-kc","refreshToken":"rt","expiresAt":` + itoa(exp) + `}}`)}
+	c := &Claude{path: path, tokenURL: "http://unused", keychain: kc}
+	for i := 0; i < 3; i++ {
+		if _, err := c.AccessToken(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if kc.loads != 1 {
+		t.Fatalf("keychain loads = %d, want 1", kc.loads)
+	}
+}
+
+func TestClaudeRefreshUpdatesKeychainCache(t *testing.T) {
+	path := filepath.Join(t.TempDir(), ".credentials.json")
+	expired := time.Now().Add(-time.Hour).UnixMilli()
+	kc := &fakeKeychain{data: []byte(`{"claudeAiOauth":{"accessToken":"tok-old","refreshToken":"rt-old","expiresAt":` + itoa(expired) + `}}`)}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"access_token":"tok-new","refresh_token":"rt-new","expires_in":3600}`))
+	}))
+	defer srv.Close()
+
+	c := &Claude{path: path, tokenURL: srv.URL, keychain: kc}
+	if _, err := c.AccessToken(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	token, err := c.AccessToken(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if token != "tok-new" {
+		t.Fatalf("token = %q, want tok-new", token)
+	}
+	if kc.loads != 1 {
+		t.Fatalf("keychain loads = %d, want 1", kc.loads)
+	}
+	if kc.saves != 1 {
+		t.Fatalf("keychain saves = %d, want 1", kc.saves)
+	}
+}
+
+func TestClaudeKeychainCacheExpires(t *testing.T) {
+	path := filepath.Join(t.TempDir(), ".credentials.json")
+	exp := time.Now().Add(time.Hour).UnixMilli()
+	kc := &fakeKeychain{data: []byte(`{"claudeAiOauth":{"accessToken":"tok-kc","refreshToken":"rt","expiresAt":` + itoa(exp) + `}}`)}
+	c := &Claude{path: path, tokenURL: "http://unused", keychain: kc}
+	if _, err := c.AccessToken(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	c.cacheMu.Lock()
+	c.cachedKeychainAt = time.Now().Add(-2 * keychainCacheTTL)
+	c.cacheMu.Unlock()
+	if _, err := c.AccessToken(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if kc.loads != 2 {
+		t.Fatalf("keychain loads = %d, want 2", kc.loads)
+	}
+}
