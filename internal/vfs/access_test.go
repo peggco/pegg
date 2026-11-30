@@ -169,6 +169,35 @@ func TestGlobalPeggPathsAreWritable(t *testing.T) {
 	}
 }
 
+func TestGlobalPeggPathsAreWritableThroughSymlinkedHome(t *testing.T) {
+	home := t.TempDir()
+	real := filepath.Join(t.TempDir(), "dotpegg")
+	if err := os.MkdirAll(real, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(real, filepath.Join(home, ".pegg")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	t.Setenv("HOME", home)
+	fs := newTestFS(t)
+
+	cfg := filepath.Join(home, ".pegg", "pegg.json")
+	if _, err := fs.Write(cfg, []byte(`{"theme":"dark"}`)); err != nil {
+		t.Fatalf("write global config through symlinked ~/.pegg: %v", err)
+	}
+	if data, err := os.ReadFile(filepath.Join(real, "pegg.json")); err != nil || string(data) != `{"theme":"dark"}` {
+		t.Fatalf("global config = %q, err = %v", data, err)
+	}
+
+	skill := filepath.Join(home, ".pegg", "skills", "demo", "SKILL.md")
+	if _, err := fs.Write(skill, []byte("# demo\n")); err != nil {
+		t.Fatalf("write global skill through symlinked ~/.pegg: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(real, "skills", "demo", "SKILL.md")); err != nil {
+		t.Fatalf("global skill not written through symlink: %v", err)
+	}
+}
+
 func TestGlobalPeggOtherPathsStayDenied(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -260,6 +289,30 @@ func TestIgnoreDoesNotApplyOutsideWorkspace(t *testing.T) {
 
 	if _, err := fs.WriteCtx(context.Background(), filepath.Join(parent, "out.secret"), []byte("x")); err != nil {
 		t.Fatalf("allowed write outside workspace must bypass ignore rules, got %v", err)
+	}
+}
+
+func TestSymlinkedTempStoreIsNotTrusted(t *testing.T) {
+	tmp := t.TempDir()
+	victim := filepath.Join(t.TempDir(), "victim")
+	if err := os.MkdirAll(victim, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(victim, filepath.Join(tmp, "pegg")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	t.Setenv("TMPDIR", tmp)
+	fs := newTestFS(t)
+
+	target := filepath.Join(victim, "secret.txt")
+	if err := os.WriteFile(target, []byte("secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fs.Resolve(target); !errors.Is(err, ErrOutOfBounds) {
+		t.Fatalf("symlinked temp store target must stay out of bounds, got %v", err)
+	}
+	if _, err := fs.Resolve(filepath.Join(tmp, "pegg", "secret.txt")); !errors.Is(err, ErrOutOfBounds) {
+		t.Fatalf("path through symlinked temp store must stay out of bounds, got %v", err)
 	}
 }
 

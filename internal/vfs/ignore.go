@@ -27,17 +27,17 @@ func isGlobalWritable(abs string) bool {
 		return false
 	}
 	home = canonical(home)
-	base := filepath.Join(home, config.GlobalConfigDirName)
+	base := canonical(filepath.Join(home, config.GlobalConfigDirName))
 	clean := canonical(abs)
 	if clean == filepath.Join(base, config.GlobalConfigFileName) {
 		return true
 	}
-	skills := filepath.Join(base, "skills")
+	skills := canonical(filepath.Join(base, "skills"))
 	return clean == skills || strings.HasPrefix(clean, skills+string(filepath.Separator))
 }
 
 func isTempStorePath(abs string) bool {
-	root := canonical(filepath.Join(os.TempDir(), "pegg"))
+	root := filepath.Join(canonical(os.TempDir()), config.AppName)
 	clean := canonical(abs)
 	return clean == root || strings.HasPrefix(clean, root+string(filepath.Separator))
 }
