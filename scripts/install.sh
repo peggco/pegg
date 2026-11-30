@@ -753,8 +753,6 @@ shell_name() {
 	basename "$_sh"
 }
 
-# Prints the profile file that should carry the PATH export for the current
-# login shell, or nothing when there is no sensible candidate.
 path_profile() {
 	case $(shell_name) in
 		zsh)
@@ -762,8 +760,6 @@ path_profile() {
 			;;
 		bash)
 			if [ "$os" = "darwin" ]; then
-				# macOS terminals start login shells, which read .bash_profile
-				# (then .bash_login, then .profile) but never .bashrc.
 				if [ -f "$HOME/.bash_profile" ]; then
 					printf '%s' "$HOME/.bash_profile"
 				elif [ -f "$HOME/.bash_login" ]; then
@@ -781,7 +777,11 @@ path_profile() {
 			printf '%s' "${XDG_CONFIG_HOME:-$HOME/.config}/fish/conf.d/pegg.fish"
 			;;
 		ksh|mksh|dash|sh|ash)
-			printf '%s' "$HOME/.profile"
+			if [ "$os" = "darwin" ]; then
+				printf '%s' "${ZDOTDIR:-$HOME}/.zshrc"
+			else
+				printf '%s' "$HOME/.profile"
+			fi
 			;;
 		*)
 			printf ''
@@ -804,17 +804,24 @@ path_manual() {
 	path_hint
 }
 
+path_marker() {
+	printf '%s: %s' "$PATH_MARK" "$prefix"
+}
+
 path_write() {
-	# $1 = profile file. Appends an idempotent PATH export guarded by PATH_MARK.
 	_profile=$1
+	_marker=$(path_marker)
 	_dir=$(dirname "$_profile")
 	mkdir -p "$_dir" 2>/dev/null || true
 	[ -d "$_dir" ] || return 1
-	if [ -f "$_profile" ] && grep -Fq "$PATH_MARK" "$_profile" 2>/dev/null; then
-		return 0
+	if [ -f "$_profile" ]; then
+		if grep -Fxq "$_marker" "$_profile" 2>/dev/null; then
+			return 0
+		fi
+		[ -w "$_profile" ] || return 1
 	fi
 	{
-		printf '\n%s\n' "$PATH_MARK"
+		printf '\n%s\n' "$_marker"
 		if [ "$(shell_name)" = "fish" ]; then
 			printf 'fish_add_path %s\n' "$prefix"
 		else
@@ -826,9 +833,6 @@ path_write() {
 	} >> "$_profile" 2>/dev/null || return 1
 }
 
-# The install prefix is often ~/.local/bin, which is not on the default PATH on
-# macOS (and on many Linux distros), so the binary would be unreachable right
-# after a "successful" install. Wire it into the login shell's profile.
 ensure_on_path() {
 	case ":$PATH:" in
 		*":$prefix:"*) return 0 ;;
