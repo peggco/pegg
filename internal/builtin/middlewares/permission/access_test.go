@@ -15,10 +15,6 @@ func TestAccessCheckerUnrestrictedGrant(t *testing.T) {
 	mw := New(Deps{})
 	fs.OnAccessCheck(mw.AccessChecker)
 
-	// Use an out-of-bounds path this test owns rather than a system path such
-	// as /etc/passwd: the VFS reports canonical paths, and on macOS /etc is a
-	// symlink to /private/etc, so a hard-coded system path would assert the
-	// host's filesystem layout instead of the grant's behaviour.
 	outside := filepath.Join(filepath.Dir(fs.Root()), "outside.txt")
 	if err := os.WriteFile(outside, []byte("secret"), 0o600); err != nil {
 		t.Fatal(err)
@@ -60,8 +56,6 @@ func TestAccessCheckerPermittedPathGrant(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResolveCtx with permitted path: %v", err)
 	}
-	// oob.Path is the canonical form of outside, which is also what a
-	// successful resolve reports.
 	if path != oob.Path {
 		t.Fatalf("path = %q, want %q", path, oob.Path)
 	}

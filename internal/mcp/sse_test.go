@@ -3,13 +3,14 @@ package mcp
 import (
 	"bufio"
 	"context"
-	json "github.com/goccy/go-json"
 	"io"
 	"net"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	json "github.com/goccy/go-json"
 )
 
 type sseTestServer struct {
@@ -32,10 +33,6 @@ func (s *sseTestServer) serve(ln net.Listener) {
 	}
 }
 
-// handle serves exactly one request per connection and closes it afterwards, so
-// every response it writes announces "Connection: close". Without that header
-// the client keeps the socket in its idle pool and reuses it for the next POST,
-// which then fails with EOF or a reset because the server has already hung up.
 func (s *sseTestServer) handle(conn net.Conn) {
 	defer conn.Close()
 

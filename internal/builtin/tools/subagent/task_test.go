@@ -614,8 +614,6 @@ func TestSubAgentTool_ConcurrentParents(t *testing.T) {
 }
 
 func TestRegistry_PersistAndLoad(t *testing.T) {
-	// A dedicated session keeps this round trip in its own file, so writes from
-	// the package-global registry used by the other tests cannot rewrite it.
 	sessionID := "sess-persist"
 	parent := agent.New("persist-parent")
 	r := newRegistry()

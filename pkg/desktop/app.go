@@ -387,10 +387,6 @@ func (a *App) OpenWorkspace(path string) (string, error) {
 	return abs, nil
 }
 
-// resetWorkspaceState drops everything scoped to the project that was open
-// before. The ACP agent is started with the workspace as its working
-// directory, so a switch has to stop it; otherwise the next session, command
-// list, and skill list still come from the previous project.
 func (a *App) resetWorkspaceState() {
 	a.mu.Lock()
 	client := a.client
@@ -416,8 +412,6 @@ func (a *App) resetWorkspaceState() {
 	a.resetPluginManager()
 }
 
-// RemoveRecent forgets a local project. When the removed project is the open
-// one, the most recent session's project is selected instead.
 func (a *App) RemoveRecent(path string) (RemoveRecentResult, error) {
 	path = strings.TrimSpace(path)
 	if path == "" {
