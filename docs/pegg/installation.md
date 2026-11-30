@@ -36,7 +36,7 @@ are produced for Linux, macOS, and Windows on both `amd64` and `arm64`.
     `PATH` update with `PEGG_NO_PATH`:
 
     ```bash
-    PREFIX=$HOME/bin VERSION=v0.1.8 curl -fsSL https://pegg.dev/install | bash
+    curl -fsSL https://pegg.dev/install | PREFIX=$HOME/bin VERSION=v0.1.8 bash
     ```
 
 === "Install script (Windows)"
