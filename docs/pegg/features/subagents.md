@@ -32,8 +32,8 @@ chain: loop detection, secret redaction, retry, and permissions.
 | Agent | Temperature | Top-p | Max tokens | Max iterations |
 |---|---|---|---|---|
 | `orchestrator` | 0.2 | 0.9 | `max_tokens` / `max_output_tokens` | unlimited |
-| `explorer` | 0.1 | 0.9 | `max_tokens` / `max_output_tokens` | 150 |
-| `developer` | 0.2 | 0.9 | `max_tokens` / `max_output_tokens` | 150 |
+| `explorer` | 0.1 | 0.9 | `max_tokens` / `max_output_tokens` | unlimited |
+| `developer` | 0.2 | 0.9 | `max_tokens` / `max_output_tokens` | unlimited |
 
 Sampling stays close to deterministic for tool routing, file research, and code
 changes (`orchestrator`, `explorer`, `developer`). Top-p remains near the

@@ -30,7 +30,7 @@ resp, err := eng.Chat(ctx, sdk.ChatRequest{
 | `Attachments` | Direct `Attachment` values |
 | `Tools` | Names of registered tools to enable for the run |
 | `SystemPrompt` | Overrides the orchestrator system prompt |
-| `MaxIterations` | Agent loop cap; defaults to 150 |
+| `MaxIterations` | Agent loop cap; defaults to unlimited |
 | `ReasoningEffort` | For reasoning models, e.g. `"low"`, `"medium"`, `"high"` |
 | `Timeout` | Per-call timeout (wraps the context) |
 
