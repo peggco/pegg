@@ -18,7 +18,7 @@ const (
 	agentTemperature   = 0.2
 	agentTopP          = 0.9
 	agentMaxTokens     = 0
-	agentMaxIterations = 150
+	agentMaxIterations = agent.UnlimitedIterations
 )
 
 func newDeveloperAgent(fs *vfs.VFS) (*agent.Agent, error) {
