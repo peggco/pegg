@@ -122,7 +122,7 @@ uses the same config and session database as the CLI.
     your `PATH` avoids the step entirely:
 
     ```bash
-    PREFIX=/usr/local/bin curl -fsSL https://pegg.dev/install | sudo bash
+    curl -fsSL https://pegg.dev/install | PREFIX=/usr/local/bin sudo bash
     ```
 
 ??? question "`cli: no providers configured` or an empty provider list"
