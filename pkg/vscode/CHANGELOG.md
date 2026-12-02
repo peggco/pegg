@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.5
+
 - Todo/plan updates now render as an inline plan card at the latest
   `todowrite` in each message instead of a persistent panel above the
   composer. Older updates in the same message collapse into the last card, a

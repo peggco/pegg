@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.2.5] - 2026-12-02
+
 ### Added
 
 - Prompt history: with an empty composer, Up recalls the previous prompt and
