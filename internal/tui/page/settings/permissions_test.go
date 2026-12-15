@@ -8,6 +8,7 @@ import (
 
 	"github.com/gdamore/tcell/v2"
 
+	"github.com/peggco/pegg/internal/builtin/middlewares/permission"
 	"github.com/peggco/pegg/internal/core/config"
 	"github.com/peggco/pegg/internal/core/event"
 	"github.com/peggco/pegg/internal/core/logger"
@@ -118,6 +119,18 @@ func TestSettingsModelPickerListsSmartRouterWhenEnabled(t *testing.T) {
 	for _, it := range modal2.list.Items() {
 		if it.Label == "Smart Router" {
 			t.Fatal("Smart Router must not be listed when disabled")
+		}
+	}
+}
+
+func TestPermissionsAllModesMatchPermission(t *testing.T) {
+	want := permission.AllModes()
+	if len(allModes) != len(want) {
+		t.Fatalf("allModes length = %d, want %d", len(allModes), len(want))
+	}
+	for i := range want {
+		if allModes[i] != want[i] {
+			t.Fatalf("allModes[%d] = %q, want %q", i, allModes[i], want[i])
 		}
 	}
 }

@@ -76,7 +76,7 @@ var presetModes = map[permPreset]map[string]string{
 	},
 }
 
-var allModes = []string{"allow", "semi-ask", "ask", "semi-judge", "judge"}
+var allModes = permission.AllModes()
 
 type permFocus int
 
@@ -89,7 +89,7 @@ const (
 
 type toolPerm struct {
 	name string
-	mode string
+	mode permission.Mode
 }
 
 type judgePick struct {
@@ -436,7 +436,7 @@ func (t *permissionsTab) Draw(screen tcell.Screen, bounds layout.Region, focused
 		}
 
 		components.DrawText(screen, bounds.Left+2, y, components.TruncateTo(tp.name, bounds.Width-20), rowStyle)
-		modeDisplay := tp.mode
+		modeDisplay := string(tp.mode)
 		components.DrawText(screen, bounds.Right()-len(modeDisplay)-3, y, modeDisplay, rowStyle)
 	}
 }
@@ -461,17 +461,17 @@ func (t *permissionsTab) loadTools() {
 	}
 }
 
-func (t *permissionsTab) resolveMode(cfg *config.Config, name string) string {
+func (t *permissionsTab) resolveMode(cfg *config.Config, name string) permission.Mode {
 	if cfg != nil && cfg.Permission != nil {
 		if r, ok := cfg.Permission.Rules[name]; ok {
-			return r
+			return permission.Mode(r)
 		}
-		return cfg.Permission.Default
+		return permission.Mode(cfg.Permission.Default)
 	}
 	if mode, ok := config.DefaultConfig().Permission.Rules[name]; ok {
-		return mode
+		return permission.Mode(mode)
 	}
-	return "semi-ask"
+	return permission.ModeSemiAsk
 }
 
 func (t *permissionsTab) detectPreset() permPreset {
@@ -484,7 +484,7 @@ func (t *permissionsTab) detectPreset() permPreset {
 		if mode, ok := defaults[tp.name]; ok {
 			defMode = mode
 		}
-		if tp.mode != defMode {
+		if string(tp.mode) != defMode {
 			goto checkUniform
 		}
 	}
@@ -502,7 +502,7 @@ checkUniform:
 					exp = v
 				}
 			}
-			if tp.mode != exp {
+			if string(tp.mode) != exp {
 				matches = false
 				break
 			}
@@ -522,7 +522,7 @@ func (t *permissionsTab) applyPreset(p permPreset) {
 			if mode, ok := defaults[t.tools[i].name]; ok {
 				defMode = mode
 			}
-			t.tools[i].mode = defMode
+			t.tools[i].mode = permission.Mode(defMode)
 		}
 		t.applyLive()
 		return
@@ -533,13 +533,13 @@ func (t *permissionsTab) applyPreset(p permPreset) {
 	}
 	for i := range t.tools {
 		if exp, inPreset := expected[t.tools[i].name]; inPreset {
-			t.tools[i].mode = exp
+			t.tools[i].mode = permission.Mode(exp)
 		} else {
 			defVal := "semi-ask"
 			if v, ok := expected["read"]; ok {
 				defVal = v
 			}
-			t.tools[i].mode = defVal
+			t.tools[i].mode = permission.Mode(defVal)
 		}
 	}
 	t.applyLive()
@@ -547,19 +547,12 @@ func (t *permissionsTab) applyPreset(p permPreset) {
 
 func (t *permissionsTab) cycleMode(idx int) {
 	current := t.tools[idx].mode
-	next := ""
-	found := false
-	for _, m := range allModes {
-		if found {
-			next = m
+	next := allModes[0]
+	for i, m := range allModes {
+		if m == current {
+			next = allModes[(i+1)%len(allModes)]
 			break
 		}
-		if m == current {
-			found = true
-		}
-	}
-	if next == "" {
-		next = allModes[0]
 	}
 	t.tools[idx].mode = next
 	t.presetIdx = int(t.detectPreset())
@@ -569,11 +562,11 @@ func (t *permissionsTab) cycleMode(idx int) {
 func (t *permissionsTab) cycleModeRev(idx int) {
 	current := t.tools[idx].mode
 	prev := allModes[len(allModes)-1]
-	for i := len(allModes) - 2; i >= 0; i-- {
-		if allModes[i] == current {
+	for i, m := range allModes {
+		if m == current {
+			prev = allModes[(i-1+len(allModes))%len(allModes)]
 			break
 		}
-		prev = allModes[i]
 	}
 	t.tools[idx].mode = prev
 	t.presetIdx = int(t.detectPreset())
@@ -755,7 +748,7 @@ func (t *permissionsTab) applyLive() {
 		rules = make(map[string]string, len(t.tools))
 	}
 	for _, tp := range t.tools {
-		rules[tp.name] = tp.mode
+		rules[tp.name] = string(tp.mode)
 	}
 	perm.Rules = rules
 	cfg.Permission = perm
