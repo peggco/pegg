@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { api } from '../lib/bridge';
 import { humanSize, shortPath, toolKindLabel } from '../lib/format';
-import { highlightCode, languageForPath, stripAnsi } from '../lib/markdown';
+import { highlightCode, languageForPath, stripAnsi } from '../../../../chat-ui/src/webview/markdown';
 import { useT } from '../lib/i18n';
 import { isTodoTool, planEntriesFromInput } from '../lib/plan';
 import type { ToolState } from '../state/chat';
