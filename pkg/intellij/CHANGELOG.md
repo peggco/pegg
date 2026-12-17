@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Markdown rendering now uses the shared renderer also used by the desktop app:
+  code blocks include a Copy button with language-aware highlighting, markdown
+  links open safely with `target="_blank"` and `rel="noreferrer noopener"`, and
+  sanitization also strips form controls and inline styles.
+
 ## [0.2.5] - 2026-12-02
 
 ### Added

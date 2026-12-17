@@ -14,7 +14,7 @@ import {
   TriangleAlert,
   Wrench,
 } from 'lucide-react';
-import { renderMarkdown } from '../lib/markdown';
+import { renderMarkdown } from '../../../../chat-ui/src/webview/markdown';
 import { closeSubagent, forkMessage, loadOlderMessages, openSubagent, revertMessage, setStickToBottom } from '../state/actions';
 import { store, useStore } from '../state/store';
 import { useT } from '../lib/i18n';

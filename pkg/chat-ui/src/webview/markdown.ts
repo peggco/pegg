@@ -2,22 +2,45 @@ import { Marked } from 'marked';
 import hljs from 'highlight.js/lib/common';
 import DOMPurify from 'dompurify';
 
+const AUTO_LANGUAGES = [
+  'go',
+  'typescript',
+  'javascript',
+  'bash',
+  'json',
+  'python',
+  'rust',
+  'sql',
+  'yaml',
+  'css',
+  'html',
+  'markdown',
+];
+
 const marked = new Marked({
   gfm: true,
   breaks: true,
   renderer: {
     code({ text, lang }) {
-      const language = (lang || '').split(/\s+/)[0];
+      const language = (lang ?? '').trim().split(/\s+/)[0].toLowerCase();
       let highlighted: string;
       try {
-        highlighted = language && hljs.getLanguage(language)
-          ? hljs.highlight(text, { language }).value
-          : hljs.highlightAuto(text).value;
+        if (language && hljs.getLanguage(language)) {
+          highlighted = hljs.highlight(text, { language, ignoreIllegals: true }).value;
+        } else if (!language && text.length < 24000) {
+          highlighted = hljs.highlightAuto(text, AUTO_LANGUAGES).value;
+        } else {
+          highlighted = escapeHtml(text);
+        }
       } catch {
         highlighted = escapeHtml(text);
       }
-      const label = language ? escapeHtml(language) : 'text';
-      return `<div class="code-block"><div class="code-label">${label}</div><pre><code class="hljs">${highlighted}</code></pre></div>`;
+      const label = language || 'code';
+      return `<div class="code-block pg-code" data-code-block="true"><div class="code-label pg-code-head"><span class="pg-code-lang">${escapeHtml(
+        label,
+      )}</span><button class="pg-copy" type="button" data-copy-code="true" aria-label="Copy code">Copy</button></div><pre><code class="hljs${
+        language ? ` language-${escapeHtml(language)}` : ''
+      }">${highlighted}</code></pre></div>`;
     },
     link({ href, title, tokens }) {
       const text = this.parser.parseInline(tokens);
@@ -28,12 +51,30 @@ const marked = new Marked({
   },
 });
 
-export function renderMarkdown(text: string): string {
-  const html = marked.parse(text ?? '') as string;
-  return DOMPurify.sanitize(html, {
-    ADD_ATTR: ['data-href', 'target', 'rel'],
-    FORBID_TAGS: ['style', 'form', 'input', 'button'],
+let hookInstalled = false;
+function installHook(): void {
+  if (hookInstalled) return;
+  hookInstalled = true;
+  DOMPurify.addHook('afterSanitizeAttributes', (node) => {
+    if (node.tagName === 'A') {
+      node.setAttribute('target', '_blank');
+      node.setAttribute('rel', 'noreferrer noopener');
+    }
   });
+}
+
+export function renderMarkdown(text: string): string {
+  installHook();
+  const html = marked.parse(text ?? '', { async: false }) as string;
+  return DOMPurify.sanitize(html, {
+    ADD_ATTR: ['data-href', 'target', 'rel', 'data-copy-code', 'data-code-block'],
+    ADD_TAGS: ['button'],
+    FORBID_TAGS: ['style', 'form', 'input'],
+  });
+}
+
+export function stripAnsi(text: string): string {
+  return text.replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, '').replace(/\r/g, '');
 }
 
 export function languageForPath(path: string): string {
@@ -79,12 +120,15 @@ export function languageForPath(path: string): string {
 }
 
 export function highlightCode(code: string, language?: string): string {
-  const lang = (language ?? '').toLowerCase();
+  const lang = (language ?? '').trim().toLowerCase();
   try {
     if (lang && hljs.getLanguage(lang)) {
       return hljs.highlight(code, { language: lang, ignoreIllegals: true }).value;
     }
-    return hljs.highlightAuto(code).value;
+    if (code.length < 24000) {
+      return hljs.highlightAuto(code, AUTO_LANGUAGES).value;
+    }
+    return escapeHtml(code);
   } catch {
     return escapeHtml(code);
   }

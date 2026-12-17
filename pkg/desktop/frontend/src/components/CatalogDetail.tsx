@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Check, Copy, Download, ExternalLink, RefreshCw } from 'lucide-react';
 import { api } from '../lib/bridge';
-import { renderMarkdown } from '../lib/markdown';
+import { renderMarkdown } from '../../../../chat-ui/src/webview/markdown';
 import { useT } from '../lib/i18n';
 import {
   catalogInstallCommand,
