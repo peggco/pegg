@@ -25,6 +25,7 @@ clean:
 	rm -rf bin pkg/desktop/build/bin pkg/desktop/frontend/dist
 
 desktop-deps:
+	npm --prefix pkg/chat-ui install --no-audit --no-fund
 	npm --prefix pkg/desktop/frontend install --no-audit --no-fund
 
 desktop-frontend:

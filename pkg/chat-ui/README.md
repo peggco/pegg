@@ -10,7 +10,9 @@ The UI is host-agnostic:
 - `src/webview/App.tsx` is the React chat UI.
 - `src/webview/styles.css` is the full UI stylesheet. Hosts map their theme to the
   `--vscode-*` CSS variables used by the stylesheet.
-- `src/webview/markdown.ts` renders markdown with syntax highlighting and sanitizing.
+- `src/webview/markdown.ts` is the single framework-agnostic markdown renderer
+  shared by every host: GitHub-flavored markdown, syntax-highlighted code blocks
+  with a copy control, safe links, and DOMPurify sanitization.
 - `src/webview/host.ts` exposes a tiny `ChatHost` bridge (`postMessage`).
 - `src/webview/main.tsx` exports `mount(host)`.
 
