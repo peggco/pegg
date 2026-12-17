@@ -1928,10 +1928,9 @@ function handleMarkdownClick(event: React.MouseEvent) {
     const block = copyButton.closest('.pg-code');
     const code = block?.querySelector('pre code')?.textContent ?? '';
     host.postMessage({ type: 'copyText', text: code });
-    const label = copyButton.textContent || 'Copy';
     copyButton.textContent = 'Copied';
     window.setTimeout(() => {
-      copyButton.textContent = label;
+      copyButton.textContent = 'Copy';
     }, 1400);
     return;
   }
