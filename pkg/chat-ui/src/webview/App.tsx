@@ -1373,7 +1373,7 @@ function ItemView({
 
 function AssistantBody({ text }: { text: string }) {
   const html = useMemo(() => renderMarkdown(text), [text]);
-  return <div className="message-body markdown" dangerouslySetInnerHTML={{ __html: html }} onClick={handleLinkClick} />;
+  return <div className="message-body markdown" dangerouslySetInnerHTML={{ __html: html }} onClick={handleMarkdownClick} />;
 }
 
 function SubagentCard({
@@ -1921,8 +1921,21 @@ function QuestionCard({ pending }: { pending: PendingQuestion }) {
   );
 }
 
-function handleLinkClick(event: React.MouseEvent) {
-  const target = (event.target as HTMLElement).closest('a');
+function handleMarkdownClick(event: React.MouseEvent) {
+  const element = event.target as HTMLElement;
+  const copyButton = element.closest('[data-copy-code]') as HTMLElement | null;
+  if (copyButton) {
+    const block = copyButton.closest('.pg-code');
+    const code = block?.querySelector('pre code')?.textContent ?? '';
+    host.postMessage({ type: 'copyText', text: code });
+    const label = copyButton.textContent || 'Copy';
+    copyButton.textContent = 'Copied';
+    window.setTimeout(() => {
+      copyButton.textContent = label;
+    }, 1400);
+    return;
+  }
+  const target = element.closest('a');
   if (!target) return;
   event.preventDefault();
   const href = target.getAttribute('data-href') || target.getAttribute('href') || '';

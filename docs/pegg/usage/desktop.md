@@ -22,11 +22,15 @@ The desktop app is intentionally separate from the agent binary. It discovers an
 ## Build and run
 
 ```bash
-make desktop-deps       # npm install in pkg/desktop/frontend
+make desktop-deps       # npm install in pkg/chat-ui and pkg/desktop/frontend
 make desktop-dev        # Wails dev server + hot reload
 make desktop-build      # production build
 make desktop-test       # frontend typecheck/tests + Go tests with the gui tag
 ```
+
+The desktop frontend shares its markdown renderer with the VS Code and IntelliJ
+clients from `pkg/chat-ui`, so `make desktop-deps` installs both `pkg/chat-ui`
+and `pkg/desktop/frontend` dependencies.
 
 The production binary is written to `pkg/desktop/build/bin/pegg-desktop`.
 

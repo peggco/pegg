@@ -16,7 +16,7 @@ export default defineConfig({
     port: 34115,
     strictPort: true,
     fs: {
-      allow: ['..'],
+      allow: ['..', '../../chat-ui'],
     },
   },
 });
