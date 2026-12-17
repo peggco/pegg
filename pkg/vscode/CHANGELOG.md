@@ -5,7 +5,8 @@
 - Markdown rendering now uses the shared renderer also used by the desktop app:
   code blocks include a Copy button with language-aware highlighting, markdown
   links open safely with `target="_blank"` and `rel="noreferrer noopener"`, and
-  sanitization also strips form controls and inline styles.
+  sanitization also strips form controls, inline styles, injected buttons, and
+  unsafe link protocols.
 
 ## 0.2.5
 

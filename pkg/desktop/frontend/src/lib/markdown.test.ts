@@ -44,12 +44,25 @@ describe('markdown rendering', () => {
 
   it('sanitizes scripts and unsafe elements', () => {
     const html = renderMarkdown(
-      '<script>alert(1)</script><style>body{}</style><form><input value="x"></form><p>safe</p>',
+      '<script>alert(1)</script><style>body{}</style><form><input value="x"></form><button>fake</button><p>safe</p>',
     );
     expect(html).not.toContain('<script');
     expect(html).not.toContain('<style');
     expect(html).not.toContain('<form');
     expect(html).not.toContain('<input');
+    expect(html).not.toContain('fake');
     expect(html).toContain('safe');
+  });
+
+  it('drops unsafe link protocols', () => {
+    const html = renderMarkdown('[bad](javascript:alert(1))');
+    expect(html).not.toContain('javascript:');
+    expect(html).not.toContain('data-href=');
+  });
+
+  it('keeps only the generated copy control', () => {
+    const html = renderMarkdown('```go\nfmt.Println("hi")\n```');
+    expect(html).toContain('<button class="pg-copy" type="button" data-copy-code="true"');
+    expect(html.match(/<button/g)).toHaveLength(1);
   });
 });

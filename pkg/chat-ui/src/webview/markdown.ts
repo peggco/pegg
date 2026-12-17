@@ -17,6 +17,8 @@ const AUTO_LANGUAGES = [
   'markdown',
 ];
 
+const SAFE_HREF = /^(?:https?:\/\/|file:\/\/)/i;
+
 const marked = new Marked({
   gfm: true,
   breaks: true,
@@ -56,7 +58,23 @@ function installHook(): void {
   if (hookInstalled) return;
   hookInstalled = true;
   DOMPurify.addHook('afterSanitizeAttributes', (node) => {
+    if (node.tagName === 'BUTTON') {
+      const copyControl =
+        node.classList.contains('pg-copy') &&
+        node.getAttribute('type') === 'button' &&
+        node.getAttribute('data-copy-code') === 'true' &&
+        node.closest('.pg-code-head') !== null &&
+        node.closest('.pg-code') !== null;
+      if (!copyControl) {
+        node.remove();
+      }
+      return;
+    }
     if (node.tagName === 'A') {
+      const dataHref = node.getAttribute('data-href');
+      if (dataHref !== null && !SAFE_HREF.test(dataHref)) {
+        node.removeAttribute('data-href');
+      }
       node.setAttribute('target', '_blank');
       node.setAttribute('rel', 'noreferrer noopener');
     }
