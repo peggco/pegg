@@ -620,11 +620,7 @@ func (t *permissionsTab) saveThreshold() {
 	t.settings.deps.Config = cfg
 }
 
-func (t *permissionsTab) openJudgeModels() {
-	t.settings.ensureModels()
-	l := components.NewList(i18n.T("settings.permissions.selectJudge"))
-	l.SetSearchable(true)
-
+func (t *permissionsTab) judgeModelItems() []components.ListItem {
 	var items []components.ListItem
 	var decisionItems []components.ListItem
 	if t.settings.deps.Config != nil {
@@ -658,8 +654,8 @@ func (t *permissionsTab) openJudgeModels() {
 	var llmItems []components.ListItem
 	if t.settings.deps.LLM != nil && t.settings.deps.Config != nil {
 		for _, p := range t.settings.deps.Config.Providers {
-			models, err := t.settings.deps.LLM.Models(p.Provider)
-			if err != nil {
+			models, ok := t.settings.deps.LLM.ModelsNow(p.Provider)
+			if !ok {
 				continue
 			}
 			for _, m := range models {
@@ -688,8 +684,13 @@ func (t *permissionsTab) openJudgeModels() {
 	if len(items) == 0 {
 		items = append(items, components.ListItem{Label: i18n.T("common.noModels")})
 	}
+	return items
+}
 
-	l.SetItems(items)
+func (t *permissionsTab) openJudgeModels() {
+	l := components.NewList(i18n.T("settings.permissions.selectJudge"))
+	l.SetSearchable(true)
+	l.SetItems(t.judgeModelItems())
 	l.SetOnSelect(func(_ int, item components.ListItem) {
 		if item.Disabled {
 			return
@@ -700,7 +701,15 @@ func (t *permissionsTab) openJudgeModels() {
 		}
 		t.settings.back()
 	})
-	t.settings.openSub(&listModal{title: i18n.T("settings.permissions.judgeTitle"), list: l, onBack: t.settings.back})
+	modal := &listModal{title: i18n.T("settings.permissions.judgeTitle"), list: l, onBack: t.settings.back}
+	t.settings.openSub(modal)
+	t.settings.refreshModels(func() {
+		if t.settings.isClosed() || t.settings.sub != modal {
+			return
+		}
+		l.SetItems(t.judgeModelItems())
+		t.settings.redraw()
+	})
 }
 
 func (t *permissionsTab) setJudgeModel(provider, model string) {

@@ -37,21 +37,24 @@ type Manager struct {
 	sessionResolver SessionResolver
 	pricesOnce      sync.Once
 	prices          map[string]ModelConfig
-	wg              sync.WaitGroup
 	ready           chan struct{}
 	readyOnce       sync.Once
 	syncStarted     atomic.Bool
+	syncTimeout     time.Duration
 }
+
+const defaultSyncTimeout = 30 * time.Second
 
 func NewManager(bus event.Bus, log *logger.Logger, cacheStore cache.Cache) *Manager {
 	ready := make(chan struct{})
 	close(ready)
 	return &Manager{
-		bus:        bus,
-		log:        log,
-		cacheStore: cacheStore,
-		entries:    make(map[string]*entry),
-		ready:      ready,
+		bus:         bus,
+		log:         log,
+		cacheStore:  cacheStore,
+		entries:     make(map[string]*entry),
+		ready:       ready,
+		syncTimeout: defaultSyncTimeout,
 	}
 }
 
@@ -114,16 +117,32 @@ func (m *Manager) handleAppMounted(cfg *config.Config) {
 
 func (m *Manager) runSyncAsync(cfgs []config.LLMConfig) {
 	m.log.Fdebug("llm: syncing %d providers async", len(cfgs))
+	timeout := m.syncTimeout
+	if timeout <= 0 {
+		timeout = defaultSyncTimeout
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	var wg sync.WaitGroup
 	for _, cfg := range cfgs {
-		m.wg.Add(1)
+		wg.Add(1)
 		go func(c config.LLMConfig) {
-			defer m.wg.Done()
-			m.loadProvider(context.Background(), c)
+			defer wg.Done()
+			m.loadProvider(ctx, c)
 		}(cfg)
 	}
-	m.wg.Wait()
+	done := make(chan struct{})
+	go func() {
+		wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		m.log.Debug("llm: all providers synced")
+	case <-ctx.Done():
+		m.log.Fwarn("llm: provider sync timed out after %s", timeout)
+	}
 	m.markReady()
-	m.log.Debug("llm: all providers synced")
 }
 
 func (m *Manager) markReady() {
@@ -487,6 +506,12 @@ func (m *Manager) Select(req SelectRequest) SelectResult {
 	if m.syncStarted.Load() {
 		m.WaitUntilReady()
 	}
+	return m.SelectNow(req)
+}
+
+// SelectNow resolves a model from the currently loaded providers without
+// waiting for the initial provider sync to finish.
+func (m *Manager) SelectNow(req SelectRequest) SelectResult {
 	switch req.Mode {
 	case SelectModePreferred:
 		return m.preferred(req.Provider)

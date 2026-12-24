@@ -118,6 +118,7 @@ func (a *App) subscribeChat(bus event.Bus) error {
 		{agent.TopicAgentAsk, a.onAgentAsk},
 		{agent.TopicAgentAskAnswer, a.onAgentAskAnswer},
 		{compaction.TopicCompactionFinished, a.onCompactionFinished},
+		{event.TopicModelsLoaded, a.onModelsLoaded},
 	}
 	for _, s := range subs {
 		if err := bus.Subscribe(s.topic, s.fn); err != nil {
@@ -151,6 +152,7 @@ func (a *App) unsubscribeChat(bus event.Bus) {
 		{agent.TopicAgentAsk, a.onAgentAsk},
 		{agent.TopicAgentAskAnswer, a.onAgentAskAnswer},
 		{compaction.TopicCompactionFinished, a.onCompactionFinished},
+		{event.TopicModelsLoaded, a.onModelsLoaded},
 	}
 	for _, s := range subs {
 		_ = bus.Unsubscribe(s.topic, s.fn)

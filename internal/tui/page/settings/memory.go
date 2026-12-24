@@ -534,17 +534,12 @@ func (t *memoryTab) save() {
 	}
 }
 
-func (t *memoryTab) openObserverModels() {
-	t.settings.ensureModels()
-	l := components.NewList(i18n.T("settings.memory.selectObserver"))
-	l.SetSearchable(true)
-
-	var items []components.ListItem
+func (t *memoryTab) observerModelItems() []components.ListItem {
 	var llmItems []components.ListItem
 	if t.settings.deps.LLM != nil && t.settings.deps.Config != nil {
 		for _, p := range t.settings.deps.Config.Providers {
-			models, err := t.settings.deps.LLM.Models(p.Provider)
-			if err != nil {
+			models, ok := t.settings.deps.LLM.ModelsNow(p.Provider)
+			if !ok {
 				continue
 			}
 			for _, m := range models {
@@ -562,12 +557,12 @@ func (t *memoryTab) openObserverModels() {
 		}
 	}
 
-	items = append(items, components.ListItem{
+	items := []components.ListItem{{
 		Label:  i18n.T("settings.memory.defaultOption"),
 		Detail: i18n.T("settings.memory.defaultDetail"),
 		Marked: t.provider == "",
 		Data:   memoryPick{provider: "", model: ""},
-	})
+	}}
 	if len(llmItems) > 0 {
 		items = append(items, components.ListItem{Label: i18n.T("common.llmModels"), Disabled: true})
 		items = append(items, llmItems...)
@@ -575,8 +570,13 @@ func (t *memoryTab) openObserverModels() {
 	if len(items) == 1 {
 		items = append(items, components.ListItem{Label: i18n.T("common.noModels")})
 	}
+	return items
+}
 
-	l.SetItems(items)
+func (t *memoryTab) openObserverModels() {
+	l := components.NewList(i18n.T("settings.memory.selectObserver"))
+	l.SetSearchable(true)
+	l.SetItems(t.observerModelItems())
 	l.SetOnSelect(func(_ int, item components.ListItem) {
 		if item.Disabled {
 			return
@@ -588,7 +588,15 @@ func (t *memoryTab) openObserverModels() {
 		}
 		t.settings.back()
 	})
-	t.settings.openSub(&listModal{title: i18n.T("settings.memory.observerTitle"), list: l, onBack: t.settings.back})
+	modal := &listModal{title: i18n.T("settings.memory.observerTitle"), list: l, onBack: t.settings.back}
+	t.settings.openSub(modal)
+	t.settings.refreshModels(func() {
+		if t.settings.isClosed() || t.settings.sub != modal {
+			return
+		}
+		l.SetItems(t.observerModelItems())
+		t.settings.redraw()
+	})
 }
 
 func (t *memoryTab) openRelevanceModels() {

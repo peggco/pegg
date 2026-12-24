@@ -92,6 +92,28 @@ func TestAppSelectPreferredAtStartup(t *testing.T) {
 	}
 }
 
+func TestAppOnModelsLoadedSelectsModelWhenMissing(t *testing.T) {
+	mgr := newTestManager(t)
+	llm.RegisterProvider("tui-loaded", func(cfg config.LLMConfig) (llm.Provider, error) {
+		return &mockProvider{name: cfg.Provider, models: []llm.Model{{ID: "loaded-1", Name: "Loaded One"}}}, nil
+	})
+	mgr.Sync(context.Background(), []config.LLMConfig{{Provider: "tui-loaded"}})
+
+	a := &App{deps: settings.Deps{
+		LLM:    mgr,
+		Config: &config.Config{Providers: []config.LLMConfig{{Provider: "tui-loaded"}}},
+	}}
+	a.onModelsLoaded(llm.ModelsLoaded{Provider: "tui-loaded", Count: 1})
+	a.runUIQueue()
+
+	a.chatMu.Lock()
+	model := a.model
+	a.chatMu.Unlock()
+	if model.provider != "tui-loaded" || model.model.ID != "loaded-1" {
+		t.Fatalf("model after ModelsLoaded = %+v, want tui-loaded/loaded-1", model)
+	}
+}
+
 func TestAppSelectPreferredNoLLM(t *testing.T) {
 	a := &App{}
 	a.selectPreferred()

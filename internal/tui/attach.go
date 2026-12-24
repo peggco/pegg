@@ -47,7 +47,7 @@ func (a *App) beginSessionFollow(info settings.SessionInfo) {
 	a.mode = agent.NormalizeMode(agent.Mode(info.Mode))
 	a.reasoningEffort = info.ReasoningEffort
 	if a.deps.LLM != nil && info.Provider != "" && info.Model != "" {
-		if res := a.deps.LLM.Select(llm.SelectRequest{
+		if res := a.deps.LLM.SelectNow(llm.SelectRequest{
 			Mode:     llm.SelectModeExact,
 			Provider: info.Provider,
 			Model:    info.Model,

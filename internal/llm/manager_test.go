@@ -2,6 +2,7 @@ package llm
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -518,6 +519,105 @@ func TestManagerProviderRemovedClearsCache(t *testing.T) {
 
 	if _, err := c.Get("cache-rm-a"); err != cache.ErrNotFound {
 		t.Fatalf("cache not cleared: %v", err)
+	}
+}
+
+type blockingModelsProvider struct {
+	name    string
+	started chan struct{}
+	release <-chan struct{}
+	models  []Model
+	// ignoreContext simulates a provider whose network call ignores cancellation.
+	ignoreContext bool
+}
+
+func (p *blockingModelsProvider) Name() string { return p.name }
+func (p *blockingModelsProvider) Chat(context.Context, *Request) (*Response, error) {
+	return &Response{}, nil
+}
+func (p *blockingModelsProvider) ChatStream(context.Context, *Request, StreamHandler) error {
+	return nil
+}
+func (p *blockingModelsProvider) ListModels(ctx context.Context) ([]Model, error) {
+	if p.started != nil {
+		close(p.started)
+	}
+	if p.ignoreContext {
+		<-p.release
+		return p.models, nil
+	}
+	select {
+	case <-p.release:
+		return p.models, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func testManagerWithOpenReady(t *testing.T) *Manager {
+	t.Helper()
+	mgr := NewManager(event.New(), testLogger(), newTestCache(t))
+	mgr.ready = make(chan struct{})
+	mgr.readyOnce = sync.Once{}
+	return mgr
+}
+
+func TestManagerSyncTimeoutMarksReadyForHungProvider(t *testing.T) {
+	mgr := testManagerWithOpenReady(t)
+	mgr.syncTimeout = 50 * time.Millisecond
+	release := make(chan struct{})
+	defer close(release)
+	RegisterProvider("mgr-hung-a", func(cfg config.LLMConfig) (Provider, error) {
+		return &blockingModelsProvider{name: cfg.Provider, release: release, ignoreContext: true}, nil
+	})
+
+	go mgr.runSyncAsync([]config.LLMConfig{{Provider: "mgr-hung-a"}})
+
+	done := make(chan struct{})
+	go func() {
+		mgr.WaitUntilReady()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("manager did not become ready after sync timeout")
+	}
+}
+
+func TestManagerSelectNowDoesNotWaitForSync(t *testing.T) {
+	mgr := testManagerWithOpenReady(t)
+	mgr.syncTimeout = 5 * time.Second
+	mgr.syncStarted.Store(true)
+	started := make(chan struct{})
+	release := make(chan struct{})
+	defer close(release)
+	RegisterProvider("mgr-slow-a", func(cfg config.LLMConfig) (Provider, error) {
+		return &blockingModelsProvider{
+			name:    cfg.Provider,
+			started: started,
+			release: release,
+			models:  []Model{{ID: "slow-model"}},
+		}, nil
+	})
+
+	go mgr.runSyncAsync([]config.LLMConfig{{Provider: "mgr-slow-a"}})
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("provider sync did not start")
+	}
+
+	begin := time.Now()
+	res := mgr.SelectNow(SelectRequest{Mode: SelectModeExact, Provider: "mgr-slow-a", Model: "slow-model"})
+	if elapsed := time.Since(begin); elapsed > 200*time.Millisecond {
+		t.Fatalf("SelectNow blocked for %s while sync was in progress", elapsed)
+	}
+	if res.Err == nil {
+		t.Fatalf("SelectNow unexpectedly found unloaded model: %+v", res)
+	}
+	if _, ok := mgr.ModelsNow("mgr-slow-a"); ok {
+		t.Fatal("ModelsNow should not report models before provider finishes loading")
 	}
 }
 

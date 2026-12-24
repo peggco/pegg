@@ -89,6 +89,13 @@ func TestNewClient_WithTimeout(t *testing.T) {
 	}
 }
 
+func TestNewClient_WithZeroTimeoutKeepsDefault(t *testing.T) {
+	client := NewClient("http://example.com", WithTimeout(0))
+	if client.timeout != 60*time.Second {
+		t.Errorf("timeout = %v, want default %v", client.timeout, 60*time.Second)
+	}
+}
+
 func TestNewClient_WithHeader(t *testing.T) {
 	client := NewClient("http://example.com", WithHeader("X-Custom", "value"))
 	if client.headers["X-Custom"] != "value" {
