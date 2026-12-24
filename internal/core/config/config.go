@@ -40,6 +40,18 @@ type ModelRef struct {
 
 const DefaultLoggerLevel = "info"
 
+const (
+	ChatHistoryDetailed = "detailed"
+	ChatHistoryCompact  = "compact"
+)
+
+func NormalizeChatHistoryMode(mode string) string {
+	if mode == ChatHistoryCompact {
+		return ChatHistoryCompact
+	}
+	return ChatHistoryDetailed
+}
+
 type LoggerConfig struct {
 	Driver      string `json:"driver"`
 	Level       string `json:"level,omitempty"`
@@ -351,6 +363,7 @@ type Config struct {
 	Server          ServerConfig                    `json:"server,omitempty"`
 	Theme           string                          `json:"theme,omitempty"`
 	Language        string                          `json:"language,omitempty"`
+	ChatHistoryMode string                          `json:"chat_history_mode,omitempty"`
 	Permission      *PermissionConfig               `json:"permission,omitempty"`
 	Compaction      *CompactionConfig               `json:"compaction,omitempty"`
 	Stall           *StallConfig                    `json:"stall,omitempty"`
@@ -456,8 +469,9 @@ func DefaultConfig() *Config {
 			Host: "127.0.0.1",
 			Port: 8080,
 		},
-		Theme:    "dark",
-		Language: "en",
+		Theme:           "dark",
+		Language:        "en",
+		ChatHistoryMode: ChatHistoryDetailed,
 		Permission: &PermissionConfig{
 			Default: "semi-ask",
 			Rules: map[string]string{
@@ -826,6 +840,15 @@ func SaveLanguage(language string) error {
 		return err
 	}
 	cfg.Language = language
+	return Save(cfg)
+}
+
+func SaveChatHistoryMode(mode string) error {
+	cfg, err := Load()
+	if err != nil {
+		return err
+	}
+	cfg.ChatHistoryMode = NormalizeChatHistoryMode(mode)
 	return Save(cfg)
 }
 

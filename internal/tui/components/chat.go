@@ -16,12 +16,27 @@ func NewChat() *Chat {
 		autoScroll:      true,
 		lastWidth:       -1,
 		follow:          true,
+		historyMode:     ChatHistoryDetailed,
+		openGroups:      map[string]bool{},
+		openRows:        map[*ChatItem]bool{},
 		itemCursor:      -1,
 		hscroll:         map[*ChatItem]int{},
 		itemMaxWidth:    map[*ChatItem]int{},
 		itemTableBounds: map[*ChatItem][]int{},
 	}
 }
+
+func (c *Chat) SetHistoryMode(mode ChatHistoryMode) {
+	if c.historyMode == mode {
+		return
+	}
+	c.historyMode = mode
+	c.itemCursor = -1
+	c.flatRev = -1
+	c.dirty = true
+}
+
+func (c *Chat) HistoryMode() ChatHistoryMode { return c.historyMode }
 
 func (c *Chat) SetItems(items []*ChatItem) {
 	c.items = items
@@ -33,6 +48,8 @@ func (c *Chat) SetItems(items []*ChatItem) {
 	c.flatRev = -1
 	c.dirty = true
 	c.itemCursor = -1
+	c.openGroups = map[string]bool{}
+	c.openRows = map[*ChatItem]bool{}
 	c.selActive = false
 	c.resetTableScroll()
 }
@@ -79,6 +96,8 @@ func (c *Chat) Clear() {
 	c.flatRev = -1
 	c.dirty = true
 	c.itemCursor = -1
+	c.openGroups = map[string]bool{}
+	c.openRows = map[*ChatItem]bool{}
 	c.flat = nil
 	c.flatItems = nil
 	c.resetTableScroll()
@@ -335,16 +354,36 @@ func (c *Chat) HandleClick(x, y, top int) bool {
 			return true
 		}
 	}
-	for _, fi := range c.flatItems {
+	for idx, fi := range c.flatItems {
 		if rel >= fi.Start && rel < fi.End {
-			c.itemCursor = fi.ItemIdx
-			if c.onActivate != nil {
-				c.onActivate(c.items[fi.ItemIdx])
-			}
+			c.itemCursor = idx
+			c.activateFlatIndex(idx)
 			return true
 		}
 	}
 	return true
+}
+
+func (c *Chat) activateFlatIndex(idx int) bool {
+	if idx < 0 || idx >= len(c.flatItems) {
+		return false
+	}
+	fi := c.flatItems[idx]
+	switch fi.action {
+	case flatActionGroup:
+		c.toggleGroup(fi.groupKey)
+		return true
+	case flatActionGroupRow:
+		c.toggleRow(fi.item)
+		return true
+	}
+	if fi.ItemIdx >= 0 && fi.ItemIdx < len(c.items) {
+		if c.onActivate != nil {
+			c.onActivate(c.items[fi.ItemIdx])
+		}
+		return true
+	}
+	return false
 }
 
 func (c *Chat) posAt(x, y, top, left int) (selPos, bool) {
@@ -725,12 +764,7 @@ func (c *Chat) activateCursor() {
 	if c.itemCursor < 0 || c.itemCursor >= len(c.flatItems) {
 		return
 	}
-	fi := c.flatItems[c.itemCursor]
-	if fi.ItemIdx >= 0 && fi.ItemIdx < len(c.items) {
-		if c.onActivate != nil {
-			c.onActivate(c.items[fi.ItemIdx])
-		}
-	}
+	c.activateFlatIndex(c.itemCursor)
 }
 
 func (c *Chat) rebuildFlat(width int) {
@@ -742,6 +776,10 @@ func (c *Chat) rebuildFlat(width int) {
 	c.flatItems = nil
 	c.historyButtons = nil
 	c.fileButtons = nil
+	if c.historyMode == ChatHistoryCompact {
+		c.rebuildFlatCompact(width)
+		return
+	}
 	total := 0
 	for i, it := range c.items {
 		live := c.isLiveItem(it)
@@ -893,10 +931,42 @@ func clipLineToWidth(l Line, width int) Line {
 }
 
 func (c *Chat) OnTick(blinkOn bool) {
-	c.now += 450 * time.Millisecond
+	// OnTick still drives blinking and non-Animate callers. When the App loop
+	// calls Animate, it advances c.now with real elapsed time for smooth motion.
+	if c.animLast.IsZero() {
+		c.now += 450 * time.Millisecond
+	}
 	if c.hasLiveItems() {
 		c.dirty = true
 	}
+}
+
+const chatAnimationFrame = 12 * time.Millisecond
+
+func (c *Chat) Animate(now time.Time) bool {
+	if !c.hasLiveItems() {
+		c.animLast = now
+		return false
+	}
+	if c.animLast.IsZero() {
+		c.animLast = now
+		return false
+	}
+	dt := now.Sub(c.animLast)
+	if dt <= 0 {
+		return false
+	}
+	if dt > 100*time.Millisecond {
+		dt = 100 * time.Millisecond
+	}
+	c.animLast = now
+	c.now += dt
+	if !c.animFrame.IsZero() && now.Sub(c.animFrame) < chatAnimationFrame {
+		return false
+	}
+	c.animFrame = now
+	c.dirty = true
+	return true
 }
 
 func (c *Chat) hasLiveItems() bool {

@@ -21,6 +21,30 @@ func TestDefaultConfigHasNoProviders(t *testing.T) {
 	}
 }
 
+func TestSaveChatHistoryMode(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	if err := SaveChatHistoryMode(ChatHistoryCompact); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.ChatHistoryMode != ChatHistoryCompact {
+		t.Fatalf("chat history mode = %q, want compact", cfg.ChatHistoryMode)
+	}
+	if err := SaveChatHistoryMode("unknown"); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.ChatHistoryMode != ChatHistoryDetailed {
+		t.Fatalf("invalid chat history mode should normalize to detailed, got %q", cfg.ChatHistoryMode)
+	}
+}
+
 func TestDefaultConfigHasLoggerLevel(t *testing.T) {
 	cfg := DefaultConfig()
 	if cfg.Logger.Level != DefaultLoggerLevel {

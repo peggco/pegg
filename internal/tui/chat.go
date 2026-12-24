@@ -78,6 +78,9 @@ func (a *App) appendItem(t *agentTranscript, it *components.ChatItem) {
 
 func (a *App) showTranscript(t *agentTranscript) {
 	a.viewID = t.id
+	if a.deps.Config != nil {
+		a.chat.SetHistoryMode(a.historyMode())
+	}
 	a.chat.SetItems(t.items)
 	t.items = a.chat.Items()
 	a.chat.Invalidate()

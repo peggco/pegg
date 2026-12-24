@@ -195,6 +195,15 @@ Used by `pegg serve`. See [HTTP](usage/http.md) and [ACP](usage/acp.md).
 
 See [TUI themes](usage/tui.md#themes) for the list.
 
+### `chat_history_mode`
+
+Controls how the TUI renders reasoning blocks and tool calls. Switch it at runtime in
+TUI **Settings → General → Chat history**.
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `chat_history_mode` | string | `"detailed"` | `detailed` renders every reasoning block and tool card inline. `compact` groups consecutive reasoning and tool calls behind a single activity summary; clicking expands one-line rows, and clicking a row opens its full detailed view |
+
 ### `permission`
 
 Controls when tools may run. See [Permissions](features/permissions.md).
@@ -533,6 +542,7 @@ Map of server name to [language server config](configurations/lsp.md).
     "cors_origins": ["http://localhost:5173"]
   },
   "theme": "dark",
+  "chat_history_mode": "detailed",
   "permission": {
     "default": "semi-ask",
     "judge_provider": "pegg-forever",

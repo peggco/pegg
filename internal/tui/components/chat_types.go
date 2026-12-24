@@ -68,6 +68,32 @@ type flatItem struct {
 	ItemIdx int
 	Start   int
 	End     int
+
+	action   flatAction
+	groupKey string
+	item     *ChatItem
+}
+
+type flatAction int
+
+const (
+	flatActionItem flatAction = iota
+	flatActionGroup
+	flatActionGroupRow
+)
+
+type ChatHistoryMode string
+
+const (
+	ChatHistoryDetailed ChatHistoryMode = "detailed"
+	ChatHistoryCompact  ChatHistoryMode = "compact"
+)
+
+func ParseChatHistoryMode(mode string) ChatHistoryMode {
+	if ChatHistoryMode(mode) == ChatHistoryCompact {
+		return ChatHistoryCompact
+	}
+	return ChatHistoryDetailed
 }
 
 type Chat struct {
@@ -77,6 +103,10 @@ type Chat struct {
 	wasAtBottom bool
 	back        bool
 	hasMore     bool
+
+	historyMode ChatHistoryMode
+	openGroups  map[string]bool
+	openRows    map[*ChatItem]bool
 
 	onActivate        func(*ChatItem)
 	onOpenFile        func(path string)
@@ -90,6 +120,8 @@ type Chat struct {
 	itemCursor int
 	follow     bool
 	now        time.Duration
+	animLast   time.Time
+	animFrame  time.Time
 
 	indicatorX0, indicatorX1, indicatorY int
 	indicatorVisible                     bool

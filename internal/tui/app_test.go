@@ -92,6 +92,25 @@ func TestAppSelectPreferredAtStartup(t *testing.T) {
 	}
 }
 
+func TestAppSubagentHistoryUsesCompactMode(t *testing.T) {
+	a := &App{
+		deps: settings.Deps{Config: &config.Config{ChatHistoryMode: config.ChatHistoryCompact}},
+		chat: components.NewChat(),
+		subs: map[string]*agentTranscript{},
+	}
+	t0 := newTranscript("sub-1", "developer")
+	t0.items = []*components.ChatItem{
+		{Kind: components.ItemThinking, Reasoning: "subagent thought"},
+		{Kind: components.ItemTool, ID: "t1", ToolName: "read:foo.go", ToolDone: true},
+	}
+	a.subs["sub-1"] = t0
+
+	a.openSubagentHistory("sub-1")
+	if got := a.chat.HistoryMode(); got != components.ChatHistoryCompact {
+		t.Fatalf("subagent history mode = %q, want compact", got)
+	}
+}
+
 func TestAppOnModelsLoadedSelectsModelWhenMissing(t *testing.T) {
 	mgr := newTestManager(t)
 	llm.RegisterProvider("tui-loaded", func(cfg config.LLMConfig) (llm.Provider, error) {
