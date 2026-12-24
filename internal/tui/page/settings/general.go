@@ -487,21 +487,24 @@ type modelData struct {
 	model    llm.Model
 }
 
-func (s *Settings) ensureModels() {
+func (s *Settings) refreshModels(onDone func()) {
 	if s.deps.LLM == nil || s.deps.Config == nil {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	s.deps.LLM.EnsureProviders(ctx, s.deps.Config.Providers)
-	s.deps.LLM.RefreshEmptyProviders(ctx, s.deps.Config.Providers)
+	providers := append([]config.LLMConfig(nil), s.deps.Config.Providers...)
+	mgr := s.deps.LLM
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		mgr.EnsureProviders(ctx, providers)
+		mgr.RefreshEmptyProviders(ctx, providers)
+		if onDone != nil {
+			s.dispatch(onDone)
+		}
+	}()
 }
 
-func (s *Settings) openModels() {
-	s.ensureModels()
-	l := components.NewList(i18n.T("settings.model.selectTitle"))
-	l.SetSearchable(true)
-
+func (s *Settings) modelListItems() []components.ListItem {
 	var items []components.ListItem
 	for _, opt := range router.ModelOptionsHook.Apply(nil) {
 		items = append(items, components.ListItem{
@@ -511,28 +514,35 @@ func (s *Settings) openModels() {
 			Data:   modelData{provider: opt.Provider, model: llm.Model{ID: opt.ModelID, Name: opt.Label}},
 		})
 	}
-	if s.deps.Config != nil && s.deps.LLM != nil {
-		for _, p := range s.deps.Config.Providers {
-			models, err := s.deps.LLM.Models(p.Provider)
-			if err != nil {
-				continue
+	if s.deps.Config == nil || s.deps.LLM == nil {
+		return items
+	}
+	for _, p := range s.deps.Config.Providers {
+		models, ok := s.deps.LLM.ModelsNow(p.Provider)
+		if !ok {
+			continue
+		}
+		for _, m := range models {
+			label := m.ID
+			if m.Name != "" {
+				label = m.Name
 			}
-			for _, m := range models {
-				label := m.ID
-				if m.Name != "" {
-					label = m.Name
-				}
-				marked := s.model.provider == p.Provider && s.model.model.ID == m.ID
-				items = append(items, components.ListItem{
-					Label:  label,
-					Detail: p.Provider,
-					Marked: marked,
-					Data:   modelData{provider: p.Provider, model: m},
-				})
-			}
+			marked := s.model.provider == p.Provider && s.model.model.ID == m.ID
+			items = append(items, components.ListItem{
+				Label:  label,
+				Detail: p.Provider,
+				Marked: marked,
+				Data:   modelData{provider: p.Provider, model: m},
+			})
 		}
 	}
-	l.SetItems(items)
+	return items
+}
+
+func (s *Settings) openModels() {
+	l := components.NewList(i18n.T("settings.model.selectTitle"))
+	l.SetSearchable(true)
+	l.SetItems(s.modelListItems())
 	l.SetOnSelect(func(_ int, item components.ListItem) {
 		if md, ok := item.Data.(modelData); ok {
 			s.model = selectedModel{provider: md.provider, model: md.model}
@@ -542,7 +552,15 @@ func (s *Settings) openModels() {
 		}
 		s.back()
 	})
-	s.openSub(&listModal{title: i18n.T("settings.model.selectSearch"), list: l, onBack: s.back})
+	modal := &listModal{title: i18n.T("settings.model.selectSearch"), list: l, onBack: s.back}
+	s.openSub(modal)
+	s.refreshModels(func() {
+		if s.isClosed() || s.sub != modal {
+			return
+		}
+		l.SetItems(s.modelListItems())
+		s.redraw()
+	})
 }
 
 func (s *Settings) openThemes() {

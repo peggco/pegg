@@ -58,7 +58,9 @@ func NewClient(baseURL string, opts ...Option) *Client {
 
 func WithTimeout(timeout time.Duration) Option {
 	return func(c *Client) {
-		c.timeout = timeout
+		if timeout > 0 {
+			c.timeout = timeout
+		}
 	}
 }
 

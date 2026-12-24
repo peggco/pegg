@@ -10,6 +10,8 @@ import (
 	"github.com/gdamore/tcell/v2"
 
 	"github.com/peggco/pegg/internal/core/config"
+	"github.com/peggco/pegg/internal/core/event"
+	"github.com/peggco/pegg/internal/core/logger"
 	"github.com/peggco/pegg/internal/llm"
 	"github.com/peggco/pegg/internal/llm/credentials"
 	"github.com/peggco/pegg/internal/llm/subscription"
@@ -127,6 +129,60 @@ func TestSettingsSubOpensModelPickerAndBack(t *testing.T) {
 	s.HandleKey(tcell.NewEventKey(tcell.KeyEsc, 0, 0))
 	if s.sub != nil {
 		t.Error("Esc should close the picker")
+	}
+}
+
+type slowModelProvider struct {
+	name    string
+	started chan struct{}
+	release <-chan struct{}
+}
+
+func (p *slowModelProvider) Name() string { return p.name }
+func (p *slowModelProvider) Chat(context.Context, *llm.Request) (*llm.Response, error) {
+	return &llm.Response{}, nil
+}
+func (p *slowModelProvider) ChatStream(context.Context, *llm.Request, llm.StreamHandler) error {
+	return nil
+}
+func (p *slowModelProvider) ListModels(ctx context.Context) ([]llm.Model, error) {
+	if p.started != nil {
+		close(p.started)
+	}
+	select {
+	case <-p.release:
+		return []llm.Model{{ID: "slow-model"}}, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func TestSettingsModelPickerDoesNotBlockOnSlowProvider(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	mgr := llm.NewManager(event.New(), logger.New(logger.LevelError, permDiscardHandler{}), nil)
+	release := make(chan struct{})
+	defer close(release)
+	started := make(chan struct{})
+	llm.RegisterProvider("settings-slow-model", func(cfg config.LLMConfig) (llm.Provider, error) {
+		return &slowModelProvider{name: cfg.Provider, started: started, release: release}, nil
+	})
+	cfg := config.DefaultConfig()
+	cfg.Providers = []config.LLMConfig{{Provider: "settings-slow-model"}}
+	s := New(Deps{Config: cfg, LLM: mgr})
+	s.SetPostUI(func(func()) {})
+
+	done := make(chan struct{})
+	go func() {
+		s.openModels()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(200 * time.Millisecond):
+		t.Fatal("opening the model picker blocked on a slow provider")
+	}
+	if s.sub == nil {
+		t.Fatal("model picker did not open")
 	}
 }
 

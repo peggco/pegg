@@ -167,20 +167,33 @@ func (a *App) selectPreferred() {
 	if a.deps.LLM == nil {
 		return
 	}
-	go func() {
-		res, ok := a.selectAgentDefault("orchestrator")
-		if !ok {
-			res = a.deps.LLM.Select(llm.SelectRequest{Mode: llm.SelectModePreferred})
-		}
-		if res.Err != nil {
+	res, ok := a.selectAgentDefault("orchestrator")
+	if !ok {
+		res = a.deps.LLM.SelectNow(llm.SelectRequest{Mode: llm.SelectModePreferred})
+	}
+	if res.Err != nil {
+		return
+	}
+	a.chatMu.Lock()
+	a.model = selectedModel{provider: res.Provider, model: res.Model}
+	a.refreshHomeLocked()
+	a.chatMu.Unlock()
+	a.requestRedraw()
+}
+
+func (a *App) onModelsLoaded(e llm.ModelsLoaded) {
+	if e.Err != nil || e.Count == 0 {
+		return
+	}
+	a.postUI(func() {
+		a.chatMu.Lock()
+		hasModel := a.model.model.ID != ""
+		a.chatMu.Unlock()
+		if hasModel {
 			return
 		}
-		a.chatMu.Lock()
-		a.model = selectedModel{provider: res.Provider, model: res.Model}
-		a.refreshHomeLocked()
-		a.chatMu.Unlock()
-		a.requestRedraw()
-	}()
+		a.selectPreferred()
+	})
 }
 
 func (a *App) selectAgentDefault(agent string) (llm.SelectResult, bool) {
@@ -196,7 +209,7 @@ func (a *App) selectAgentDefault(agent string) (llm.SelectResult, bool) {
 			return llm.SelectResult{}, false
 		}
 		if provider != "" {
-			res := a.deps.LLM.Select(llm.SelectRequest{
+			res := a.deps.LLM.SelectNow(llm.SelectRequest{
 				Mode:     llm.SelectModeExact,
 				Provider: provider,
 				Model:    model,
@@ -205,7 +218,7 @@ func (a *App) selectAgentDefault(agent string) (llm.SelectResult, bool) {
 				return res, true
 			}
 		}
-		res := a.deps.LLM.Select(llm.SelectRequest{
+		res := a.deps.LLM.SelectNow(llm.SelectRequest{
 			Mode:  llm.SelectModeExact,
 			Model: model,
 		})
