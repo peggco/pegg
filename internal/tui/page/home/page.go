@@ -647,7 +647,7 @@ func (p *Page) OnTick(blinkOn bool) {
 
 func (p *Page) Animate(now time.Time) bool {
 	if p.chat.HasItems() {
-		return false
+		return p.chat.Animate(now)
 	}
 	return p.logo.Animate(now)
 }

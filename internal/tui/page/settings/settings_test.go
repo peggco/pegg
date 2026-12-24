@@ -205,6 +205,37 @@ func TestSettingsGeneralRowSelection(t *testing.T) {
 	}
 }
 
+func TestSettingsChatHistoryMode(t *testing.T) {
+	t.Cleanup(func() { i18n.Set(i18n.English) })
+	s := New(Deps{})
+	var selected components.ChatHistoryMode
+	s.SetOnChatHistoryModeChange(func(mode components.ChatHistoryMode) { selected = mode })
+	if got := s.chatHistoryModeLabel(); got != i18n.T("settings.history.detailed") {
+		t.Fatalf("default history label = %q, want detailed", got)
+	}
+
+	s.openChatHistory()
+	modal, ok := s.sub.(*listModal)
+	if !ok {
+		t.Fatalf("openChatHistory did not open a list modal: %T", s.sub)
+	}
+	modal.list.HandleKey(tcell.NewEventKey(tcell.KeyDown, 0, 0))
+	modal.list.HandleKey(tcell.NewEventKey(tcell.KeyEnter, 0, 0))
+
+	if selected != components.ChatHistoryCompact {
+		t.Fatalf("selected mode = %q, want compact", selected)
+	}
+	if s.chatHistoryMode != components.ChatHistoryCompact {
+		t.Fatalf("stored mode = %q, want compact", s.chatHistoryMode)
+	}
+	if got := s.chatHistoryModeLabel(); got != i18n.T("settings.history.compact") {
+		t.Fatalf("history label after pick = %q, want compact", got)
+	}
+	if s.sub != nil {
+		t.Fatal("picking a history mode should close the picker")
+	}
+}
+
 func TestSettingsLanguageRow(t *testing.T) {
 	t.Cleanup(func() { i18n.Set(i18n.English) })
 

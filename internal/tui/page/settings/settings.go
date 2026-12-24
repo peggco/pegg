@@ -95,10 +95,11 @@ type Settings struct {
 	hookTabs []*extTab
 	slots    []tabSlot
 
-	sub       components.Component
-	model     selectedModel
-	errMsg    string
-	noticeMsg string
+	sub             components.Component
+	model           selectedModel
+	chatHistoryMode components.ChatHistoryMode
+	errMsg          string
+	noticeMsg       string
 
 	extActionRunner extActionRunnerFunc
 
@@ -116,6 +117,7 @@ type Settings struct {
 	onSessionClear          func()
 	onThemeChange           func()
 	onLanguageChange        func()
+	onChatHistoryModeChange func(components.ChatHistoryMode)
 	onSTTChange             func()
 	onProviderChange        func()
 
@@ -129,7 +131,7 @@ type Settings struct {
 var _ components.MouseComponent = (*Settings)(nil)
 
 func New(deps Deps) *Settings {
-	s := &Settings{deps: deps}
+	s := &Settings{deps: deps, chatHistoryMode: components.ChatHistoryDetailed}
 	s.reloadExtTabs()
 	s.tabs = components.NewTabs(s.tabLabels())
 	s.tabs.SetFocused(true)
@@ -222,6 +224,14 @@ func (s *Settings) SetOnSessionClear(fn func()) { s.onSessionClear = fn }
 func (s *Settings) SetOnThemeChange(fn func()) { s.onThemeChange = fn }
 
 func (s *Settings) SetOnLanguageChange(fn func()) { s.onLanguageChange = fn }
+
+func (s *Settings) SetChatHistoryMode(mode components.ChatHistoryMode) {
+	s.chatHistoryMode = mode
+}
+
+func (s *Settings) SetOnChatHistoryModeChange(fn func(components.ChatHistoryMode)) {
+	s.onChatHistoryModeChange = fn
+}
 
 func (s *Settings) SetOnSTTChange(fn func()) { s.onSTTChange = fn }
 

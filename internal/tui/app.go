@@ -163,6 +163,13 @@ func (a *App) modelDisplay() string {
 	return a.model.provider + "/" + name
 }
 
+func (a *App) historyMode() components.ChatHistoryMode {
+	if a.deps.Config == nil {
+		return components.ChatHistoryDetailed
+	}
+	return components.ParseChatHistoryMode(a.deps.Config.ChatHistoryMode)
+}
+
 func (a *App) selectPreferred() {
 	if a.deps.LLM == nil {
 		return
@@ -437,6 +444,9 @@ func (a *App) build() {
 			a.home = hp
 			a.chat = hp.Chat()
 		}
+	}
+	if a.chat != nil {
+		a.chat.SetHistoryMode(a.historyMode())
 	}
 	a.refreshHomeLocked()
 	a.maybeShowProviderOnboarding()
@@ -827,6 +837,7 @@ func (a *App) copySelection() bool {
 
 func newSettingsOverlay(a *App) *settings.Settings {
 	s := settings.New(a.deps)
+	s.SetChatHistoryMode(a.historyMode())
 	s.SetSelectedModel(a.model.provider, a.model.model)
 	s.SetOnModelChange(func(provider string, model llm.Model) {
 		a.chatMu.Lock()
@@ -900,6 +911,23 @@ func newSettingsOverlay(a *App) *settings.Settings {
 			if err := config.SaveLanguage(i18n.Current()); err != nil {
 				a.deps.Config.Language = previous
 			}
+		}
+	})
+	s.SetOnChatHistoryModeChange(func(mode components.ChatHistoryMode) {
+		if a.chat != nil {
+			a.chat.SetHistoryMode(mode)
+		}
+		a.requestRedraw()
+		previous := ""
+		if a.deps.Config != nil {
+			previous = a.deps.Config.ChatHistoryMode
+			a.deps.Config.ChatHistoryMode = string(mode)
+		}
+		if err := config.SaveChatHistoryMode(string(mode)); err != nil {
+			if a.deps.Config != nil {
+				a.deps.Config.ChatHistoryMode = previous
+			}
+			a.showError(i18n.Tf("settings.history.saveError", err.Error()))
 		}
 	})
 	s.SetOnRequestUpdate(func() {

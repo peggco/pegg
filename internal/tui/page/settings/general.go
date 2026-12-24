@@ -27,7 +27,7 @@ type generalTab struct {
 
 func newGeneral(s *Settings) *generalTab { return &generalTab{settings: s} }
 
-const generalRowCount = 7
+const generalRowCount = 8
 
 func (g *generalTab) rowEnabled(i int) bool {
 	if i == 5 {
@@ -92,6 +92,7 @@ func (g *generalTab) rows() []genRow {
 		{label: i18n.T("settings.general.sttModel"), value: s.sttModelValue(), action: s.openSTTModels},
 		{label: i18n.T("settings.general.theme"), value: styles.Name(), action: s.openThemes},
 		{label: i18n.T("settings.general.reasoning"), value: effort, action: s.openReasoning},
+		{label: i18n.T("settings.general.chatHistory"), value: s.chatHistoryModeLabel(), action: s.openChatHistory},
 		{label: i18n.T("settings.general.language"), value: i18n.DisplayName(i18n.Current()), action: s.openLanguages},
 	}
 }
@@ -578,6 +579,43 @@ func (s *Settings) openThemes() {
 		s.back()
 	})
 	s.openSub(&listModal{title: i18n.T("settings.theme.title"), list: l, onBack: s.back})
+}
+
+func (s *Settings) chatHistoryModeLabel() string {
+	if s.chatHistoryMode == components.ChatHistoryCompact {
+		return i18n.T("settings.history.compact")
+	}
+	return i18n.T("settings.history.detailed")
+}
+
+func (s *Settings) openChatHistory() {
+	l := components.NewList(i18n.T("settings.history.title"))
+	l.SetItems([]components.ListItem{
+		{
+			Label:  i18n.T("settings.history.detailed"),
+			Detail: i18n.T("settings.history.detailedDetail"),
+			Marked: s.chatHistoryMode != components.ChatHistoryCompact,
+			Data:   components.ChatHistoryDetailed,
+		},
+		{
+			Label:  i18n.T("settings.history.compact"),
+			Detail: i18n.T("settings.history.compactDetail"),
+			Marked: s.chatHistoryMode == components.ChatHistoryCompact,
+			Data:   components.ChatHistoryCompact,
+		},
+	})
+	l.SetOnSelect(func(_ int, item components.ListItem) {
+		mode, _ := item.Data.(components.ChatHistoryMode)
+		if mode == "" {
+			mode = components.ChatHistoryDetailed
+		}
+		s.chatHistoryMode = mode
+		if s.onChatHistoryModeChange != nil {
+			s.onChatHistoryModeChange(mode)
+		}
+		s.back()
+	})
+	s.openSub(&listModal{title: i18n.T("settings.history.title"), list: l, onBack: s.back})
 }
 
 func (s *Settings) openLanguages() {
