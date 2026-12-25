@@ -46,6 +46,7 @@ var (
 		{"updated_at", "DATETIME NOT NULL"},
 		{"usage", "TEXT NOT NULL DEFAULT '{}'"},
 		{"mode", "TEXT NOT NULL DEFAULT ''"},
+		{"archived_by_snapshot_id", "TEXT NOT NULL DEFAULT ''"},
 	}
 
 	messageColumns = []columnDef{

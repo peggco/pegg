@@ -215,6 +215,9 @@ over an option (or use the arrow keys) to highlight it.
 
 A forked session is titled `<original title> - fork`. Revert keeps the same
 session; a snapshot of the removed messages is saved so it can be undone.
+Reverting a message that belongs to an earlier session in a compaction chain
+switches to that session and detaches newer compacted sessions from the chain;
+their history is kept and restored by undo revert.
 Attachments on the message are restored into the attachment bar along with the
 text.
 

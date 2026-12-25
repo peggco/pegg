@@ -394,11 +394,12 @@ func (s *JSONStore) LatestInChain(sessionID string) (*Session, error) {
 			if err != nil {
 				continue
 			}
-			if cf.Session.CompactionParentID == current.ID {
-				if latest == nil || cf.Session.CreatedAt.After(latest.CreatedAt) {
-					s := cf.Session
-					latest = &s
-				}
+			if cf.Session.CompactionParentID != current.ID || cf.Session.ArchivedBySnapshotID != "" {
+				continue
+			}
+			if latest == nil || cf.Session.CreatedAt.After(latest.CreatedAt) {
+				s := cf.Session
+				latest = &s
 			}
 		}
 		if latest == nil {
@@ -414,7 +415,7 @@ func (s *JSONStore) Close() error {
 
 var allowedColumns = map[string]struct{}{
 	"id": {}, "title": {}, "provider": {}, "model": {}, "mode": {},
-	"project_dir": {}, "parent_id": {}, "compaction_parent_id": {}, "is_subagent": {}, "created_at": {}, "updated_at": {},
+	"project_dir": {}, "parent_id": {}, "compaction_parent_id": {}, "archived_by_snapshot_id": {}, "is_subagent": {}, "created_at": {}, "updated_at": {},
 }
 
 func filterSessions(all []Session, q query.Query) ([]Session, error) {
@@ -512,6 +513,8 @@ func columnValue(s Session, col string) (any, bool) {
 		return s.ParentID, true
 	case "compaction_parent_id":
 		return s.CompactionParentID, true
+	case "archived_by_snapshot_id":
+		return s.ArchivedBySnapshotID, true
 	case "is_subagent":
 		if s.IsSubagent {
 			return 1, true

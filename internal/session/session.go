@@ -35,19 +35,20 @@ var (
 )
 
 type Session struct {
-	ID                 string
-	Title              string
-	Provider           string
-	Model              string
-	ReasoningEffort    string
-	Mode               string
-	ProjectDir         string
-	ParentID           string
-	CompactionParentID string
-	IsSubagent         bool
-	CreatedAt          time.Time
-	UpdatedAt          time.Time
-	Usage              llm.Usage
+	ID                   string
+	Title                string
+	Provider             string
+	Model                string
+	ReasoningEffort      string
+	Mode                 string
+	ProjectDir           string
+	ParentID             string
+	CompactionParentID   string
+	ArchivedBySnapshotID string
+	IsSubagent           bool
+	CreatedAt            time.Time
+	UpdatedAt            time.Time
+	Usage                llm.Usage
 }
 
 type Message struct {

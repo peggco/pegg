@@ -271,6 +271,7 @@ func (m *Manager) Fork(sourceID, atMessageID string) (*Session, error) {
 	fork.CreatedAt = now
 	fork.UpdatedAt = now
 	fork.Usage = llm.Usage{}
+	fork.ArchivedBySnapshotID = ""
 	if err := m.store.Create(fork); err != nil {
 		return nil, err
 	}
@@ -322,6 +323,7 @@ func (m *Manager) ForkBefore(sourceID, atMessageID string) (*Session, error) {
 	fork.CreatedAt = now
 	fork.UpdatedAt = now
 	fork.Usage = llm.Usage{}
+	fork.ArchivedBySnapshotID = ""
 	if err := m.store.Create(fork); err != nil {
 		return nil, err
 	}
@@ -386,6 +388,9 @@ func (m *Manager) Revert(sessionID, toMessageID string) (string, error) {
 
 	sess.UpdatedAt = snap.CreatedAt
 	_ = m.store.Update(*sess)
+	if err := m.archiveCompactionDescendants(sessionID, snap.ID); err != nil {
+		return "", err
+	}
 	m.publish(TopicSessionReverted, SessionReverted{
 		SessionID:   sessionID,
 		ToMessageID: toMessageID,
@@ -435,6 +440,9 @@ func (m *Manager) RevertFrom(sessionID, fromMessageID string) (string, []Message
 
 	sess.UpdatedAt = snap.CreatedAt
 	_ = m.store.Update(*sess)
+	if err := m.archiveCompactionDescendants(sessionID, snap.ID); err != nil {
+		return "", nil, err
+	}
 	m.publish(TopicSessionReverted, SessionReverted{
 		SessionID:   sessionID,
 		ToMessageID: fromMessageID,
@@ -460,7 +468,48 @@ func (m *Manager) UndoRevert(sessionID, snapshotID string) error {
 	}
 	sess.UpdatedAt = time.Now()
 	_ = m.store.Update(*sess)
+	if err := m.restoreArchivedCompactionDescendants(sessionID, snapshotID); err != nil {
+		return err
+	}
 	m.publish(TopicSessionRestored, SessionRestored{SessionID: sessionID, SnapshotID: snapshotID})
+	return nil
+}
+
+func (m *Manager) archiveCompactionDescendants(sessionID, snapshotID string) error {
+	children, err := m.store.CompactionChildren(sessionID)
+	if err != nil {
+		return err
+	}
+	for _, child := range children {
+		if child.ArchivedBySnapshotID == "" {
+			child.ArchivedBySnapshotID = snapshotID
+			if err := m.store.Update(child); err != nil {
+				return err
+			}
+		}
+		if err := m.archiveCompactionDescendants(child.ID, snapshotID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (m *Manager) restoreArchivedCompactionDescendants(sessionID, snapshotID string) error {
+	children, err := m.store.CompactionChildren(sessionID)
+	if err != nil {
+		return err
+	}
+	for _, child := range children {
+		if child.ArchivedBySnapshotID == snapshotID {
+			child.ArchivedBySnapshotID = ""
+			if err := m.store.Update(child); err != nil {
+				return err
+			}
+		}
+		if err := m.restoreArchivedCompactionDescendants(child.ID, snapshotID); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -504,6 +553,7 @@ func (m *Manager) CompactSession(sourceID string, compactedMessages []llm.Messag
 	newSess.CreatedAt = now
 	newSess.UpdatedAt = now
 	newSess.Usage = llm.Usage{}
+	newSess.ArchivedBySnapshotID = ""
 	if err := m.store.Create(newSess); err != nil {
 		return nil, err
 	}

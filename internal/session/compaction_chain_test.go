@@ -287,3 +287,181 @@ func TestManagerCompactionTitleIsIdempotent(t *testing.T) {
 		t.Fatalf("child2 title = %q, want a single (compacted) suffix", child2.Title)
 	}
 }
+
+func TestManagerRevertFromArchivesCompactionDescendants(t *testing.T) {
+	mgr, _ := newTestManager(t)
+	src, ids := newSessionWithMessages(t, mgr, "orig", 3)
+	child1, err := mgr.CompactSession(src.ID, []llm.Message{llm.SystemMessage("sum1")}, "summarization")
+	if err != nil {
+		t.Fatal(err)
+	}
+	child2, err := mgr.CompactSession(child1.ID, []llm.Message{llm.SystemMessage("sum2")}, "summarization")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	snapID, removed, err := mgr.RevertFrom(src.ID, ids[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapID == "" || len(removed) != 2 {
+		t.Fatalf("snapID = %q, removed = %d", snapID, len(removed))
+	}
+	for _, c := range []*Session{child1, child2} {
+		got, err := mgr.Get(c.ID)
+		if err != nil {
+			t.Fatalf("archived child %s missing: %v", c.ID, err)
+		}
+		if got.ArchivedBySnapshotID != snapID {
+			t.Fatalf("child %s archived by %q, want %q", c.ID, got.ArchivedBySnapshotID, snapID)
+		}
+	}
+	if msgs, _ := mgr.Messages(child1.ID); len(msgs) != 1 {
+		t.Fatalf("child1 messages = %d, want 1 (preserved)", len(msgs))
+	}
+	if msgs, _ := mgr.Messages(child2.ID); len(msgs) != 1 {
+		t.Fatalf("child2 messages = %d, want 1 (preserved)", len(msgs))
+	}
+	latest, err := mgr.LatestInChain(src.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if latest.ID != src.ID {
+		t.Fatalf("latest after revert = %q, want %q", latest.ID, src.ID)
+	}
+
+	if err := mgr.UndoRevert(src.ID, snapID); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []*Session{child1, child2} {
+		got, _ := mgr.Get(c.ID)
+		if got.ArchivedBySnapshotID != "" {
+			t.Fatalf("child %s still archived after undo: %q", c.ID, got.ArchivedBySnapshotID)
+		}
+	}
+	latest, err = mgr.LatestInChain(src.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if latest.ID != child2.ID {
+		t.Fatalf("latest after undo = %q, want %q", latest.ID, child2.ID)
+	}
+	if msgs, _ := mgr.Messages(src.ID); len(msgs) != 3 {
+		t.Fatalf("source messages after undo = %d, want 3", len(msgs))
+	}
+}
+
+func TestManagerRevertOnCompactedSessionArchivesOnlyItsChildren(t *testing.T) {
+	mgr, _ := newTestManager(t)
+	src, _ := newSessionWithMessages(t, mgr, "orig", 2)
+	child1, err := mgr.CompactSession(src.ID, []llm.Message{llm.SystemMessage("sum1"), llm.UserMessage("keep")}, "summarization")
+	if err != nil {
+		t.Fatal(err)
+	}
+	child2, err := mgr.CompactSession(child1.ID, []llm.Message{llm.SystemMessage("sum2")}, "summarization")
+	if err != nil {
+		t.Fatal(err)
+	}
+	childMsgID := mustFirstMessageID(t, mgr, child1.ID)
+	snapID, err := mgr.Revert(child1.ID, childMsgID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapID == "" {
+		t.Fatal("want snapshot id")
+	}
+	if msgs, _ := mgr.Messages(child1.ID); len(msgs) != 1 {
+		t.Fatalf("child1 messages after revert = %d, want 1", len(msgs))
+	}
+	latest, err := mgr.LatestInChain(src.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if latest.ID != child1.ID {
+		t.Fatalf("latest after revert on child1 = %q, want %q", latest.ID, child1.ID)
+	}
+	got1, _ := mgr.Get(child1.ID)
+	got2, _ := mgr.Get(child2.ID)
+	if got1.ArchivedBySnapshotID != "" {
+		t.Fatalf("child1 should stay active, archived by %q", got1.ArchivedBySnapshotID)
+	}
+	if got2.ArchivedBySnapshotID != snapID {
+		t.Fatalf("child2 archived by %q, want %q", got2.ArchivedBySnapshotID, snapID)
+	}
+	if err := mgr.UndoRevert(child1.ID, snapID); err != nil {
+		t.Fatal(err)
+	}
+	latest, _ = mgr.LatestInChain(src.ID)
+	if latest.ID != child2.ID {
+		t.Fatalf("latest after undo = %q, want %q", latest.ID, child2.ID)
+	}
+}
+
+func TestSQLiteStoreLatestInChainSkipsArchived(t *testing.T) {
+	s := newTestSQLiteStore(t)
+	src := testSession("s1")
+	if err := s.Create(src); err != nil {
+		t.Fatal(err)
+	}
+	c1 := testSession("c1")
+	c1.CompactionParentID = "s1"
+	c1.CreatedAt = src.CreatedAt.Add(1)
+	c1.UpdatedAt = c1.CreatedAt
+	if err := s.Create(c1); err != nil {
+		t.Fatal(err)
+	}
+	c2 := testSession("c2")
+	c2.CompactionParentID = "c1"
+	c2.CreatedAt = src.CreatedAt.Add(2)
+	c2.UpdatedAt = c2.CreatedAt
+	if err := s.Create(c2); err != nil {
+		t.Fatal(err)
+	}
+
+	c2.ArchivedBySnapshotID = "snap"
+	if err := s.Update(c2); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Get(c2.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ArchivedBySnapshotID != "snap" {
+		t.Fatalf("archived field = %q, want snap", got.ArchivedBySnapshotID)
+	}
+	latest, err := s.LatestInChain("s1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if latest.ID != "c1" {
+		t.Fatalf("latest with archived c2 = %q, want c1", latest.ID)
+	}
+
+	c1.ArchivedBySnapshotID = "snap"
+	if err := s.Update(c1); err != nil {
+		t.Fatal(err)
+	}
+	latest, err = s.LatestInChain("s1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if latest.ID != "s1" {
+		t.Fatalf("latest with archived chain = %q, want s1", latest.ID)
+	}
+
+	c1.ArchivedBySnapshotID = ""
+	c2.ArchivedBySnapshotID = ""
+	if err := s.Update(c1); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Update(c2); err != nil {
+		t.Fatal(err)
+	}
+	latest, err = s.LatestInChain("s1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if latest.ID != "c2" {
+		t.Fatalf("latest after unarchive = %q, want c2", latest.ID)
+	}
+}
