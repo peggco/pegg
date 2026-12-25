@@ -44,6 +44,7 @@ class PeggConfigurable : Configurable {
     private val includeSelection = JBCheckBox("Include the active selection in prompts")
     private val maxFileBytes = JBTextField()
     private val sendOnEnter = JComboBox(arrayOf("enter", "ctrl+enter"))
+    private val chatHistoryMode = JComboBox(arrayOf("compact", "detailed"))
     private val notifyOnComplete = JBCheckBox("Notify when a run finishes while the IDE is unfocused")
     private val logLevel = JComboBox(arrayOf("error", "warn", "info", "debug"))
     private val envModel = DefaultTableModel(arrayOf("Key", "Value"), 0)
@@ -111,6 +112,7 @@ class PeggConfigurable : Configurable {
             .addLabeledComponent("Max attachment bytes", maxFileBytes)
             .addComponent(TitledSeparator("Chat"))
             .addLabeledComponent("Send on", sendOnEnter)
+            .addLabeledComponent("Chat history", chatHistoryMode)
             .addComponent(notifyOnComplete)
             .addComponent(TitledSeparator("Environment"))
             .addLabeledComponent("Environment variables", envPanel)
@@ -137,6 +139,7 @@ class PeggConfigurable : Configurable {
             current.includeSelection != includeSelection.isSelected ||
             current.maxFileBytes != maxFileBytes.text.trim().toIntOrNull() ||
             current.sendOnEnter != (sendOnEnter.selectedItem as? String ?: "enter") ||
+            current.chatHistoryMode != (chatHistoryMode.selectedItem as? String ?: "compact") ||
             current.notifyOnComplete != notifyOnComplete.isSelected ||
             current.logLevel != (logLevel.selectedItem as? String ?: "info") ||
             current.env != readEnv()
@@ -163,6 +166,7 @@ class PeggConfigurable : Configurable {
         state.includeSelection = includeSelection.isSelected
         state.maxFileBytes = bytes
         state.sendOnEnter = sendOnEnter.selectedItem as? String ?: "enter"
+        state.chatHistoryMode = chatHistoryMode.selectedItem as? String ?: "compact"
         state.notifyOnComplete = notifyOnComplete.isSelected
         state.logLevel = logLevel.selectedItem as? String ?: "info"
         state.env = readEnv()
@@ -207,6 +211,8 @@ class PeggConfigurable : Configurable {
         maxFileBytes.text = state.maxFileBytes.toString()
         sendOnEnter.model = DefaultComboBoxModel(arrayOf("enter", "ctrl+enter"))
         sendOnEnter.selectedItem = state.sendOnEnter
+        chatHistoryMode.model = DefaultComboBoxModel(arrayOf("compact", "detailed"))
+        chatHistoryMode.selectedItem = state.chatHistoryMode
         notifyOnComplete.isSelected = state.notifyOnComplete
         logLevel.model = DefaultComboBoxModel(arrayOf("error", "warn", "info", "debug"))
         logLevel.selectedItem = state.logLevel

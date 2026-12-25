@@ -24,6 +24,7 @@ class PeggSettings : PersistentStateComponent<PeggSettings.State> {
         var includeSelection: Boolean = true,
         var maxFileBytes: Int = 262144,
         var sendOnEnter: String = "enter",
+        var chatHistoryMode: String = "compact",
         var notifyOnComplete: Boolean = true,
         var env: MutableMap<String, String> = linkedMapOf(),
         var logLevel: String = "info",
@@ -41,6 +42,7 @@ class PeggSettings : PersistentStateComponent<PeggSettings.State> {
         if (myState.maxFileBytes < 1024) myState.maxFileBytes = 1024
         if (myState.logLevel !in setOf("error", "warn", "info", "debug")) myState.logLevel = "info"
         if (myState.sendOnEnter !in setOf("enter", "ctrl+enter")) myState.sendOnEnter = "enter"
+        if (myState.chatHistoryMode !in setOf("compact", "detailed")) myState.chatHistoryMode = "compact"
         if (myState.defaultMode !in setOf("auto", "plan", "build")) myState.defaultMode = "auto"
     }
 

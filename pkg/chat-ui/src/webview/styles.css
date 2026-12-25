@@ -463,6 +463,212 @@ button {
   opacity: 0.85;
 }
 
+.activity {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.activity-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 2px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--vscode-descriptionForeground, var(--vscode-foreground));
+  font-size: 11px;
+  text-align: start;
+}
+
+.activity-head:hover {
+  background: var(--vscode-list-hoverBackground);
+  color: var(--vscode-foreground);
+}
+
+.activity-head-icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--vscode-descriptionForeground);
+}
+
+.activity-text {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.activity-summary {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.activity.is-active .activity-text {
+  background-image: linear-gradient(
+    90deg,
+    var(--vscode-descriptionForeground, #8b949e) 0%,
+    var(--vscode-descriptionForeground, #8b949e) 38%,
+    var(--vscode-foreground, #cccccc) 50%,
+    var(--vscode-descriptionForeground, #8b949e) 62%,
+    var(--vscode-descriptionForeground, #8b949e) 100%
+  );
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+  animation: chat-activity-shimmer 3.2s linear infinite;
+}
+
+.activity.is-active .activity-summary,
+.activity.is-active .activity-time {
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+}
+
+@keyframes chat-activity-shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .activity.is-active .activity-text {
+    background: none;
+    color: inherit;
+    -webkit-text-fill-color: currentColor;
+    animation: none;
+  }
+
+  .activity.is-active .activity-summary,
+  .activity.is-active .activity-time {
+    color: inherit;
+    -webkit-text-fill-color: currentColor;
+  }
+
+  .activity.is-active .activity-time {
+    color: var(--vscode-descriptionForeground);
+  }
+}
+
+.activity-time {
+  font-size: 10px;
+  color: var(--vscode-descriptionForeground);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.activity-chevron {
+  flex: none;
+  color: var(--vscode-descriptionForeground);
+  transition: transform 120ms ease;
+}
+
+.activity.open .activity-chevron {
+  transform: rotate(90deg);
+}
+
+.activity-rows {
+  display: flex;
+  flex-direction: column;
+  margin-inline-start: 6px;
+  padding-inline-start: 10px;
+  border-inline-start: 1px solid var(--vscode-panel-border);
+}
+
+.activity-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--vscode-foreground);
+  font-size: 11px;
+  text-align: start;
+}
+
+.activity-row:hover {
+  background: var(--vscode-list-hoverBackground);
+}
+
+.activity-row-icon {
+  display: inline-flex;
+  flex: none;
+  justify-content: center;
+  width: 16px;
+  color: var(--vscode-descriptionForeground);
+}
+
+.activity-row-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--vscode-descriptionForeground);
+  font-family: var(--vscode-editor-font-family);
+}
+
+.activity-row:hover .activity-row-text {
+  color: var(--vscode-foreground);
+}
+
+.activity-row.reasoning .activity-row-text {
+  font-style: italic;
+}
+
+.activity-row-time {
+  font-size: 10px;
+  color: var(--vscode-descriptionForeground);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.activity-row-chevron {
+  flex: none;
+  color: var(--vscode-descriptionForeground);
+  transition: transform 120ms ease;
+}
+
+.activity-row-chevron.open {
+  transform: rotate(90deg);
+}
+
+.activity-detail {
+  padding: 2px 0 8px 24px;
+}
+
+.activity-detail .tool-card,
+.activity-detail .bash-card {
+  margin: 0;
+}
+
+.activity-detail .bash-card > .bash-head {
+  display: none;
+}
+
+.activity-detail-reasoning {
+  padding: 2px 0 8px 24px;
+  color: var(--vscode-descriptionForeground);
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .tool-card {
   border: 1px solid var(--vscode-panel-border);
   border-radius: 6px;

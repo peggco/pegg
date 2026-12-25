@@ -24,11 +24,20 @@ import { DiffView } from './DiffView';
 import { WriteView } from './WriteView';
 import { ActiveWorkControl } from './ActiveWork';
 import { useAnchoredScroll } from './useAnchoredScroll';
+import {
+  activeActivityKey,
+  activityCounts,
+  buildHistoryRows,
+  formatActivityTime,
+  type ActivityCounts,
+  type ChatHistoryMode,
+  type HistoryRow,
+} from '../activity';
 
 interface StateMessage {
   type: 'state';
   state: ChatState;
-  settings: { sendOnEnter: 'enter' | 'ctrl+enter'; defaultMode: string };
+  settings: { sendOnEnter: 'enter' | 'ctrl+enter'; defaultMode: string; historyMode?: ChatHistoryMode };
 }
 
 interface TranscriptMessage {
@@ -157,6 +166,7 @@ export function App() {
   const [settings, setSettings] = useState<StateMessage['settings']>({
     sendOnEnter: 'enter',
     defaultMode: 'auto',
+    historyMode: 'compact',
   });
   const [text, setText] = useState('');
   const [files, setFiles] = useState<string[]>([]);
@@ -218,12 +228,45 @@ export function App() {
     );
   }, [state.items, agentView]);
 
+  const historyMode: ChatHistoryMode = settings.historyMode === 'detailed' ? 'detailed' : 'compact';
+  const rows = useMemo(() => buildHistoryRows(visibleItems, historyMode), [visibleItems, historyMode]);
+  const scrollItems = useMemo(() => rows.map((row) => ({ id: row.key })), [rows]);
+  const runningHistory = agentView ? activeSubagent?.status === 'running' : state.running;
+  const activeGroupKey = activeActivityKey(rows, Boolean(runningHistory));
+  const [openGroups, setOpenGroups] = useState<Set<string>>(() => new Set());
+  const [openRows, setOpenRows] = useState<Set<string>>(() => new Set());
+  const groupOpen = (id: string, key: string) => openGroups.has(id) || openGroups.has(key);
+  const toggleGroup = (id: string, key: string) =>
+    setOpenGroups((current) => {
+      const open = current.has(id) || current.has(key);
+      const next = new Set(current);
+      next.delete(id);
+      next.delete(key);
+      if (!open) {
+        next.add(id);
+        next.add(key);
+      }
+      return next;
+    });
+  const toggleRow = (id: string) =>
+    setOpenRows((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
   const sessionKey = `${state.acpSessionId ?? ''}:${state.peggSessionId ?? ''}:${agentView?.id ?? ''}`;
   const historyKey = `${state.acpSessionId ?? ''}:${state.peggSessionId ?? ''}`;
   const { scrollerRef, atBottom, onScroll, scrollToBottom, follow } = useAnchoredScroll(
     sessionKey,
-    visibleItems,
+    scrollItems,
   );
+
+  useEffect(() => {
+    setOpenGroups(new Set());
+    setOpenRows(new Set());
+  }, [sessionKey]);
 
   useEffect(() => {
     const entries = promptHistoryEntries(state.items);
@@ -726,13 +769,24 @@ export function App() {
           </div>
         )}
 
-        {visibleItems.map((item) => (
-          <div key={item.id} className="msg-slot" data-msg-id={item.id}>
-            <ItemView
-              item={item}
-              onOpenMenu={openMessageMenu}
-              onOpenSubagent={openSubagent}
-            />
+        {rows.map((row) => (
+          <div key={row.key} className="msg-slot" data-msg-id={row.key}>
+            {row.kind === 'activity' ? (
+              <ActivityGroup
+                group={row}
+                open={groupOpen(row.id, row.key)}
+                active={row.key === activeGroupKey}
+                onToggle={() => toggleGroup(row.id, row.key)}
+                openRows={openRows}
+                onToggleRow={toggleRow}
+              />
+            ) : (
+              <ItemView
+                item={row.item}
+                onOpenMenu={openMessageMenu}
+                onOpenSubagent={openSubagent}
+              />
+            )}
           </div>
         ))}
 
@@ -1259,6 +1313,148 @@ function RevertIcon() {
       <path d="M3 7.5h7a3 3 0 0 1 0 6H6" />
       <path d="M5.5 5 3 7.5 5.5 10" />
     </svg>
+  );
+}
+
+function activitySummary(counts: ActivityCounts): string {
+  const plural = (count: number, one: string, many: string, template: string) =>
+    template.replace('{count}', String(count)).replace('{unit}', count === 1 ? one : many);
+  const parts: string[] = [];
+  if (counts.commands) parts.push(plural(counts.commands, 'command', 'commands', 'Ran {count} {unit}'));
+  if (counts.reads) parts.push(plural(counts.reads, 'file', 'files', 'read {count} {unit}'));
+  if (counts.edits) parts.push(plural(counts.edits, 'file', 'files', 'edited {count} {unit}'));
+  if (counts.searches) parts.push(plural(counts.searches, 'search', 'searches', 'ran {count} {unit}'));
+  if (counts.fetches) parts.push(plural(counts.fetches, 'page', 'pages', 'fetched {count} {unit}'));
+  if (!parts.length) {
+    return counts.thoughts
+      ? `${counts.thoughts} ${counts.thoughts === 1 ? 'thought' : 'thoughts'}`
+      : 'Thought';
+  }
+  return parts.join(' · ');
+}
+
+function currentLocale(): string {
+  return typeof navigator !== 'undefined' && navigator.language ? navigator.language : 'en-US';
+}
+
+function ActivityGroup({
+  group,
+  open,
+  active,
+  onToggle,
+  openRows,
+  onToggleRow,
+}: {
+  group: Extract<HistoryRow, { kind: 'activity' }>;
+  open: boolean;
+  active?: boolean;
+  onToggle: () => void;
+  openRows: Set<string>;
+  onToggleRow: (id: string) => void;
+}) {
+  const locale = currentLocale();
+  const counts = activityCounts(group.items);
+  return (
+    <div className={`activity${open ? ' open' : ''}${active ? ' is-active' : ''}`}>
+      <button type="button" className="activity-head" onClick={onToggle} aria-expanded={open}>
+        <span className="activity-head-icon">
+          <WrenchIcon />
+        </span>
+        <span className="activity-text">
+          <span className="activity-summary">{activitySummary(counts)}</span>
+          <span className="activity-time">{formatActivityTime(group.createdAt, locale)}</span>
+        </span>
+        <ChevronRightIcon className="activity-chevron" />
+      </button>
+      {open ? (
+        <div className="activity-rows">
+          {group.items.map((item) =>
+            item.kind === 'reasoning' ? (
+              <ActivityReasoning
+                key={item.id}
+                item={item}
+                open={openRows.has(item.id)}
+                onToggle={() => onToggleRow(item.id)}
+                locale={locale}
+              />
+            ) : item.kind === 'tool' ? (
+              <ActivityTool
+                key={item.id}
+                item={item}
+                open={openRows.has(item.id)}
+                onToggle={() => onToggleRow(item.id)}
+                locale={locale}
+              />
+            ) : null,
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function ActivityReasoning({
+  item,
+  open,
+  onToggle,
+  locale,
+}: {
+  item: Extract<ChatItem, { kind: 'reasoning' }>;
+  open: boolean;
+  onToggle: () => void;
+  locale: string;
+}) {
+  return (
+    <>
+      <button type="button" className="activity-row reasoning" onClick={onToggle} aria-expanded={open}>
+        <span className="activity-row-icon">
+          <BrainIcon />
+        </span>
+        <span className="activity-row-text">{item.text}</span>
+        <span className="activity-row-time">{formatActivityTime(item.createdAt, locale)}</span>
+        <ChevronRightIcon className={`activity-row-chevron${open ? ' open' : ''}`} />
+      </button>
+      {open ? <div className="activity-detail-reasoning">{item.text}</div> : null}
+    </>
+  );
+}
+
+function ActivityTool({
+  item,
+  open,
+  onToggle,
+  locale,
+}: {
+  item: Extract<ChatItem, { kind: 'tool' }>;
+  open: boolean;
+  onToggle: () => void;
+  locale: string;
+}) {
+  const tool = item.tool;
+  const label =
+    (tool.name ?? '').toLowerCase() === 'bash' ||
+    tool.kind === 'execute' ||
+    /^bash\b/i.test(tool.title)
+      ? bashCommand(tool)
+      : tool.title || tool.name || 'Tool';
+  return (
+    <>
+      <button type="button" className="activity-row" onClick={onToggle} aria-expanded={open}>
+        <span className="activity-row-icon">
+          <WrenchIcon />
+        </span>
+        <span className="activity-row-text" title={label}>
+          {label}
+        </span>
+        <span className="activity-row-time">{formatActivityTime(item.createdAt, locale)}</span>
+        <ChevronRightIcon className={`activity-row-chevron${open ? ' open' : ''}`} />
+      </button>
+      {open ? (
+        <div className="activity-detail">
+          <ToolCard tool={tool} />
+        </div>
+      ) : null}
+    </>
   );
 }
 
@@ -2216,6 +2412,31 @@ function StopIcon() {
   return (
     <svg {...iconProps} fill="currentColor" stroke="none">
       <rect x="4" y="4" width="8" height="8" rx="1.5" />
+    </svg>
+  );
+}
+
+function WrenchIcon() {
+  return (
+    <svg {...iconProps} width={13} height={13}>
+      <path d="M9.8 2.5a3 3 0 0 0-3.6 3.7L3 9.4a1.5 1.5 0 0 0 2.1 2.1l3.2-3.2a3 3 0 0 0 3.7-3.6l-1.8 1.8-1.9-.3-.3-1.9 1.8-1.8Z" />
+    </svg>
+  );
+}
+
+function BrainIcon() {
+  return (
+    <svg {...iconProps} width={13} height={13}>
+      <path d="M6.2 3.2A2.2 2.2 0 0 0 2.5 4.5a2.3 2.3 0 0 0 .5 3.7 2.2 2.2 0 0 0 3.2 2.8V3.2ZM9.8 3.2a2.2 2.2 0 0 1 3.7 1.3 2.3 2.3 0 0 1-.5 3.7 2.2 2.2 0 0 1-3.2 2.8V3.2Z" />
+      <path d="M8 2.5v11" />
+    </svg>
+  );
+}
+
+function ChevronRightIcon({ className }: { className?: string }) {
+  return (
+    <svg {...iconProps} width={12} height={12} className={className}>
+      <path d="m6 3.5 4.5 4.5L6 12.5" />
     </svg>
   );
 }

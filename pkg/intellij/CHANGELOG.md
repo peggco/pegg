@@ -11,6 +11,11 @@
   full command and a live streaming terminal view styled like the bash tool;
   subagents show their name and current tool activity and open the existing
   subagent chat. Task rows update their activity from live tool calls.
+- Chat history now supports **Compact** (default) and **Detailed** modes,
+  configurable under **Settings → Tools → Pegg → Chat history**. Compact groups
+  consecutive reasoning and tool calls behind a shimmering activity summary
+  such as `Ran 9 commands · read 3 files`; expanding a group shows one-line
+  rows, and expanding a row opens the full tool card or reasoning text.
 
 ### Changed
 

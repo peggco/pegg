@@ -12,14 +12,40 @@ function session(...prompts: string[]): ChatState {
   return state;
 }
 
-function pushState(state: ChatState) {
+function historyState(): ChatState {
+  const state = session();
+  return {
+    ...state,
+    items: [
+      { kind: 'user', id: 'u1', text: 'run it', createdAt: 1 },
+      { kind: 'reasoning', id: 'r1', text: 'thinking about it', createdAt: 2 },
+      {
+        kind: 'tool',
+        id: 't1',
+        createdAt: 3,
+        tool: {
+          id: 't1',
+          name: 'bash',
+          title: 'bash: echo hi',
+          kind: 'execute',
+          status: 'completed',
+          input: { command: 'echo hi' },
+          output: 'stdout:\nhi\nExit code: 0\n',
+        },
+      },
+      { kind: 'assistant', id: 'a1', text: 'done', createdAt: 4 },
+    ],
+  };
+}
+
+function pushState(state: ChatState, historyMode: 'compact' | 'detailed' = 'compact') {
   act(() => {
     window.dispatchEvent(
       new MessageEvent('message', {
         data: {
           type: 'state',
           state,
-          settings: { sendOnEnter: 'enter', defaultMode: 'auto' },
+          settings: { sendOnEnter: 'enter', defaultMode: 'auto', historyMode },
         },
       }),
     );
@@ -82,5 +108,34 @@ describe('chat-ui prompt history', () => {
 
     fireEvent.keyDown(textarea, { key: 'ArrowUp' });
     expect(textarea.value).toBe('/rev');
+  });
+
+  it('groups activity rows in compact mode and expands them', () => {
+    const { container } = mount();
+    pushState(historyState(), 'compact');
+
+    expect(container.querySelectorAll('.activity')).toHaveLength(1);
+    expect(container.querySelector('.activity-summary')?.textContent).toBe('Ran 1 command');
+    expect(container.querySelector('.activity-row')).toBeNull();
+
+    fireEvent.click(container.querySelector('.activity-head')!);
+    const rows = container.querySelectorAll('.activity-row');
+    expect(rows).toHaveLength(2);
+    expect(rows[0].textContent).toContain('thinking about it');
+    expect(rows[1].textContent).toContain('echo hi');
+
+    fireEvent.click(rows[0]);
+    expect(container.querySelector('.activity-detail-reasoning')?.textContent).toBe('thinking about it');
+    fireEvent.click(rows[1]);
+    expect(container.querySelector('.activity-detail .bash-card')).not.toBeNull();
+  });
+
+  it('renders inline reasoning and tool cards in detailed mode', () => {
+    const { container } = mount();
+    pushState(historyState(), 'detailed');
+
+    expect(container.querySelector('.activity')).toBeNull();
+    expect(container.querySelector('.reasoning')).not.toBeNull();
+    expect(container.querySelector('.bash-card')).not.toBeNull();
   });
 });

@@ -76,6 +76,12 @@ icon in the sessions tree.
 The sidebar chat supports:
 
 - Streaming markdown with syntax highlighting.
+- **Compact** chat history (default) groups consecutive reasoning and tool calls
+  behind a shimmering activity summary such as `Ran 9 commands · read 3 files`,
+  with a timestamp. Expanding the summary shows one-line reasoning/tool rows;
+  expanding a row opens its full tool card or reasoning text. Switch
+  `pegg.chat.historyMode` to **Detailed** to render every reasoning block and
+  tool card inline.
 - Collapsible reasoning, merged into a single block while streaming.
 - Tool cards with command output, expandable input, copy, file locations, and
   syntax-highlighted code for write calls. Edit calls render a syntax-highlighted
@@ -281,6 +287,7 @@ probed, the detected version and why a candidate was rejected.
 | `pegg.context.includeSelection` | `true` | Include the active selection |
 | `pegg.context.maxFileBytes` | `262144` | Maximum text attachment size |
 | `pegg.chat.sendOnEnter` | `enter` | Send with Enter or Ctrl/Cmd+Enter |
+| `pegg.chat.historyMode` | `compact` | Compact groups reasoning/tool calls; detailed renders everything inline |
 | `pegg.notifications.onComplete` | `true` | Notify when a run finishes unfocused |
 | `pegg.env` | `{}` | Extra environment variables for the Pegg process |
 | `pegg.logLevel` | `info` | Extension log level |

@@ -15,6 +15,7 @@ export interface PeggConfig {
   includeSelection: boolean;
   maxFileBytes: number;
   sendOnEnter: 'enter' | 'ctrl+enter';
+  chatHistoryMode: 'detailed' | 'compact';
   notifyOnComplete: boolean;
   env: Record<string, string>;
   logLevel: 'error' | 'warn' | 'info' | 'debug';
@@ -37,6 +38,7 @@ export function getConfig(): PeggConfig {
     includeSelection: c.get<boolean>('context.includeSelection', true),
     maxFileBytes: Math.max(1024, c.get<number>('context.maxFileBytes', 262144)),
     sendOnEnter: c.get<'enter' | 'ctrl+enter'>('chat.sendOnEnter', 'enter'),
+    chatHistoryMode: c.get<'detailed' | 'compact'>('chat.historyMode', 'compact'),
     notifyOnComplete: c.get<boolean>('notifications.onComplete', true),
     env: c.get<Record<string, string>>('env', {}) ?? {},
     logLevel: c.get<'error' | 'warn' | 'info' | 'debug'>('logLevel', 'info'),

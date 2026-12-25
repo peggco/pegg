@@ -713,6 +713,19 @@
           "default": "enter",
           "description": "Send the chat message with Enter or Ctrl/Cmd+Enter."
         },
+        "pegg.chat.historyMode": {
+          "type": "string",
+          "enum": [
+            "compact",
+            "detailed"
+          ],
+          "enumDescriptions": [
+            "Group consecutive reasoning and tool calls behind a single activity summary.",
+            "Render every reasoning block and tool card inline."
+          ],
+          "default": "compact",
+          "description": "How chat history renders reasoning and tool calls."
+        },
         "pegg.notifications.onComplete": {
           "type": "boolean",
           "default": true,

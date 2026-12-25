@@ -41,6 +41,10 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     this.postState();
   }
 
+  refreshSettings(): void {
+    this.postState();
+  }
+
   private html(webview: vscode.Webview): string {
     const nonce = nonceString();
     const version = String(Date.now());
@@ -118,6 +122,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
       settings: {
         sendOnEnter: cfg.sendOnEnter,
         defaultMode: cfg.defaultMode,
+        historyMode: cfg.chatHistoryMode,
       },
     });
   }
