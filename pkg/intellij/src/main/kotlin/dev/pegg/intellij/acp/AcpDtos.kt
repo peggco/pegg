@@ -639,6 +639,7 @@ data class ChatState(
 data class ChatSettings(
     val sendOnEnter: String = "enter",
     val defaultMode: String = "auto",
+    val historyMode: String = "compact",
 )
 
 fun textOf(content: JsonElement?): String {

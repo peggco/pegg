@@ -104,7 +104,11 @@ class ChatWebView(
                     "settings",
                     ACP_JSON.encodeToJsonElement(
                         ChatSettings.serializer(),
-                        ChatSettings(settings.sendOnEnter, settings.defaultMode),
+                        ChatSettings(
+                            settings.sendOnEnter,
+                            settings.defaultMode,
+                            settings.chatHistoryMode,
+                        ),
                     ),
                 )
             }

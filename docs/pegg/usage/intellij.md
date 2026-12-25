@@ -68,6 +68,13 @@ usage/duration and an in-place transcript while running, fork-subagent cards,
 inline plan cards at the latest todo write per message, usage and cost,
 permission cards, and ask-user forms.
 
+**Compact** chat history (default) groups consecutive reasoning and tool calls
+behind a shimmering activity summary such as `Ran 9 commands · read 3 files`,
+with a timestamp. Expanding the summary shows one-line reasoning/tool rows;
+expanding a row opens its full tool card or reasoning text. Choose **Detailed**
+under **Settings → Tools → Pegg → Chat history** to render every reasoning block
+and tool card inline.
+
 Active work counts also appear to the right of the model chip in the composer
 (`2 subagents · 1 shell`), shimmering while running even when the main agent is
 idle and including background work; finished items are hidden. Clicking the counts
@@ -195,6 +202,7 @@ location and the reason a candidate was rejected.
 | Include selection | on | Add the active selection to prompts |
 | Max attachment bytes | 262144 | Maximum text attachment size |
 | Send on | `enter` | Send with Enter or Ctrl/Cmd+Enter |
+| Chat history | `compact` | Compact groups reasoning/tool calls; detailed renders everything inline |
 | Notify on complete | on | Notify when a run finishes while the IDE is unfocused |
 | Environment variables | `{}` | Extra environment variables for the ACP process |
 | Log level | `info` | `error`, `warn`, `info`, or `debug` |

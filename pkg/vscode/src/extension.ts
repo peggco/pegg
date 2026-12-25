@@ -50,6 +50,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
           });
       }
       if (event.affectsConfiguration('pegg.logLevel')) log?.debug('Log level changed');
+      if (
+        event.affectsConfiguration('pegg.chat.historyMode') ||
+        event.affectsConfiguration('pegg.chat.sendOnEnter') ||
+        event.affectsConfiguration('pegg.defaultMode')
+      ) {
+        chatProvider.refreshSettings();
+      }
     }),
   );
 

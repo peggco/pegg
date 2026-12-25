@@ -15,6 +15,7 @@ const values: Values = {
   'pegg.context.includeSelection': true,
   'pegg.context.maxFileBytes': 262144,
   'pegg.chat.sendOnEnter': 'enter',
+  'pegg.chat.historyMode': 'compact',
   'pegg.notifications.onComplete': false,
   'pegg.env': {},
   'pegg.logLevel': 'error',
