@@ -3,9 +3,11 @@ package middlewares
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 
+	"github.com/peggco/pegg/internal/agent"
 	agentmw "github.com/peggco/pegg/internal/agent/middleware"
 	"github.com/peggco/pegg/internal/llm"
 )
@@ -38,14 +40,19 @@ func WithStallMaxRetries(n int) StallOption {
 	}
 }
 
+func WithStallEnabled(enabled bool) StallOption {
+	return func(s *Stall) { s.enabled = enabled }
+}
+
 type Stall struct {
 	agentmw.BaseMiddleware
 	timeout    time.Duration
 	maxRetries int
+	enabled    bool
 }
 
 func NewStall(opts ...StallOption) *Stall {
-	s := &Stall{timeout: DefaultStallTimeout}
+	s := &Stall{timeout: DefaultStallTimeout, enabled: true}
 	for _, opt := range opts {
 		opt(s)
 	}
@@ -53,18 +60,111 @@ func NewStall(opts ...StallOption) *Stall {
 }
 
 func (s *Stall) InvokeLLMStream(ctx context.Context, req *llm.Request, handler llm.StreamHandler, next agentmw.LLMStreamInvoker) error {
+	if !s.enabled {
+		return next(ctx, req, handler)
+	}
+	retried := false
 	for attempt := 0; ; attempt++ {
 		err, stalled := s.runStream(ctx, req, handler, next)
 		if !stalled {
+			if retried {
+				s.publishFinished(ctx)
+			}
 			return err
 		}
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		if s.maxRetries > 0 && attempt >= s.maxRetries {
+			if retried {
+				s.publishFinished(ctx)
+			}
 			return err
 		}
+		retried = true
+		s.publishRetry(ctx, attempt+1, err)
 	}
+}
+
+func (s *Stall) InvokeLLM(ctx context.Context, req *llm.Request, next agentmw.LLMInvoker) (*llm.Response, error) {
+	if !s.enabled {
+		return next(ctx, req)
+	}
+	retried := false
+	for attempt := 0; ; attempt++ {
+		resp, err, stalled := s.runSync(ctx, req, next)
+		if !stalled {
+			if retried {
+				s.publishFinished(ctx)
+			}
+			return resp, err
+		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if s.maxRetries > 0 && attempt >= s.maxRetries {
+			if retried {
+				s.publishFinished(ctx)
+			}
+			return nil, err
+		}
+		retried = true
+		s.publishRetry(ctx, attempt+1, err)
+	}
+}
+
+func (s *Stall) runSync(ctx context.Context, req *llm.Request, next agentmw.LLMInvoker) (*llm.Response, error, bool) {
+	attemptCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	type result struct {
+		resp *llm.Response
+		err  error
+	}
+	done := make(chan result, 1)
+	go func() {
+		resp, err := next(attemptCtx, req)
+		done <- result{resp: resp, err: err}
+	}()
+
+	timer := time.NewTimer(s.timeout)
+	defer timer.Stop()
+	select {
+	case r := <-done:
+		return r.resp, r.err, false
+	case <-timer.C:
+		cancel()
+		waitFor(done, stallCancelGrace)
+		return nil, errStallTimeout, true
+	case <-ctx.Done():
+		cancel()
+		waitFor(done, stallCancelGrace)
+		return nil, ctx.Err(), false
+	}
+}
+
+func (s *Stall) publishRetry(ctx context.Context, attempt int, err error) {
+	a := agent.FromContext(ctx)
+	if a == nil || a.Bus == nil {
+		return
+	}
+	msg := fmt.Sprintf("Provider request stalled (attempt %d): %v — retrying", attempt, err)
+	a.Bus.Publish(agent.TopicErrorMessage, agent.ErrorMessage{
+		AgentID:   a.ID,
+		AgentName: a.Name,
+		Message:   msg,
+	})
+}
+
+func (s *Stall) publishFinished(ctx context.Context) {
+	a := agent.FromContext(ctx)
+	if a == nil || a.Bus == nil {
+		return
+	}
+	a.Bus.Publish(agent.TopicErrorMessageFinished, agent.ErrorMessageFinished{
+		AgentID:   a.ID,
+		AgentName: a.Name,
+	})
 }
 
 func (s *Stall) runStream(ctx context.Context, req *llm.Request, handler llm.StreamHandler, next agentmw.LLMStreamInvoker) (error, bool) {

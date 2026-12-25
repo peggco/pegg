@@ -228,13 +228,13 @@ func (c *Coordinator) supervise(l *Lease) {
 }
 
 func (c *Coordinator) heartbeat(l *Lease) {
-	if c.store == nil {
+	if c.store == nil || l.isDone() {
 		return
 	}
 	run := l.snapshot()
 	if c.sessions != nil {
 		if _, err := c.sessions.Get(run.SessionID); err != nil {
-			l.cancel()
+			c.cancelLease(l)
 			return
 		}
 	}
@@ -242,8 +242,8 @@ func (c *Coordinator) heartbeat(l *Lease) {
 	if err != nil {
 		return
 	}
-	if current.State != session.RunStateRunning || current.CancelRequested {
-		l.cancel()
+	if current.CancelRequested || (current.State != session.RunStateRunning && !l.isDone()) {
+		c.cancelLease(l)
 		return
 	}
 	current.UpdatedAt = time.Now()
@@ -273,7 +273,7 @@ func (c *Coordinator) processCommands(l *Lease) {
 	for _, cmd := range cmds {
 		switch cmd.Kind {
 		case session.RunCommandCancel:
-			l.cancel()
+			c.cancelLease(l)
 		case session.RunCommandAnswer:
 			var payload struct {
 				Answers map[string]string `json:"answers"`
@@ -315,12 +315,30 @@ func (c *Coordinator) append(ctx context.Context, run session.Run, e session.Run
 	return c.store.AppendRunEvents([]session.RunEvent{e})
 }
 
+func (c *Coordinator) cancelLease(l *Lease) {
+	if c == nil || l == nil {
+		return
+	}
+	l.cancelOnce.Do(func() {
+		if c.bus != nil {
+			run := l.snapshot()
+			if run.SessionID != "" || run.AgentID != "" {
+				c.bus.Publish(agent.TopicSubAgentCancel, agent.SubAgentCancel{
+					SessionID:     run.SessionID,
+					ParentAgentID: run.AgentID,
+				})
+			}
+		}
+		l.cancel()
+	})
+}
+
 func (c *Coordinator) Cancel(runID string) error {
 	if c == nil {
 		return errors.New("run: coordinator unavailable")
 	}
 	if l := c.lease(runID); l != nil {
-		l.cancel()
+		c.cancelLease(l)
 		return nil
 	}
 	if c.store == nil {
@@ -494,11 +512,12 @@ func mustJSON(v any) json.RawMessage {
 }
 
 type Lease struct {
-	coord  *Coordinator
-	ctx    context.Context
-	cancel context.CancelFunc
-	done   chan struct{}
-	once   sync.Once
+	coord      *Coordinator
+	ctx        context.Context
+	cancel     context.CancelFunc
+	done       chan struct{}
+	once       sync.Once
+	cancelOnce sync.Once
 
 	mu  sync.Mutex
 	run session.Run
@@ -529,6 +548,18 @@ func (l *Lease) AppendEvent(e session.RunEvent) {
 	l.mu.Unlock()
 	if err := l.coord.append(context.Background(), run, e); err != nil && l.coord.log != nil {
 		l.coord.log.Fdebug("run: append event %s: %v", e.Type, err)
+	}
+}
+
+func (l *Lease) isDone() bool {
+	if l == nil {
+		return true
+	}
+	select {
+	case <-l.done:
+		return true
+	default:
+		return false
 	}
 }
 

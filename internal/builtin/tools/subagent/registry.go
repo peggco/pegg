@@ -1,6 +1,7 @@
 package subagent
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -49,6 +50,13 @@ type SubAgent struct {
 	started   chan struct{}
 	startedOK bool
 	finished  bool
+	cancelled bool
+	runSeq    int
+}
+
+type cancelEntry struct {
+	cancel context.CancelFunc
+	seq    int
 }
 
 type sessionStore struct {
@@ -65,6 +73,7 @@ type registry struct {
 	agentSessions map[string]string
 	parents       map[string]*agent.Agent
 	sessions      map[string]*sessionStore
+	cancels       map[*SubAgent]cancelEntry
 	subBus        event.Bus
 }
 
@@ -75,6 +84,7 @@ func newRegistry() *registry {
 		agentSessions: make(map[string]string),
 		parents:       make(map[string]*agent.Agent),
 		sessions:      make(map[string]*sessionStore),
+		cancels:       make(map[*SubAgent]cancelEntry),
 	}
 }
 
@@ -233,6 +243,52 @@ func (r *registry) subscribe(bus event.Bus) {
 	bus.Subscribe(session.TopicSessionResume, func(resume session.SessionResume) {
 		r.onSessionResume(resume.AgentID, resume.SessionID)
 	})
+	bus.Subscribe(agent.TopicSubAgentCancel, func(cancel agent.SubAgentCancel) {
+		r.cancelRuns(cancel.SessionID, cancel.ParentAgentID)
+	})
+	bus.Subscribe(session.TopicSessionDeleted, func(deleted session.SessionDeleted) {
+		r.cancelRuns(deleted.SessionID, "")
+	})
+}
+
+func (r *registry) trackCancel(sa *SubAgent, cancel context.CancelFunc) int {
+	if sa == nil || cancel == nil {
+		return 0
+	}
+	r.mu.Lock()
+	sa.runSeq++
+	seq := sa.runSeq
+	r.cancels[sa] = cancelEntry{cancel: cancel, seq: seq}
+	r.mu.Unlock()
+	return seq
+}
+
+func (r *registry) untrackCancel(sa *SubAgent, seq int) {
+	r.mu.Lock()
+	if entry, ok := r.cancels[sa]; ok && entry.seq == seq {
+		delete(r.cancels, sa)
+	}
+	r.mu.Unlock()
+}
+
+func (r *registry) cancelRuns(sessionID, parentAgentID string) {
+	if sessionID == "" && parentAgentID == "" {
+		return
+	}
+	r.mu.Lock()
+	var cancels []context.CancelFunc
+	for sa, entry := range r.cancels {
+		if (sessionID == "" || sa.sessionID != sessionID) &&
+			(parentAgentID == "" || sa.ParentAgentID != parentAgentID) {
+			continue
+		}
+		sa.cancelled = true
+		cancels = append(cancels, entry.cancel)
+	}
+	r.mu.Unlock()
+	for _, cancel := range cancels {
+		cancel()
+	}
 }
 
 func (r *registry) onSessionAttached(agentID, sessionID string) {
@@ -440,6 +496,7 @@ func (r *registry) resume(name string, parent *agent.Agent) (*SubAgent, error) {
 		sa.ParentAgentID = parent.ID
 	}
 	sa.finished = false
+	sa.cancelled = false
 	sa.Status = StatusPending
 	sa.done = make(chan struct{})
 	sa.started = make(chan struct{})
@@ -466,6 +523,10 @@ func (r *registry) setAgentID(name, agentID string) {
 
 func (r *registry) start(sa *SubAgent) {
 	r.mu.Lock()
+	if sa.finished {
+		r.mu.Unlock()
+		return
+	}
 	sa.Status = StatusRunning
 	sa.UpdatedAt = time.Now()
 	r.mu.Unlock()
@@ -475,10 +536,10 @@ func (r *registry) start(sa *SubAgent) {
 func (r *registry) finish(sa *SubAgent, output string, err error) {
 	r.mu.Lock()
 	if sa.finished {
-		if output != "" {
+		if output != "" && !sa.cancelled {
 			sa.Output = output
 		}
-		if err != nil && sa.Err == "" {
+		if err != nil && sa.Err == "" && !sa.cancelled {
 			sa.Err = err.Error()
 		}
 		r.mu.Unlock()
@@ -486,12 +547,18 @@ func (r *registry) finish(sa *SubAgent, output string, err error) {
 		return
 	}
 	sa.finished = true
-	sa.Output = output
+	wasCancelled := sa.cancelled
 	sa.UpdatedAt = time.Now()
-	if err != nil {
+	if wasCancelled {
+		sa.Output = ""
+		sa.Status = StatusInterrupted
+		sa.Err = "canceled"
+	} else if err != nil {
+		sa.Output = output
 		sa.Status = StatusFailed
 		sa.Err = err.Error()
 	} else {
+		sa.Output = output
 		sa.Status = StatusCompleted
 	}
 	close(sa.done)
@@ -510,7 +577,7 @@ func (r *registry) finish(sa *SubAgent, output string, err error) {
 	if err != nil {
 		msgErr = err.Error()
 	}
-	if sa.Background && sa.ParentAgentID != "" {
+	if sa.Background && sa.ParentAgentID != "" && !wasCancelled {
 		if p, ok := r.parents[sa.ParentAgentID]; ok {
 			parent = p
 			notify = true

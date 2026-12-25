@@ -33,7 +33,7 @@ func newDeveloperAgent(fs *vfs.VFS) (*agent.Agent, error) {
 		}),
 		agent.WithTools(file.Tools(fs)...),
 		agent.WithToolNames("bash", "webfetch", "websearch", "todoread", "todowrite", "mem-search", "mem-read"),
-		agent.WithMiddlewareNames("loop-detector", "retry", "permission", "compaction"),
+		agent.WithMiddlewareNames("loop-detector", "retry", "stall", "permission", "compaction"),
 		agent.WithTemperature(agentTemperature),
 		agent.WithTopP(agentTopP),
 		agent.WithMaxTokens(agentMaxTokens),

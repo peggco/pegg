@@ -22,6 +22,18 @@ func backgroundReminder(name string) reminder.Reminder {
 	return reminder.New("background_subagent", content, "agent", name)
 }
 
+func noopStream(agent.StreamEvent) error { return nil }
+
+func startBackground(sa *SubAgent, fn func(context.Context)) {
+	runCtx, cancel := context.WithCancel(context.Background())
+	seq := store.trackCancel(sa, cancel)
+	go func() {
+		defer cancel()
+		defer store.untrackCancel(sa, seq)
+		runSafely(sa, fn, runCtx)
+	}()
+}
+
 func runSafely(sa *SubAgent, fn func(context.Context), runCtx context.Context) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -180,18 +192,18 @@ func subAgentTool() tool.Tool {
 							AgentID:   sub.ID,
 							SessionID: sa.SessionID,
 						})
-						res, runErr := sub.Resume(runCtx, params.Prompt, history)
+						res, runErr := sub.ResumeStream(runCtx, params.Prompt, history, noopStream)
 						store.finish(sa, agentOutput(res, runErr), runErr)
 						return
 					}
 					store.start(sa)
-					res, runErr := sub.Resume(runCtx, params.Prompt, history)
+					res, runErr := sub.ResumeStream(runCtx, params.Prompt, history, noopStream)
 					store.finish(sa, agentOutput(res, runErr), runErr)
 				}
 
 				if params.Background {
 					parent.AttachReminder(backgroundReminder(params.Name))
-					go runSafely(sa, runAgent, context.Background())
+					startBackground(sa, runAgent)
 					if parent.Bus != nil {
 						store.waitStarted(sa, 2*time.Second)
 					}
@@ -236,18 +248,18 @@ func subAgentTool() tool.Tool {
 				if parent.Bus != nil {
 					sub.Bus = parent.Bus
 					store.setAgentID(sa.Name, sub.ID)
-					res, runErr := sub.Run(runCtx, params.Prompt)
+					res, runErr := sub.RunStream(runCtx, params.Prompt, noopStream)
 					store.finish(sa, agentOutput(res, runErr), runErr)
 					return
 				}
 				store.start(sa)
-				res, runErr := sub.Run(runCtx, params.Prompt)
+				res, runErr := sub.RunStream(runCtx, params.Prompt, noopStream)
 				store.finish(sa, agentOutput(res, runErr), runErr)
 			}
 
 			if params.Background {
 				parent.AttachReminder(backgroundReminder(params.Name))
-				go runSafely(sa, runAgent, context.Background())
+				startBackground(sa, runAgent)
 				return fmt.Sprintf("Started subagent in background: %s\n", params.Name), nil
 			}
 

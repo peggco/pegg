@@ -221,10 +221,11 @@ uses the same config and session database as the CLI.
 
 ??? question "A provider request hangs with no response and no error"
 
-    Pegg's `stall` middleware watches the stream for silence. If no chunk arrives
-    for `stall.timeout_secs` (default `10`), it cancels the attempt and re-issues
-    the same request at the same point in the run loop. A successful retry is
-    silent. Tune the window or disable the middleware in `pegg.json`:
+    Pegg's `stall` middleware watches for silence. If no response or chunk arrives
+    for `stall.timeout_secs` (default `10`), it cancels the attempt, shows a retry
+    warning, and re-issues the same request at the same point in the run loop.
+    Subagent retries appear on the task card and in the subagent transcript. Tune
+    the window or disable the middleware in `pegg.json`:
 
     ```json
     {

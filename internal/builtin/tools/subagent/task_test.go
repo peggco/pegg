@@ -71,17 +71,15 @@ type stubProvider struct{}
 
 func (stubProvider) Name() string { return "stub" }
 func (stubProvider) Chat(context.Context, *llm.Request) (*llm.Response, error) {
-	return &llm.Response{Choices: []llm.Choice{{
-		Index: 0,
-		Message: func() *llm.Message {
-			m := llm.AssistantMessage("sub answer")
-			return &m
-		}(),
-		FinishReason: func() *llm.FinishReason { fr := llm.FinishReasonStop; return &fr }(),
-	}}}, nil
+	return nil, errors.New("subagent must use streaming ChatStream")
 }
-func (stubProvider) ChatStream(context.Context, *llm.Request, llm.StreamHandler) error { return nil }
-func (stubProvider) ListModels(context.Context) ([]llm.Model, error)                   { return nil, nil }
+func (stubProvider) ChatStream(_ context.Context, _ *llm.Request, handler llm.StreamHandler) error {
+	if err := handler(llm.StreamChunk{Content: "sub answer"}); err != nil {
+		return err
+	}
+	return handler(llm.StreamChunk{FinishReason: llm.FinishReasonStop, IsDone: true})
+}
+func (stubProvider) ListModels(context.Context) ([]llm.Model, error) { return nil, nil }
 
 func parentCtx(t *testing.T, names ...string) context.Context {
 	t.Helper()
@@ -854,6 +852,10 @@ func (panicProvider) Chat(context.Context, *llm.Request) (*llm.Response, error) 
 	panic("provider boom")
 }
 
+func (panicProvider) ChatStream(context.Context, *llm.Request, llm.StreamHandler) error {
+	panic("provider boom")
+}
+
 func TestSubAgentTool_PanicDoesNotHang(t *testing.T) {
 	tt, _ := tools.Get("task")
 	parent := agent.New("panic-parent")
@@ -911,4 +913,86 @@ func TestRegistry_WaitStarted(t *testing.T) {
 	if r.waitStarted(pending, 20*time.Millisecond) {
 		t.Fatal("waitStarted should time out before the started event")
 	}
+}
+
+type hangProvider struct {
+	started chan struct{}
+}
+
+func (p *hangProvider) Name() string { return "hang" }
+func (p *hangProvider) Chat(ctx context.Context, _ *llm.Request) (*llm.Response, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+func (p *hangProvider) ChatStream(ctx context.Context, _ *llm.Request, _ llm.StreamHandler) error {
+	if p.started != nil {
+		select {
+		case p.started <- struct{}{}:
+		default:
+		}
+	}
+	<-ctx.Done()
+	return ctx.Err()
+}
+func (p *hangProvider) ListModels(context.Context) ([]llm.Model, error) { return nil, nil }
+
+func TestSubAgentTool_CancelBackgroundSubagent(t *testing.T) {
+	tt, _ := tools.Get("task")
+	started := make(chan struct{}, 1)
+	parent := agent.New("cancel-parent", agent.WithBus(testBus))
+	parent.Provider = &hangProvider{started: started}
+	parent.Model = llm.Model{ID: "hang-model"}
+	ctx := agent.WithAgent(context.Background(), parent)
+
+	notified := make(chan string, 1)
+	_ = testBus.Subscribe(agent.TopicSubAgentNotification, func(e agent.SubAgentNotification) {
+		if e.ParentAgentID == parent.ID {
+			select {
+			case notified <- e.SubAgentName:
+			default:
+			}
+		}
+	})
+
+	name := fmt.Sprintf("cancel-%d", time.Now().UnixNano())
+	out, err := tt.Execute(ctx, singleArgs(t, spec(name, "sub-agent", "hang", map[string]any{"background": true})))
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if !strings.Contains(out, "background") {
+		t.Fatalf("output = %q, want background confirmation", out)
+	}
+	select {
+	case <-started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("subagent provider was not called")
+	}
+	waitForTest(t, 2*time.Second, func() bool {
+		sa, ok := store.get(name, parent)
+		return ok && sa.Status == StatusRunning
+	})
+
+	testBus.Publish(agent.TopicSubAgentCancel, agent.SubAgentCancel{ParentAgentID: parent.ID})
+	waitForTest(t, 3*time.Second, func() bool {
+		sa, ok := store.get(name, parent)
+		return ok && sa.Status == StatusInterrupted
+	})
+	time.Sleep(100 * time.Millisecond)
+	select {
+	case got := <-notified:
+		t.Fatalf("cancelled background subagent should not notify parent, got %q", got)
+	default:
+	}
+}
+
+func waitForTest(t *testing.T, timeout time.Duration, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		if cond() {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("condition not met before timeout")
 }

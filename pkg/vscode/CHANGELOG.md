@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Subagents now stream live progress, surface provider retry warnings on their
+  task card and transcript, and stop when their run or session is cancelled.
+  Stalled provider requests are detected for both streaming and non-streaming
+  calls.
 - Active work tracking now shows live shell and subagent counts beside the model
   chip with a blue shimmer effect (`2 subagents · 1 shell`). It stays visible
   whether the main agent is running or idle, includes background work, hides

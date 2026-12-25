@@ -924,3 +924,42 @@ func TestHandleFilePastePreservesNewlines(t *testing.T) {
 		t.Fatalf("input value = %q, want %q", got, want)
 	}
 }
+
+func TestAppEscCancelsIdleBackgroundSubagent(t *testing.T) {
+	bus := event.New()
+	task := &components.ChatItem{
+		Kind:           components.ItemTool,
+		ToolName:       "task:worker",
+		ToolTaskName:   "worker",
+		ToolTaskStatus: "running",
+	}
+	a := &App{
+		screen:  newTestScreen(t),
+		chat:    components.NewChat(),
+		bus:     bus,
+		agent:   agent.New("orch"),
+		session: &activeSession{info: settings.SessionInfo{ID: "sess"}},
+		main:    &agentTranscript{id: "main", items: []*components.ChatItem{task}},
+		taskByAgent: map[string]*taskLink{
+			"sub-1": {item: task, transcriptID: "main"},
+		},
+	}
+	t.Cleanup(a.clearEscHint)
+	cancelled := make(chan agent.SubAgentCancel, 1)
+	_ = bus.Subscribe(agent.TopicSubAgentCancel, func(e agent.SubAgentCancel) { cancelled <- e })
+
+	a.handleKey(tcell.NewEventKey(tcell.KeyEsc, 0, 0))
+	if !a.escHint {
+		t.Fatal("first Esc should arm interruption for active background work")
+	}
+	a.handleKey(tcell.NewEventKey(tcell.KeyEsc, 0, 0))
+
+	select {
+	case got := <-cancelled:
+		if got.SessionID != "sess" || got.ParentAgentID != a.agent.ID {
+			t.Fatalf("cancel event = %+v", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("double Esc did not cancel background subagent")
+	}
+}
