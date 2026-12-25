@@ -156,6 +156,51 @@ func TestChatCompactFinishedSummaryIsMutedAndOpenIsBrighter(t *testing.T) {
 	}
 }
 
+func TestChatCompactLiveRowUsesLoaderAnimation(t *testing.T) {
+	styles.RegisterDefaults()
+	styles.Set("dark")
+	i18n.Set(i18n.English)
+	c := NewChat()
+	c.SetHistoryMode(ChatHistoryCompact)
+	c.AppendItem(&ChatItem{Kind: ItemTool, ID: "live", ToolName: "bash:echo working"})
+	c.rebuildFlat(80)
+	c.HandleClick(2, c.flatItems[0].Start, 0)
+	c.rebuildFlat(80)
+	if len(c.flatItems) < 2 || c.flatItems[1].action != flatActionGroupRow {
+		t.Fatalf("live activity row missing: %+v", c.flatItems)
+	}
+	rowGlyphs := func() string {
+		row := c.flat[c.flatItems[1].Start]
+		if len(row) < 7 {
+			t.Fatalf("live row too short: %d", len(row))
+		}
+		var b strings.Builder
+		for i := 4; i < 7; i++ {
+			b.WriteRune(row[i].R)
+		}
+		return b.String()
+	}
+
+	first := rowGlyphs()
+	for _, r := range first {
+		if strings.ContainsRune("◐◓◑◒", r) {
+			t.Fatalf("live row should not use a half-circle spinner: %q", first)
+		}
+		if !strings.ContainsRune("·▪■▊", r) {
+			t.Fatalf("live row loader glyph %q is invalid (segment %q)", r, first)
+		}
+	}
+	if strings.Trim(first, "▊") == "" {
+		t.Fatalf("live row should animate dot/square/block shapes, got %q", first)
+	}
+	c.now += 500 * time.Millisecond
+	c.rebuildFlat(80)
+	second := rowGlyphs()
+	if second == first {
+		t.Fatalf("live row loader waveform did not move: %q", first)
+	}
+}
+
 func TestChatCompactThinkingDetailOmitsThinkingHeader(t *testing.T) {
 	styles.RegisterDefaults()
 	styles.Set("dark")

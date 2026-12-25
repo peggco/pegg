@@ -196,6 +196,44 @@ func shimmerColor(base, highlight tcell.Color, col, cols int, elapsed time.Durat
 	return lerpColor(base, highlight, t)
 }
 
+func blueShimmerColor(th styles.Theme, col, cols int, elapsed time.Duration) tcell.Color {
+	return shimmerColor(th.Accent, lerpColor(th.Accent, th.Foreground, 0.65), col, cols, elapsed)
+}
+
+const activityLoaderPeriod = 1700 * time.Millisecond
+
+func activityLoaderFrame(th styles.Theme, elapsed time.Duration, col, cols int) (rune, tcell.Color) {
+	if cols < 1 {
+		return '·', th.AccentDim
+	}
+	u := float64(elapsed%activityLoaderPeriod) / float64(activityLoaderPeriod)
+	// Ping-pong across the cells so the pulse travels forward and back.
+	tri := 1 - math.Abs(2*u-1)
+	center := -0.5 + tri*float64(cols)
+	radius := math.Max(1.15, float64(cols)*0.45)
+	d := math.Abs(float64(col) - center)
+	raw := 1 - d/radius
+	if raw < 0 {
+		raw = 0
+	}
+	intensity := raw * raw * (3 - 2*raw)
+
+	var glyph rune
+	switch {
+	case intensity < 0.10:
+		glyph = '·'
+	case intensity < 0.32:
+		glyph = '▪'
+	case intensity < 0.58:
+		glyph = '■'
+	default:
+		glyph = '▊'
+	}
+	shimmer := blueShimmerColor(th, col, cols, elapsed)
+	color := lerpColor(th.AccentDim, shimmer, 0.35+0.65*intensity)
+	return glyph, color
+}
+
 func (c *Chat) activityHeaderLines(items []*ChatItem, open bool, width int) Line {
 	th := styles.Current()
 	base := th.Base().Background(th.Background)
@@ -222,7 +260,7 @@ func (c *Chat) activityHeaderLines(items []*ChatItem, open bool, width int) Line
 	for i, r := range summary {
 		style := labelStyle
 		if live {
-			style = base.Foreground(shimmerColor(th.TextDim, th.Foreground, i, len(summary), c.now))
+			style = base.Foreground(blueShimmerColor(th, i, len(summary), c.now))
 		}
 		line = append(line, Cell{R: r, S: style})
 	}
@@ -274,28 +312,11 @@ func (c *Chat) activityRowLines(it *ChatItem, open bool, width int) Line {
 	}
 	if it.ToolErr != "" {
 		labelStyle = errStyle
-	} else if expandable && open {
+	} else if live || (expandable && open) {
 		labelStyle = fore
 		if it.Kind == ItemThinking {
 			labelStyle = labelStyle.Italic(true)
 		}
-	}
-
-	mark := '✓'
-	markStyle := muted
-	switch {
-	case expandable && live:
-		mark = spinnerAt(c.now)
-		markStyle = base.Foreground(lerpColor(th.Running, th.Accent, glowT(c.now)))
-	case expandable && open:
-		mark = '▾'
-		markStyle = accent
-	case expandable:
-		mark = '▸'
-		markStyle = muted
-	case live:
-		mark = '·'
-		markStyle = base.Foreground(lerpColor(th.Running, th.Accent, glowT(c.now)))
 	}
 
 	line := Line{
@@ -303,9 +324,31 @@ func (c *Chat) activityRowLines(it *ChatItem, open bool, width int) Line {
 		{R: ' ', S: base},
 		{R: '│', S: border},
 		{R: ' ', S: base},
-		{R: mark, S: markStyle},
-		{R: ' ', S: base},
 	}
+	if live {
+		const rowBarCount = 3
+		for i := 0; i < rowBarCount; i++ {
+			glyph, color := activityLoaderFrame(th, c.now, i, rowBarCount)
+			style := base.Foreground(color).Bold(true)
+			line = append(line, Cell{R: glyph, S: style})
+		}
+	} else {
+		mark := '✓'
+		markStyle := muted
+		if expandable && open {
+			mark = '▾'
+			markStyle = accent
+		} else if expandable {
+			mark = '▸'
+			markStyle = muted
+		}
+		line = append(line,
+			Cell{R: mark, S: markStyle},
+			Cell{R: ' ', S: base},
+			Cell{R: ' ', S: base},
+		)
+	}
+	line = append(line, Cell{R: ' ', S: base})
 	for _, r := range collapseWhitespace(c.activityRowLabel(it)) {
 		line = append(line, Cell{R: r, S: labelStyle})
 	}
@@ -338,6 +381,8 @@ func indentActivityDetail(lines []Line, width int, th styles.Theme) []Line {
 			{R: ' ', S: base},
 			{R: ' ', S: base},
 			{R: '│', S: border},
+			{R: ' ', S: base},
+			{R: ' ', S: base},
 			{R: ' ', S: base},
 			{R: ' ', S: base},
 			{R: ' ', S: base},
@@ -435,7 +480,7 @@ func (c *Chat) rebuildFlatCompact(width int) {
 		c.flat = append(c.flat, header)
 		total++
 		if open {
-			detailWidth := width - 6
+			detailWidth := width - 8
 			if detailWidth < 12 {
 				detailWidth = 12
 			}
