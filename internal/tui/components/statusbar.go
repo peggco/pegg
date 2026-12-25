@@ -2,6 +2,7 @@ package components
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/gdamore/tcell/v2"
 
@@ -24,6 +25,9 @@ type StatusBar struct {
 	extraRight      []pkgplugin.ViewSpan
 	replaceLeft     bool
 	replaceRight    bool
+	now             time.Duration
+	animLast        time.Time
+	animFrame       time.Time
 }
 
 type StatusSnapshot struct {
@@ -38,7 +42,33 @@ type StatusSnapshot struct {
 
 func NewStatusBar() *StatusBar { return &StatusBar{} }
 
-func (sb *StatusBar) SetRunning(r bool)           { sb.running = r }
+func (sb *StatusBar) SetRunning(r bool) { sb.running = r }
+
+func (sb *StatusBar) Animate(now time.Time) bool {
+	if !sb.running {
+		sb.animLast = now
+		return false
+	}
+	if sb.animLast.IsZero() {
+		sb.animLast = now
+		return false
+	}
+	dt := now.Sub(sb.animLast)
+	if dt <= 0 {
+		return false
+	}
+	if dt > 100*time.Millisecond {
+		dt = 100 * time.Millisecond
+	}
+	sb.animLast = now
+	sb.now += dt
+	if !sb.animFrame.IsZero() && now.Sub(sb.animFrame) < chatAnimationFrame {
+		return false
+	}
+	sb.animFrame = now
+	return true
+}
+
 func (sb *StatusBar) SetModelName(n string)       { sb.modelName = n }
 func (sb *StatusBar) SetProvider(p string)        { sb.provider = p }
 func (sb *StatusBar) SetReasoningEffort(e string) { sb.reasoningEffort = e }
@@ -90,12 +120,18 @@ func (sb *StatusBar) Draw(s tcell.Screen, bounds layout.Region, _ bool) {
 			DrawText(s, leftX, y, label, base.Foreground(modeColor(sb.mode)).Bold(true))
 			leftX += len(label) + 1
 		}
-		if sb.running {
-			DrawText(s, leftX, y, "●", base.Foreground(th.Accent).Bold(true))
-		} else {
-			DrawText(s, leftX, y, "●", base.Foreground(th.Hint))
+		const runningBarCount = 7
+		for i := 0; i < runningBarCount; i++ {
+			glyph := '·'
+			style := base.Foreground(th.Muted)
+			if sb.running {
+				var color tcell.Color
+				glyph, color = activityLoaderFrame(th, sb.now, i, runningBarCount)
+				style = base.Foreground(color).Bold(true)
+			}
+			DrawText(s, leftX+i, y, string(glyph), style)
 		}
-		leftX += 2
+		leftX += runningBarCount + 1
 		if sb.modelName != "" {
 			DrawText(s, leftX, y, sb.modelName, base.Foreground(th.Foreground))
 			leftX += len(sb.modelName)

@@ -646,10 +646,17 @@ func (p *Page) OnTick(blinkOn bool) {
 }
 
 func (p *Page) Animate(now time.Time) bool {
+	changed := p.status.Animate(now)
 	if p.chat.HasItems() {
-		return p.chat.Animate(now)
+		if p.chat.Animate(now) {
+			changed = true
+		}
+		return changed
 	}
-	return p.logo.Animate(now)
+	if p.logo.Animate(now) {
+		changed = true
+	}
+	return changed
 }
 
 func isTypingKey(ev *tcell.EventKey) bool {
