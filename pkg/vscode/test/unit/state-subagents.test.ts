@@ -377,4 +377,24 @@ describe('task cards', () => {
     expect(item.tool.task?.status).toBe('background');
     expect(item.tool.task?.output).toBeUndefined();
   });
+
+  it('restores a historical background task applied as a live update without marking it running', () => {
+    let state = applyUpdate(initialState(), {
+      ...taskCall(true),
+      status: 'completed',
+      _meta: { 'com.pegg/seq': 10 },
+    });
+    state = applyUpdate(state, {
+      sessionUpdate: 'tool_call_update',
+      toolCallId: 'task-1',
+      name: 'task',
+      status: 'completed',
+      rawOutput: 'Started subagent in background: explore-api\n',
+      _meta: { 'com.pegg/seq': 40 },
+    });
+    const item = state.items[0];
+    if (item.kind !== 'tool') throw new Error('task card missing');
+    expect(item.tool.task?.status).toBe('background');
+    expect(item.tool.task?.output).toBeUndefined();
+  });
 });

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { activeWorkLabel, collectActiveWork, shellCommand, shellOutput } from './activeWork';
+import { applyUpdate, initialState } from './state';
 
 describe('collectActiveWork', () => {
   it('collects running shells and task subagents and ignores finished work', () => {
@@ -108,5 +109,30 @@ describe('collectActiveWork', () => {
     expect(shellOutput({ output: 'raw' })).toBe('raw');
     expect(shellOutput({ output: { text: 'object text' } })).toBe('object text');
     expect(shellOutput({})).toBe('');
+  });
+
+  it('restores historical background task outputs as background, not running', () => {
+    let state = { ...initialState() };
+    state = applyUpdate(state, {
+      sessionUpdate: 'tool_call',
+      toolCallId: 'old-task',
+      title: 'task: old',
+      name: 'task',
+      kind: 'think',
+      status: 'completed',
+      rawInput: { name: 'old', subagent_type: 'explorer', prompt: 'old', background: true },
+      _meta: { 'com.pegg/seq': 10 },
+    });
+    state = applyUpdate(state, {
+      sessionUpdate: 'tool_call_update',
+      toolCallId: 'old-task',
+      name: 'task',
+      status: 'completed',
+      rawOutput: 'Started subagent in background: old\n',
+      _meta: { 'com.pegg/seq': 40 },
+    });
+    const item = state.items.find((entry) => entry.kind === 'tool' && entry.id === 'old-task');
+    expect(item?.kind === 'tool' ? item.tool.task?.status : undefined).toBe('background');
+    expect(collectActiveWork(state.items).subagents).toHaveLength(0);
   });
 });

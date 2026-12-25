@@ -20,6 +20,13 @@
   sanitization also strips form controls, inline styles, injected buttons, and
   unsafe link protocols.
 
+### Fixed
+
+- Historical task cards restored from session history no longer stay stuck as
+  `running` with `starting subagent…`; restored background subagent starts are
+  finalized as `background`, while live background tasks still show as running
+  until their subagent attaches or finishes.
+
 ## [0.2.5] - 2026-12-02
 
 ### Added
