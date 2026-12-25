@@ -68,6 +68,12 @@ usage/duration and an in-place transcript while running, fork-subagent cards,
 inline plan cards at the latest todo write per message, usage and cost,
 permission cards, and ask-user forms.
 
+Active work counts also appear to the right of the model chip in the composer
+(`2 subagents · 1 shell`), shimmering while running even when the main agent is
+idle and including background work; finished items are hidden. Clicking the counts
+opens the centered **Active work** modal with terminal-style shell command/streaming output
+and subagent activity rows that open the existing subagent transcript.
+
 ### Composer
 
 | Action | How |

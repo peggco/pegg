@@ -86,6 +86,11 @@ The sidebar chat supports:
 - A single **TASK** card per `task` call: subagent name/type, prompt, background
   badge, live activity, response preview, usage/duration, and **History** while
   running. Fork-launched subagents keep the standalone subagent card.
+- Active work counts to the right of the model chip (`2 subagents · 1 shell`), shimmering
+  while running whether the main agent is active or idle, including background work
+  and hiding finished items. Clicking opens the centered **Active work** modal:
+  shells show their full command in a terminal-style live streaming view; subagents show their
+  name and current tool activity and open the existing subagent transcript.
 - Plan/todo writes render as an inline plan card at the latest `todowrite` in
   each message. A newer list in a later message appears as a new card, while
   older updates in the same message collapse into the last one; the plan no

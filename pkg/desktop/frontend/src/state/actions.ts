@@ -942,7 +942,7 @@ export function handleUpdates(
   }
   if (sessionId !== chat.acpId && sessionId !== chat.peggId) return;
   const isHistory = (u: SessionUpdate) =>
-    u._meta?.["com.pegg/historyPage"] === true;
+    u._meta?.["com.pegg/historyPage"] === true || chat.loading;
   const history = updates.filter(isHistory);
   const live = updates.filter((u) => !isHistory(u));
   store.setChat((c) => {

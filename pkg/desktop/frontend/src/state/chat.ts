@@ -800,8 +800,30 @@ function applySubagentUpdate(state: ChatState, update: SessionUpdate, agentId: s
   const error = peggString(update, 'error');
   const status: SubagentRun['status'] =
     update.sessionUpdate === 'notice' && update.severity === 'error' ? 'error' : run.status;
+  const activity =
+    update.sessionUpdate === 'tool_call' || update.sessionUpdate === 'tool_call_update'
+      ? activityFrom(update)
+      : undefined;
+  let items = state.items;
+  if (activity && !isTaskTool({ id: '', title: update.title ?? '', status: 'pending', name: update.name })) {
+    const linkedIdx = items.findIndex(
+      (item) =>
+        item.kind === 'tool' &&
+        item.tool.task?.agentId === agentId &&
+        item.tool.task.status === 'running',
+    );
+    if (linkedIdx >= 0) {
+      const linked = items[linkedIdx] as Extract<ChatItem, { kind: 'tool' }>;
+      const task = linked.tool.task;
+      if (task) {
+        items = items.slice();
+        items[linkedIdx] = { ...linked, tool: { ...linked.tool, task: { ...task, activity } } };
+      }
+    }
+  }
   return {
     ...state,
+    items,
     subagents: {
       ...state.subagents,
       [agentId]: {

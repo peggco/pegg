@@ -143,17 +143,20 @@ func TestSubagentStreamIsForwarded(t *testing.T) {
 	})
 	srv.bus.Publish(agent.TopicAgentToolCall, agent.AgentToolCall{
 		AgentID: "sub-1", AgentName: "explorer",
-		Call: llm.ToolCall{ID: "c1", Type: "function", Function: llm.Function{Name: "read", Arguments: `{"filePath":"a.ts"}`}},
+		Call: llm.ToolCall{ID: "c1", Type: "function", Function: llm.Function{Name: "bash", Arguments: `{"command":"echo hi"}`}},
+	})
+	srv.bus.Publish(agent.TopicAgentToolOutput, agent.AgentToolOutput{
+		AgentID: "sub-1", AgentName: "explorer", CallID: "c1", ToolName: "bash", Chunk: "hi\n",
 	})
 	srv.bus.Publish(agent.TopicAgentToolResult, agent.AgentToolResult{
-		AgentID: "sub-1", AgentName: "explorer", CallID: "c1", ToolName: "read", Output: "file contents",
+		AgentID: "sub-1", AgentName: "explorer", CallID: "c1", ToolName: "bash", Output: "Exit code: 0\nstdout:\nhi\n",
 	})
 
 	srv.bus.Publish(agent.TopicAgentMessage, agent.AgentMessage{
 		AgentID: orch.ID, AgentName: "orchestrator", Message: llm.AssistantMessage("main answer"),
 	})
 
-	var sawMessage, sawToolCall, sawToolResult, sawMain bool
+	var sawMessage, sawToolCall, sawToolStream, sawToolResult, sawMain bool
 	for _, update := range collectUpdates(t, transport) {
 		agentID, _ := update.Meta["com.pegg/agentId"].(string)
 		switch update.SessionUpdate {
@@ -168,11 +171,14 @@ func TestSubagentStreamIsForwarded(t *testing.T) {
 				sawMain = true
 			}
 		case "tool_call":
-			if agentID == "sub-1" && update.Name == "read" && update.ToolCallID == "c1" {
+			if agentID == "sub-1" && update.Name == "bash" && update.ToolCallID == "c1" {
 				sawToolCall = true
 			}
 		case "tool_call_update":
-			if agentID == "sub-1" && update.RawOutput == "file contents" {
+			if agentID == "sub-1" && update.Status == string(ToolCallInProgress) && update.RawOutput == "hi\n" {
+				sawToolStream = true
+			}
+			if agentID == "sub-1" && update.RawOutput == "Exit code: 0\nstdout:\nhi\n" {
 				sawToolResult = true
 			}
 		}
@@ -182,6 +188,9 @@ func TestSubagentStreamIsForwarded(t *testing.T) {
 	}
 	if !sawToolCall {
 		t.Fatal("the subagent tool call was not forwarded")
+	}
+	if !sawToolStream {
+		t.Fatal("the subagent tool output stream was not forwarded")
 	}
 	if !sawToolResult {
 		t.Fatal("the subagent tool result was not forwarded")

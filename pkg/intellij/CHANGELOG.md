@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Added
+
+- Active work tracking now shows live shell and subagent counts beside the model
+  chip with a blue shimmer effect (`2 subagents · 1 shell`). It stays visible
+  whether the main agent is running or idle, includes background work, hides
+  finished items, and opens a centered **Active work** modal. Shells show their
+  full command and a live streaming terminal view styled like the bash tool;
+  subagents show their name and current tool activity and open the existing
+  subagent chat. Task rows update their activity from live tool calls.
+
 ### Changed
 
 - Markdown rendering now uses the shared renderer also used by the desktop app:
