@@ -431,7 +431,8 @@ object ChatStateOps {
         if (isBackgroundStart(raw)) {
             task = task.copy(background = true)
             if (task.status != "finished" && task.status != "error") {
-                task = task.copy(status = "running", output = null)
+                val restored = update.seq != null
+                task = task.copy(status = if (restored) "background" else "running", output = null)
             }
             return tool.copy(task = task)
         }

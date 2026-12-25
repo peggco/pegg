@@ -159,7 +159,7 @@ describe('collectDesktopActiveWork', () => {
       kind: 'think',
       status: 'pending',
       rawInput: { name: 'old', subagent_type: 'explorer', prompt: 'old', background: true },
-      _meta: { 'com.pegg/agentId': 'main-1' },
+      _meta: { 'com.pegg/agentId': 'main-1', 'com.pegg/seq': 10 },
     });
     state = applyUpdate(state, {
       sessionUpdate: 'tool_call_update',
@@ -167,8 +167,10 @@ describe('collectDesktopActiveWork', () => {
       name: 'task',
       status: 'completed',
       rawOutput: 'Started subagent in background: old\n',
-      _meta: { 'com.pegg/agentId': 'main-1' },
+      _meta: { 'com.pegg/agentId': 'main-1', 'com.pegg/seq': 40 },
     });
+    const item = state.items.find((entry) => entry.kind === 'tool' && entry.id === 'old');
+    expect(item?.kind === 'tool' ? item.tool.task?.status : undefined).toBe('background');
     expect(collectDesktopActiveWork({ ...state, running: true }).subagents).toHaveLength(0);
   });
 

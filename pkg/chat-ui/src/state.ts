@@ -317,7 +317,7 @@ function enrichTaskTool(tool: ToolState, update: SessionUpdate, meta: Meta | und
   if (isTaskBackgroundStart(raw)) {
     task.background = true;
     if (task.status !== 'finished' && task.status !== 'error') {
-      task.status = 'running';
+      task.status = metaNumber(meta, 'com.pegg/seq') !== undefined ? 'background' : 'running';
       task.output = undefined;
     }
     return;

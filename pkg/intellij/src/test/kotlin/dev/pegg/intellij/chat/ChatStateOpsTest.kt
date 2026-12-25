@@ -350,6 +350,38 @@ class ChatStateOpsTest {
     }
 
     @Test
+    fun `restores a historical background task applied as a live update as background`() {
+        var state = ChatStateOps.applyUpdate(ChatStateOps.initialState(), update("tool_call") {
+            copy(
+                toolCallId = "t1",
+                name = "task",
+                title = "task: explore-api",
+                kind = "think",
+                status = "completed",
+                rawInput = buildJsonObject {
+                    put("name", "explore-api")
+                    put("subagent_type", "explorer")
+                    put("prompt", "Map it")
+                    put("background", true)
+                },
+                meta = meta("com.pegg/seq" to JsonPrimitive(10)),
+            )
+        })
+        state = ChatStateOps.applyUpdate(state, update("tool_call_update") {
+            copy(
+                toolCallId = "t1",
+                name = "task",
+                status = "completed",
+                rawOutput = JsonPrimitive("Started subagent in background: explore-api\n"),
+                meta = meta("com.pegg/seq" to JsonPrimitive(40)),
+            )
+        })
+        val tool = state.items.filterIsInstance<ChatItem.Tool>().single()
+        assertEquals("background", tool.tool.task?.status)
+        assertNull(tool.tool.task?.output)
+    }
+
+    @Test
     fun `finishes a linked task card when the subagent result has no task name`() {
         var state = ChatStateOps.applyUpdate(ChatStateOps.initialState(), update("tool_call") {
             copy(

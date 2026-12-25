@@ -302,7 +302,7 @@ function enrichTask(tool: ToolState, update: SessionUpdate): ToolState {
   if (isBackgroundStart(raw)) {
     task.background = true;
     if (task.status !== 'finished' && task.status !== 'error') {
-      task.status = 'running';
+      task.status = peggNumber(update, 'seq') !== undefined ? 'background' : 'running';
       task.output = undefined;
     }
     return { ...tool, task };
