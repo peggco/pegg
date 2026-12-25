@@ -96,6 +96,7 @@ func (a *App) beginSessionFollow(info settings.SessionInfo) {
 		a.chatMu.Lock()
 		a.attachCancel = sub.Close
 		a.followSessionID = info.ID
+		a.followAliases = nil
 		a.followGen++
 		gen := a.followGen
 		a.chatMu.Unlock()
@@ -125,6 +126,7 @@ func (a *App) ensureFollow(sessionID string) {
 	old := a.attachCancel
 	a.attachCancel = sub.Close
 	a.followSessionID = sessionID
+	a.followAliases = nil
 	a.followGen++
 	gen := a.followGen
 	a.chatMu.Unlock()
@@ -198,6 +200,7 @@ func (a *App) stopAttach() {
 	a.attachAgentID = ""
 	a.attachOwner = ""
 	a.followSessionID = ""
+	a.followAliases = nil
 	a.followGen++
 	if wasAttached {
 		a.running = false

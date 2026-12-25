@@ -843,6 +843,13 @@ func (a *App) onSessionAttached(e session.SessionAttached) {
 func (a *App) onSessionCompacted(e session.SessionCompacted) {
 	a.chatMu.Lock()
 	defer a.chatMu.Unlock()
+	if a.attachCancel != nil && a.followSessionID != "" &&
+		(a.followSessionID == e.ParentSessionID || a.followAliases[e.ParentSessionID]) {
+		if a.followAliases == nil {
+			a.followAliases = make(map[string]bool)
+		}
+		a.followAliases[e.SessionID] = true
+	}
 	if rt := a.runtimes[e.ParentSessionID]; rt != nil && rt.agent != nil {
 		a.remapRuntimeLocked(e.ParentSessionID, e.SessionID, rt.agent.ID)
 		rt.agent.SetSessionID(e.SessionID)

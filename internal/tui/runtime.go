@@ -157,5 +157,5 @@ func (a *App) acceptAgentEventLocked(agentID, parentID string) bool {
 	if !ok && parentID != "" {
 		sid, ok = a.agentSessions[parentID]
 	}
-	return !ok || sid != a.followSessionID
+	return !ok || (sid != a.followSessionID && !a.followAliases[sid])
 }

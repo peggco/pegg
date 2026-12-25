@@ -95,6 +95,7 @@ type App struct {
 	attachAgentID   string
 	attachOwner     string
 	followSessionID string
+	followAliases   map[string]bool
 	followGen       int
 	askAgentID      string
 	askRequestID    string
