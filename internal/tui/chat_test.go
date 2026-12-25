@@ -758,6 +758,7 @@ func TestTUIDrawsLiveBashOutput(t *testing.T) {
 	)
 	app, bus := newChatApp(t, orch)
 	orch.Bus = bus
+	app.chat.SetHistoryMode(components.ChatHistoryDetailed)
 
 	go func() {
 		_, _ = orch.RunStream(context.Background(), "go", func(agent.StreamEvent) error { return nil })

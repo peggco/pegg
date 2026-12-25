@@ -90,10 +90,10 @@ const (
 )
 
 func ParseChatHistoryMode(mode string) ChatHistoryMode {
-	if ChatHistoryMode(mode) == ChatHistoryCompact {
-		return ChatHistoryCompact
+	if ChatHistoryMode(mode) == ChatHistoryDetailed {
+		return ChatHistoryDetailed
 	}
-	return ChatHistoryDetailed
+	return ChatHistoryCompact
 }
 
 type Chat struct {

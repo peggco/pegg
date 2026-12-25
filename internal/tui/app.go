@@ -171,7 +171,7 @@ func (a *App) modelDisplay() string {
 
 func (a *App) historyMode() components.ChatHistoryMode {
 	if a.deps.Config == nil {
-		return components.ChatHistoryDetailed
+		return components.ChatHistoryCompact
 	}
 	return components.ParseChatHistoryMode(a.deps.Config.ChatHistoryMode)
 }

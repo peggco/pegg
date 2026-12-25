@@ -202,7 +202,7 @@ TUI **Settings → General → Chat history**.
 
 | Key | Type | Default | Description |
 |---|---|---|---|
-| `chat_history_mode` | string | `"detailed"` | `detailed` renders every reasoning block and tool card inline. `compact` groups consecutive reasoning and tool calls behind a single activity summary; clicking expands one-line rows, and clicking a row opens its full detailed view |
+| `chat_history_mode` | string | `"compact"` | `compact` (default) groups consecutive reasoning and tool calls behind a single activity summary; clicking expands one-line rows and clicking a row opens its full detailed view. `detailed` renders every reasoning block and tool card inline |
 
 ### `permission`
 
@@ -544,7 +544,7 @@ Map of server name to [language server config](configurations/lsp.md).
     "cors_origins": ["http://localhost:5173"]
   },
   "theme": "dark",
-  "chat_history_mode": "detailed",
+  "chat_history_mode": "compact",
   "permission": {
     "default": "semi-ask",
     "judge_provider": "pegg-forever",

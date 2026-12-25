@@ -131,7 +131,7 @@ type Settings struct {
 var _ components.MouseComponent = (*Settings)(nil)
 
 func New(deps Deps) *Settings {
-	s := &Settings{deps: deps, chatHistoryMode: components.ChatHistoryDetailed}
+	s := &Settings{deps: deps, chatHistoryMode: components.ChatHistoryCompact}
 	s.reloadExtTabs()
 	s.tabs = components.NewTabs(s.tabLabels())
 	s.tabs.SetFocused(true)
