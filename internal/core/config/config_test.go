@@ -19,6 +19,9 @@ func TestDefaultConfigHasNoProviders(t *testing.T) {
 	if findProvider(cfg, "opencode-zen") != nil {
 		t.Fatal("default config should not seed a placeholder provider")
 	}
+	if cfg.ChatHistoryMode != ChatHistoryCompact {
+		t.Fatalf("chat history mode = %q, want %q", cfg.ChatHistoryMode, ChatHistoryCompact)
+	}
 }
 
 func TestSaveChatHistoryMode(t *testing.T) {
@@ -40,8 +43,8 @@ func TestSaveChatHistoryMode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.ChatHistoryMode != ChatHistoryDetailed {
-		t.Fatalf("invalid chat history mode should normalize to detailed, got %q", cfg.ChatHistoryMode)
+	if cfg.ChatHistoryMode != ChatHistoryCompact {
+		t.Fatalf("invalid chat history mode should normalize to compact, got %q", cfg.ChatHistoryMode)
 	}
 }
 

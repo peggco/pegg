@@ -210,8 +210,8 @@ func TestSettingsChatHistoryMode(t *testing.T) {
 	s := New(Deps{})
 	var selected components.ChatHistoryMode
 	s.SetOnChatHistoryModeChange(func(mode components.ChatHistoryMode) { selected = mode })
-	if got := s.chatHistoryModeLabel(); got != i18n.T("settings.history.detailed") {
-		t.Fatalf("default history label = %q, want detailed", got)
+	if got := s.chatHistoryModeLabel(); got != i18n.T("settings.history.compact") {
+		t.Fatalf("default history label = %q, want compact", got)
 	}
 
 	s.openChatHistory()
@@ -219,17 +219,16 @@ func TestSettingsChatHistoryMode(t *testing.T) {
 	if !ok {
 		t.Fatalf("openChatHistory did not open a list modal: %T", s.sub)
 	}
-	modal.list.HandleKey(tcell.NewEventKey(tcell.KeyDown, 0, 0))
 	modal.list.HandleKey(tcell.NewEventKey(tcell.KeyEnter, 0, 0))
 
-	if selected != components.ChatHistoryCompact {
-		t.Fatalf("selected mode = %q, want compact", selected)
+	if selected != components.ChatHistoryDetailed {
+		t.Fatalf("selected mode = %q, want detailed", selected)
 	}
-	if s.chatHistoryMode != components.ChatHistoryCompact {
-		t.Fatalf("stored mode = %q, want compact", s.chatHistoryMode)
+	if s.chatHistoryMode != components.ChatHistoryDetailed {
+		t.Fatalf("stored mode = %q, want detailed", s.chatHistoryMode)
 	}
-	if got := s.chatHistoryModeLabel(); got != i18n.T("settings.history.compact") {
-		t.Fatalf("history label after pick = %q, want compact", got)
+	if got := s.chatHistoryModeLabel(); got != i18n.T("settings.history.detailed") {
+		t.Fatalf("history label after pick = %q, want detailed", got)
 	}
 	if s.sub != nil {
 		t.Fatal("picking a history mode should close the picker")

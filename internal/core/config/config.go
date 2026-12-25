@@ -46,10 +46,10 @@ const (
 )
 
 func NormalizeChatHistoryMode(mode string) string {
-	if mode == ChatHistoryCompact {
-		return ChatHistoryCompact
+	if mode == ChatHistoryDetailed {
+		return ChatHistoryDetailed
 	}
-	return ChatHistoryDetailed
+	return ChatHistoryCompact
 }
 
 type LoggerConfig struct {
@@ -471,7 +471,7 @@ func DefaultConfig() *Config {
 		},
 		Theme:           "dark",
 		Language:        "en",
-		ChatHistoryMode: ChatHistoryDetailed,
+		ChatHistoryMode: ChatHistoryCompact,
 		Permission: &PermissionConfig{
 			Default: "semi-ask",
 			Rules: map[string]string{

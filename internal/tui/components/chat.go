@@ -16,7 +16,7 @@ func NewChat() *Chat {
 		autoScroll:      true,
 		lastWidth:       -1,
 		follow:          true,
-		historyMode:     ChatHistoryDetailed,
+		historyMode:     ChatHistoryCompact,
 		openGroups:      map[string]bool{},
 		openRows:        map[*ChatItem]bool{},
 		itemCursor:      -1,

@@ -160,6 +160,7 @@ func TestSendFileBoxClickOpensFile(t *testing.T) {
 	styles.RegisterDefaults()
 	styles.Set("dark")
 	c := NewChat()
+	c.SetHistoryMode(ChatHistoryDetailed)
 
 	item := &ChatItem{
 		Kind:     ItemTool,

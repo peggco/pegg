@@ -29,6 +29,7 @@ func TestChatAppendAndSelect(t *testing.T) {
 
 func TestChatActivateThinking(t *testing.T) {
 	c := NewChat()
+	c.SetHistoryMode(ChatHistoryDetailed)
 	it := &ChatItem{Kind: ItemThinking, Reasoning: "secret reasoning"}
 	c.AppendItem(it)
 	c.SetOnActivate(func(item *ChatItem) { item.Expanded = !item.Expanded })
@@ -58,6 +59,7 @@ func TestChatPrepend(t *testing.T) {
 
 func TestChatClickSelects(t *testing.T) {
 	c := NewChat()
+	c.SetHistoryMode(ChatHistoryDetailed)
 	var activated *ChatItem
 	c.AppendItem(&ChatItem{Kind: ItemUser, Text: "first"})
 	thinking := &ChatItem{Kind: ItemThinking}
@@ -147,6 +149,7 @@ func chatStreamingFixture(t *testing.T, n int) (*Chat, *ChatItem, tcell.Simulati
 
 func TestChatStreamingCacheStaysCorrect(t *testing.T) {
 	c, live, s := chatStreamingFixture(t, 3)
+	c.SetHistoryMode(ChatHistoryDetailed)
 
 	for i := 0; i < 10; i++ {
 		live.Text += " token"
