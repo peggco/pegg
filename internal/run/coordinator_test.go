@@ -134,3 +134,38 @@ func TestCrossProcessJournalAttachAndCancel(t *testing.T) {
 		t.Fatalf("events = %+v, want token and final state", events)
 	}
 }
+
+func TestCancelPublishesSubAgentCancel(t *testing.T) {
+	store, err := session.NewSQLiteStoreAt(filepath.Join(t.TempDir(), "sessions.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	bus := event.New()
+	log := logger.New(logger.LevelError)
+	mgr := session.NewManager(store, bus, log)
+	coord := New(mgr, bus, log)
+	t.Cleanup(coord.Stop)
+	sess, err := mgr.Create(session.CreateOptions{Provider: "p", Model: "m"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease, err := coord.Claim(context.Background(), ClaimRequest{SessionID: sess.ID, AgentID: "agent-1", AgentName: "orchestrator"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cancelled := make(chan agent.SubAgentCancel, 1)
+	_ = bus.Subscribe(agent.TopicSubAgentCancel, func(e agent.SubAgentCancel) { cancelled <- e })
+	if err := coord.Cancel(lease.ID()); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case got := <-cancelled:
+		if got.SessionID != sess.ID || got.ParentAgentID != "agent-1" {
+			t.Fatalf("cancel event = %+v", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Cancel did not publish subagent cancellation")
+	}
+	lease.Finish(session.RunStateCanceled, "canceled")
+}

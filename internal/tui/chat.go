@@ -635,11 +635,41 @@ func (a *App) onErrorMessage(e agent.ErrorMessage) {
 	}
 	a.chatMu.Lock()
 	defer a.chatMu.Unlock()
-	if a.agent == nil || e.AgentID != a.agent.ID {
+	if a.agent == nil {
+		return
+	}
+	if e.AgentID != a.agent.ID {
+		if _, ok := a.agentSessions[e.AgentID]; !ok {
+			return
+		}
+	}
+	if !a.acceptAgentEventLocked(e.AgentID, "") {
 		return
 	}
 	key := "agent-retry:" + e.AgentID
-	a.showErrorKey(key, e.Message)
+	display := e.Message
+	if linked := a.taskByAgent[e.AgentID]; linked != nil {
+		if linked.item.ToolTaskName != "" {
+			display = linked.item.ToolTaskName + ": " + e.Message
+		}
+		if linked.item.ToolTaskStatus == "running" {
+			linked.item.Activity = e.Message
+			if a.viewID == linked.transcriptID {
+				a.chat.InvalidateItemPtr(linked.item)
+			}
+		}
+	} else if sub := a.subItemByID[e.AgentID]; sub != nil {
+		if sub.SubagentName != "" {
+			display = sub.SubagentName + ": " + e.Message
+		}
+		if sub.SubagentStatus == "running" {
+			sub.SubagentActivity = e.Message
+			if a.viewID == a.agent.ID {
+				a.chat.InvalidateItemPtr(sub)
+			}
+		}
+	}
+	a.showErrorKey(key, display)
 	t := a.transcriptFor(e.AgentID, e.AgentName)
 	text := i18n.Tf("chat.agentWarning", e.Message)
 	for _, it := range t.items {
@@ -677,11 +707,23 @@ func (a *App) onAgentAsk(e agent.AgentAsk) {
 	a.chatMu.Lock()
 	if !a.acceptAgentEventLocked(e.AgentID, "") {
 		a.chatMu.Unlock()
+		a.dismissUnseenAsk(e)
 		return
 	}
 	a.askQueue = append(a.askQueue, pendingAsk{agentID: e.AgentID, requestID: e.RequestID, questions: e.Questions})
 	a.chatMu.Unlock()
 	a.postUI(a.pumpAsk)
+}
+
+func (a *App) dismissUnseenAsk(e agent.AgentAsk) {
+	if a.bus == nil {
+		return
+	}
+	a.bus.Publish(agent.TopicAgentAskAnswer, agent.AgentAskAnswer{
+		AgentID:   e.AgentID,
+		RequestID: e.RequestID,
+		Answers:   nil,
+	})
 }
 
 func (a *App) pumpAsk() {

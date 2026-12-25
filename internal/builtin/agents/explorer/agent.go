@@ -28,7 +28,7 @@ func newExplorerAgent() (*agent.Agent, error) {
 			return sys
 		}),
 		agent.WithToolNames("glob", "grep", "list", "read", "bash", "webfetch", "websearch"),
-		agent.WithMiddlewareNames("loop-detector", "retry", "permission", "compaction"),
+		agent.WithMiddlewareNames("loop-detector", "retry", "stall", "permission", "compaction"),
 		agent.WithTemperature(agentTemperature),
 		agent.WithTopP(agentTopP),
 		agent.WithMaxTokens(agentMaxTokens),

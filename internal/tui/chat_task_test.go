@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/peggco/pegg/internal/agent"
 	"github.com/peggco/pegg/internal/core/event"
@@ -491,5 +492,76 @@ func TestMessagesToItemsRestoresTruncatedBackgroundStart(t *testing.T) {
 	})
 	if it.ToolTaskStatus != "background" || it.ToolOutput != "" {
 		t.Fatalf("status = %q output = %q", it.ToolTaskStatus, it.ToolOutput)
+	}
+}
+
+func TestTaskCardShowsSubagentRetryWarning(t *testing.T) {
+	orch := agent.New("orch", agent.WithProvider(&chatEchoProvider{}), agent.WithModel(llm.Model{ID: "m"}))
+	app, bus := newChatApp(t, orch)
+	app.chatMu.Lock()
+	app.session = &activeSession{info: settings.SessionInfo{ID: "sess"}, viewID: "sess"}
+	app.agentSessions = map[string]string{orch.ID: "sess"}
+	app.chatMu.Unlock()
+
+	publishTaskCall(t, bus, orch.ID, "explore-api", "task-call-1", true)
+	bus.Publish(agent.TopicAgentStarted, agent.AgentStarted{
+		AgentID: "sub-1", AgentName: "explorer", DisplayName: "explore-api", ParentAgentID: orch.ID,
+	})
+	bus.Publish(agent.TopicErrorMessage, agent.ErrorMessage{
+		AgentID:   "sub-1",
+		AgentName: "explorer",
+		Message:   "Request failed (attempt 2): connection reset — retrying in 3s",
+	})
+
+	waitFor(t, 2*time.Second, func() bool {
+		it := findTaskItem(app, "explore-api")
+		return it != nil && strings.Contains(it.Activity, "attempt 2")
+	})
+	texts := appNoticeTexts(app)
+	if len(texts) == 0 || !strings.Contains(texts[0], "explore-api:") || !strings.Contains(texts[0], "connection reset") {
+		t.Fatalf("subagent retry notices = %q", texts)
+	}
+	app.chatMu.Lock()
+	t_ := app.subs["sub-1"]
+	found := false
+	if t_ != nil {
+		for _, it := range t_.items {
+			if it.Kind == components.ItemNotice && strings.Contains(it.Text, "attempt 2") {
+				found = true
+			}
+		}
+	}
+	app.chatMu.Unlock()
+	if !found {
+		t.Fatal("subagent transcript should show the retry warning")
+	}
+}
+
+func TestAppDismissesUnseenAsk(t *testing.T) {
+	orch := agent.New("orch", agent.WithProvider(&chatEchoProvider{}), agent.WithModel(llm.Model{ID: "m"}))
+	app, bus := newChatApp(t, orch)
+	app.chatMu.Lock()
+	app.session = &activeSession{info: settings.SessionInfo{ID: "sess-only"}, viewID: "sess-only"}
+	app.chatMu.Unlock()
+
+	answers := make(chan agent.AgentAskAnswer, 1)
+	_ = bus.Subscribe(agent.TopicAgentAskAnswer, func(e agent.AgentAskAnswer) {
+		if e.AgentID == "sub-other" {
+			answers <- e
+		}
+	})
+	app.onAgentAsk(agent.AgentAsk{
+		AgentID:   "sub-other",
+		AgentName: "explorer",
+		RequestID: "req-1",
+		Questions: []agent.AskQuestion{{ID: "decision", Question: "Allow?", Type: "select", Options: []string{"Allow", "Reject"}}},
+	})
+	select {
+	case got := <-answers:
+		if got.RequestID != "req-1" || len(got.Answers) != 0 {
+			t.Fatalf("unseen ask answer = %+v, want empty dismissal for req-1", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("unseen ask was not dismissed")
 	}
 }

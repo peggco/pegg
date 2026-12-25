@@ -719,7 +719,10 @@ func (a *App) handleKey(ev *tcell.EventKey) bool {
 	}
 
 	if kev.Key() == tcell.KeyEsc {
-		if a.escHandledLocally() || !a.running {
+		a.chatMu.Lock()
+		cancellable := a.running || len(a.activeWorkEntriesLocked()) > 0
+		a.chatMu.Unlock()
+		if a.escHandledLocally() || !cancellable {
 			a.chatMu.Lock()
 			a.clearEscHint()
 			a.chatMu.Unlock()
@@ -728,7 +731,21 @@ func (a *App) handleKey(ev *tcell.EventKey) bool {
 			lease := a.agentLease
 			agentCancel := a.agentCancel
 			attachRunID := a.attachRunID
+			sessionID := ""
+			parentAgentID := ""
+			if a.session != nil {
+				sessionID = a.session.info.ID
+			}
+			if a.agent != nil {
+				parentAgentID = a.agent.ID
+			}
 			a.chatMu.Unlock()
+			if a.bus != nil && (sessionID != "" || parentAgentID != "") {
+				a.bus.Publish(agent.TopicSubAgentCancel, agent.SubAgentCancel{
+					SessionID:     sessionID,
+					ParentAgentID: parentAgentID,
+				})
+			}
 			if agentCancel != nil {
 				agentCancel()
 			}

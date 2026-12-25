@@ -34,7 +34,7 @@ func newOrchestratorAgent(fs *vfs.VFS) (*agent.Agent, error) {
 		}),
 		agent.WithTools(file.Tools(fs)...),
 		agent.WithToolNames("askuserquestion", "bash", "sendfile", "task", "taskstatus", "todoread", "todowrite", "webfetch", "websearch", "searchskill", "loadskill", "enterplanmode", "exitplanmode", "mem-search", "mem-read", "schedule"),
-		agent.WithMiddlewareNames("loop-detector", "retry", "permission", "compaction"),
+		agent.WithMiddlewareNames("loop-detector", "retry", "stall", "permission", "compaction"),
 		agent.WithTemperature(agentTemperature),
 		agent.WithTopP(agentTopP),
 		agent.WithMaxTokens(agentMaxTokens),

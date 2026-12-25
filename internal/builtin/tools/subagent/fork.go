@@ -25,12 +25,7 @@ func SpawnForked(parent *agent.Agent, name, sessionID, prompt string) (string, e
 		return "", err
 	}
 
-	go func() {
-		defer func() {
-			if r := recover(); r != nil {
-				store.finish(sa, "", fmt.Errorf("subagent %q panicked: %v", sa.Name, r))
-			}
-		}()
+	runAgent := func(runCtx context.Context) {
 		sub := parent.Clone(name)
 		sub.ParentAgentID = parent.ID
 		sub.DisplayName = name
@@ -51,8 +46,15 @@ func SpawnForked(parent *agent.Agent, name, sessionID, prompt string) (string, e
 		} else {
 			store.start(sa)
 		}
-		res, runErr := sub.Resume(context.Background(), prompt, history)
+		res, runErr := sub.ResumeStream(runCtx, prompt, history, noopStream)
 		store.finish(sa, agentOutput(res, runErr), runErr)
+	}
+	runCtx, cancel := context.WithCancel(context.Background())
+	seq := store.trackCancel(sa, cancel)
+	go func() {
+		defer cancel()
+		defer store.untrackCancel(sa, seq)
+		runSafely(sa, runAgent, runCtx)
 	}()
 
 	return fmt.Sprintf("Started background subagent %q.\n", name), nil

@@ -265,8 +265,9 @@ to resumed sessions.
 
 Recovers from provider requests that go silent — no error, no response, no stream
 chunks. When no chunk arrives for `timeout_secs`, Pegg cancels the attempt and
-re-issues the exact same request at the same point in the run loop. A successful
-retry is silent: no error, warning, or duplicate output is shown.
+re-issues the exact same request at the same point in the run loop. A stall retry
+surfaces a retry warning; content that was already delivered is never retried or
+duplicated. This applies to streaming agent calls and non-streaming requests.
 
 | Key | Type | Default | Description |
 |---|---|---|---|

@@ -22,6 +22,7 @@ const (
 	TopicErrorMessage         = "agent.error.message"
 	TopicErrorMessageFinished = "agent.error.message.finished"
 	TopicSubAgentNotification = "agent.subagent.notification"
+	TopicSubAgentCancel       = "agent.subagent.cancel"
 )
 
 type AgentInput struct {
@@ -151,4 +152,9 @@ type SubAgentNotification struct {
 	TaskIDs       []string
 	Output        string
 	Err           string
+}
+
+type SubAgentCancel struct {
+	SessionID     string
+	ParentAgentID string
 }

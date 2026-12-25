@@ -4,6 +4,8 @@ import (
 	"context"
 
 	json "github.com/goccy/go-json"
+
+	"github.com/peggco/pegg/internal/agent"
 )
 
 type SessionCancelParams struct {
@@ -23,6 +25,9 @@ func (s *Server) handleSessionCancel(ctx context.Context, params json.RawMessage
 	}
 	if acpSess, ok := s.getSession(string(req.SessionId)); ok {
 		acpSess.Cancel()
+		if acpSess.PeggSessionID != "" {
+			s.cancelSubagents(acpSess.PeggSessionID)
+		}
 		if s.runs != nil && acpSess.PeggSessionID != "" {
 			_ = s.runs.CancelSession(acpSess.PeggSessionID)
 		}
@@ -51,8 +56,18 @@ func (s *Server) handleCancelRequest(ctx context.Context, params json.RawMessage
 		return nil
 	}
 	target.Cancel()
+	if target.PeggSessionID != "" {
+		s.cancelSubagents(target.PeggSessionID)
+	}
 	if s.runs != nil && target.PeggSessionID != "" {
 		_ = s.runs.CancelSession(target.PeggSessionID)
 	}
 	return nil
+}
+
+func (s *Server) cancelSubagents(sessionID string) {
+	if s.bus == nil || sessionID == "" {
+		return
+	}
+	s.bus.Publish(agent.TopicSubAgentCancel, agent.SubAgentCancel{SessionID: sessionID})
 }
