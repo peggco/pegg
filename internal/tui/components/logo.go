@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	defaultLogoWidth  = 60
+	defaultLogoWidth  = 68
 	defaultLogoHeight = 16
 
 	infinitySteps     = 380
