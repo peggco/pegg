@@ -199,6 +199,29 @@ class ChatStateOpsTest {
     }
 
     @Test
+    fun `coalesces warning notices in the transcript`() {
+        var state = ChatStateOps.initialState()
+        state = ChatStateOps.applyUpdate(state, update("notice") {
+            copy(severity = "warning", title = "Agent warning", description = "retrying in 1s")
+        })
+        assertEquals(1, state.items.size)
+        val item = state.items.first() as ChatItem.Notice
+        assertEquals("Agent warning: retrying in 1s", item.text)
+        assertEquals("warn", item.level)
+        assertEquals("agent-retry", item.key)
+
+        state = ChatStateOps.applyUpdate(state, update("notice") {
+            copy(severity = "warning", title = "Agent warning", description = "retrying in 3s")
+        })
+        assertEquals(1, state.items.size)
+        assertEquals("Agent warning: retrying in 3s", (state.items.first() as ChatItem.Notice).text)
+
+        state = ChatStateOps.applyUpdate(state, update("agent_warning_clear"))
+        assertEquals(1, state.items.size)
+        assertEquals("Agent warning: retrying in 3s", (state.items.first() as ChatItem.Notice).text)
+    }
+
+    @Test
     fun `manages user messages attachments and clearing`() {
         var state = ChatStateOps.appendUser(ChatStateOps.initialState(), "hi")
         state = ChatStateOps.addAttachment(

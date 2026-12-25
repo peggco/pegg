@@ -1,4 +1,4 @@
-import { Bug, FolderOpen, GitPullRequest, ListChecks, Sparkles, Terminal, TriangleAlert, X } from 'lucide-react';
+import { Bug, CheckCircle2, FolderOpen, GitPullRequest, Info, ListChecks, Sparkles, Terminal, TriangleAlert, X, XCircle } from 'lucide-react';
 import { baseName } from '../lib/format';
 import { greetingKey, useT } from '../lib/i18n';
 import {
@@ -203,16 +203,32 @@ export function Toasts() {
   const toasts = useStore((s) => s.toasts);
   if (!toasts.length) return null;
   return (
-    <div className="toasts" role="status" aria-live="polite">
-      {toasts.map((toast) => (
-        <div key={toast.id} className={`toast ${toast.kind}`}>
-          <TriangleAlert size={13} />
-          <span>{toast.text}</span>
-          <button className="close" aria-label="Dismiss" onClick={() => store.dismissToast(toast.id)}>
-            <X size={12} />
-          </button>
-        </div>
-      ))}
+    <div className="toasts" aria-label="Notifications">
+      {toasts.map((toast) => {
+        const Icon =
+          toast.kind === 'success'
+            ? CheckCircle2
+            : toast.kind === 'error'
+              ? XCircle
+              : toast.kind === 'info'
+                ? Info
+                : TriangleAlert;
+        return (
+          <div
+            key={toast.id}
+            className={`toast ${toast.kind}`}
+            role={toast.kind === 'error' ? 'alert' : 'status'}
+            style={{ '--toast-duration': `${toast.duration}ms` } as React.CSSProperties}
+          >
+            <Icon size={14} />
+            <span className="toast-text">{toast.text}</span>
+            <button className="close" aria-label="Dismiss" onClick={() => store.dismissToast(toast.id)}>
+              <X size={12} />
+            </button>
+            <span className="toast-progress" aria-hidden="true" />
+          </div>
+        );
+      })}
     </div>
   );
 }

@@ -97,6 +97,10 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   private showActionError(err: unknown): void {
     const message = err instanceof Error ? err.message : String(err);
     this.log.warn('Message action failed', err);
+    if (this.view) {
+      void this.view.webview.postMessage({ type: 'errorNotice', error: message });
+      return;
+    }
     void vscode.window.showErrorMessage(`Pegg: ${message}`);
   }
 
@@ -314,7 +318,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
       }
     } catch (err) {
       this.log.error('Webview action failed', err);
-      void vscode.window.showErrorMessage(`Pegg: ${err instanceof Error ? err.message : String(err)}`);
+      this.showActionError(err);
     }
   }
 

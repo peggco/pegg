@@ -448,10 +448,10 @@ func (a *App) tickVoice() {
 		a.home.Input().Focus()
 		a.refreshMentionItemsLocked()
 		a.chatMu.Unlock()
-		a.errorMsg = ""
+		a.clearNoticeKey("voice")
 	}
 	if errMsg != "" {
-		a.errorMsg = errMsg
+		a.showErrorKey("voice", errMsg)
 	}
 	a.requestRedraw()
 }

@@ -173,6 +173,59 @@ describe('handleUpdates', () => {
 
     expect(store.get().chat.revert?.revertId).toBe('snap-1');
   });
+
+  it('updates one retry warning toast and transcript notice', () => {
+    seed({ items: [] });
+
+    handleUpdates('acp-1', [
+      {
+        sessionUpdate: 'notice',
+        severity: 'warning',
+        title: 'Agent warning',
+        description: 'Request failed (attempt 1): connection reset — retrying in 1s',
+      },
+      {
+        sessionUpdate: 'notice',
+        severity: 'warning',
+        title: 'Agent warning',
+        description: 'Request failed (attempt 2): connection reset — retrying in 3s',
+      },
+    ]);
+
+    expect(store.get().chat.items).toHaveLength(1);
+    expect(store.get().chat.items[0]).toMatchObject({
+      kind: 'notice',
+      level: 'warn',
+      key: 'agent-retry',
+      text: 'Agent warning: Request failed (attempt 2): connection reset — retrying in 3s',
+    });
+    const warnings = store.get().toasts.filter((item) => item.key === 'agent-retry');
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0].text).toContain('attempt 2');
+
+    handleUpdates('acp-1', [{ sessionUpdate: 'agent_warning_clear' }]);
+
+    expect(store.get().chat.items).toHaveLength(1);
+    expect(store.get().toasts.some((item) => item.key === 'agent-retry')).toBe(true);
+  });
+
+  it('shows ACP notices as toast notifications with readable durations', () => {
+    seed({ items: [] });
+
+    handleUpdates('acp-1', [
+      {
+        sessionUpdate: 'notice',
+        severity: 'warning',
+        title: 'Agent warning',
+        description: 'Request failed (attempt 1): connection reset — retrying in 1s',
+      },
+    ]);
+
+    const toast = store.get().toasts.find((item) => item.text.includes('connection reset'));
+    expect(toast).toBeDefined();
+    expect(toast?.kind).toBe('warn');
+    expect(toast?.duration).toBeGreaterThanOrEqual(6500);
+  });
 });
 
 describe('catalog actions', () => {

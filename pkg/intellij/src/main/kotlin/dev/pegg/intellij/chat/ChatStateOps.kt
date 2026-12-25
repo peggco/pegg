@@ -135,8 +135,19 @@ object ChatStateOps {
         if (level == "error") {
             state.items.add(ChatItem.Error(nextId(state, "error"), text, now))
             state.error = text
+            return
+        }
+        val key = if (level == "warn") "agent-retry" else null
+        val existing = if (key != null) {
+            state.items.firstOrNull { it is ChatItem.Notice && it.key == key } as ChatItem.Notice?
         } else {
-            state.items.add(ChatItem.Notice(nextId(state, "notice"), text, level, now))
+            null
+        }
+        if (existing != null) {
+            val index = state.items.indexOf(existing)
+            state.items[index] = existing.copy(text = text, level = level, createdAt = now)
+        } else {
+            state.items.add(ChatItem.Notice(nextId(state, "notice"), text, level, now, key))
         }
     }
 

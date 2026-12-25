@@ -982,6 +982,26 @@ export function handleUpdates(
     u._meta?.["com.pegg/historyPage"] === true || (chat.loading && historyUpdate(u));
   const history = updates.filter(isHistory);
   const live = updates.filter((u) => !isHistory(u));
+  for (const update of live) {
+    if (update.sessionUpdate === "notice") {
+      const kind =
+        update.severity === "error"
+          ? "error"
+          : update.severity === "warning"
+            ? "warn"
+            : "info";
+      const text =
+        [update.title, update.description].filter(Boolean).join(": ") || "Notice";
+      const key =
+        update.sessionUpdate === "notice" && update.title === "Agent warning"
+          ? "agent-retry"
+          : undefined;
+      store.toast(kind, text, key);
+    } else if (update.sessionUpdate === "error") {
+      const text = update.error || "Unknown error";
+      store.toast("error", text);
+    }
+  }
   store.setChat((c) => {
     let next = live.length ? applyUpdates(c, live) : c;
     if (history.length) {

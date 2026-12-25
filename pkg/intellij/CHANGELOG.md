@@ -20,6 +20,11 @@
   with git-style green `+` and red `-` line counts. **Undo revert** in the
   panel's top-right restores the removed messages and re-applies the file
   changes.
+- Error and warning notifications now use a central dismissible toast stack
+  above the composer with kind-specific lifetimes (errors at least 10 seconds),
+  deduplication, progress bars, and a close button. Host action failures are
+  routed into the same stack instead of showing a persistent error line. Retry
+  warnings also stay in the chat transcript as one coalesced notice.
 
 ### Changed
 

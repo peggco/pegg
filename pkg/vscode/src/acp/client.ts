@@ -84,6 +84,7 @@ export class AcpClient extends EventEmitter {
       clientCapabilities: {
         terminal: true,
         fs: { readTextFile: true, writeTextFile: false },
+        session: { notices: {} },
       },
     });
   }

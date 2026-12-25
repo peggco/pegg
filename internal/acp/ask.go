@@ -59,6 +59,7 @@ func (s *Server) subscribeAsk() {
 	_ = s.bus.Subscribe(session.TopicSessionCreated, s.handleSessionCreated)
 	_ = s.bus.Subscribe(session.TopicSessionDeleted, s.handleSessionDeleted)
 	s.subscribeChangeJournal()
+	s.subscribeAgentRetryNotices()
 	s.subscribeSubagents()
 }
 

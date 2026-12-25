@@ -1313,6 +1313,132 @@ button {
   overflow: hidden;
 }
 
+.notice-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 8px 0 6px;
+}
+
+.notice-toast {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 6px 8px 8px;
+  border: 1px solid var(--vscode-panel-border);
+  border-radius: 6px;
+  background: var(--vscode-editorWidget-background, var(--vscode-sideBar-background));
+  color: var(--vscode-foreground);
+  font-size: 11px;
+  line-height: 1.45;
+  overflow: hidden;
+}
+
+.notice-toast.error {
+  background: color-mix(in srgb, var(--vscode-testing-iconFailed, #f85149) 8%, var(--vscode-editorWidget-background, var(--vscode-sideBar-background)));
+  border-color: color-mix(in srgb, var(--vscode-testing-iconFailed, #f85149) 45%, var(--vscode-panel-border));
+}
+
+.notice-toast.warn {
+  background: color-mix(in srgb, var(--vscode-editorWarning-foreground, #cca700) 8%, var(--vscode-editorWidget-background, var(--vscode-sideBar-background)));
+  border-color: color-mix(in srgb, var(--vscode-editorWarning-foreground, #cca700) 42%, var(--vscode-panel-border));
+}
+
+.notice-toast.success {
+  border-color: color-mix(in srgb, var(--vscode-testing-iconPassed, #3fb950) 35%, var(--vscode-panel-border));
+}
+
+.notice-toast-icon {
+  flex: none;
+  display: inline-flex;
+  margin-top: 1px;
+}
+
+.notice-toast.error .notice-toast-icon {
+  color: var(--vscode-testing-iconFailed, #f85149);
+}
+
+.notice-toast.warn .notice-toast-icon {
+  color: var(--vscode-editorWarning-foreground, #cca700);
+}
+
+.notice-toast.info .notice-toast-icon {
+  color: var(--vscode-textLink-foreground, #3794ff);
+}
+
+.notice-toast.success .notice-toast-icon {
+  color: var(--vscode-testing-iconPassed, #3fb950);
+}
+
+.notice-toast-text {
+  flex: 1;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.notice-toast-close {
+  flex: none;
+  border: 0;
+  background: transparent;
+  color: var(--vscode-descriptionForeground);
+  font-size: 14px;
+  line-height: 12px;
+  padding: 0 2px;
+  border-radius: 3px;
+}
+
+.notice-toast-close:hover {
+  background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground));
+  color: var(--vscode-foreground);
+}
+
+.notice-toast-progress {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  width: 100%;
+  transform-origin: left;
+  background: var(--vscode-descriptionForeground, #8b949e);
+  opacity: 0.5;
+  animation: chat-notice-progress var(--toast-duration, 5000ms) linear forwards;
+}
+
+.notice-toast.error .notice-toast-progress {
+  background: var(--vscode-testing-iconFailed, #f85149);
+  opacity: 0.8;
+}
+
+.notice-toast.warn .notice-toast-progress {
+  background: var(--vscode-editorWarning-foreground, #cca700);
+  opacity: 0.75;
+}
+
+.notice-toast.success .notice-toast-progress {
+  background: var(--vscode-testing-iconPassed, #3fb950);
+}
+
+.notice-toast.info .notice-toast-progress {
+  background: var(--vscode-textLink-foreground, #3794ff);
+}
+
+@keyframes chat-notice-progress {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .notice-toast-progress {
+    animation: none;
+  }
+}
+
 .revert-head {
   display: flex;
   align-items: center;

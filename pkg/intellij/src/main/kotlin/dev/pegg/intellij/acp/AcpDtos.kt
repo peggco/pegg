@@ -588,6 +588,7 @@ sealed class ChatItem {
         val text: String,
         val level: String = "info",
         override val createdAt: Long,
+        val key: String? = null,
     ) : ChatItem()
 
     @Serializable

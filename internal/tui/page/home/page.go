@@ -63,6 +63,9 @@ type Page struct {
 	promptPlaceholder string
 	revertPanel       components.RevertPanel
 	onUndoRevert      func()
+	notices           []components.Notice
+	noticeStack       components.NoticeStack
+	onDismissNotice   func(uint64)
 
 	voiceMu       sync.RWMutex
 	voiceState    string
@@ -204,6 +207,14 @@ func (p *Page) ClearRevertFiles() {
 	p.revertPanel.Clear()
 }
 
+func (p *Page) SetNotices(notices []components.Notice) {
+	p.notices = notices
+}
+
+func (p *Page) SetOnDismissNotice(fn func(uint64)) {
+	p.onDismissNotice = fn
+}
+
 func (p *Page) SetVoiceState(state string, elapsed int) {
 	p.voiceMu.Lock()
 	p.voiceState = state
@@ -304,6 +315,14 @@ func (p *Page) HandleClick(x, y, w, h int) bool {
 }
 
 func (p *Page) HandleMouse(x, y, w, h int, buttons tcell.ButtonMask) bool {
+	if buttons&tcell.ButtonPrimary != 0 {
+		if id, dismissed, consumed := p.noticeStack.HandleClick(x, y); consumed {
+			if dismissed && p.onDismissNotice != nil {
+				p.onDismissNotice(id)
+			}
+			return true
+		}
+	}
 	if buttons&tcell.ButtonPrimary != 0 && p.status.HandleClick(x, y) {
 		return true
 	}
@@ -392,27 +411,6 @@ func (p *Page) chatBounds(bounds layout.Region) layout.Region {
 		Top:    bounds.Top + 1,
 		Width:  bounds.Width - 2,
 		Height: chatBottom - bounds.Top - 1,
-	}
-}
-
-func (p *Page) DrawErrorBanner(s tcell.Screen, bounds layout.Region, msg string, style tcell.Style) {
-	if msg == "" {
-		return
-	}
-	region := p.chatBounds(bounds)
-	if region.Width < 1 || region.Height < 1 {
-		return
-	}
-	lines := components.WrapText(msg, style, region.Width)
-	if len(lines) == 0 {
-		return
-	}
-	if len(lines) > region.Height {
-		lines = lines[:region.Height]
-	}
-	y := region.Bottom() - len(lines)
-	for i, ln := range lines {
-		components.DrawLine(s, region.Left, y+i, ln)
 	}
 }
 
@@ -815,6 +813,21 @@ func (p *Page) Draw(s tcell.Screen, bounds layout.Region, focused bool) {
 		}
 	}
 	p.status.Draw(s, statusRegion, true)
+
+	anchorY := inputRegion.Top
+	if attachRegion.Height > 0 {
+		anchorY = attachRegion.Top
+	}
+	if revertRegion.Height > 0 {
+		anchorY = revertRegion.Top
+	}
+	noticeArea := layout.Region{
+		Left:   bounds.Left + 2,
+		Top:    bounds.Top,
+		Width:  bounds.Width - 4,
+		Height: anchorY - bounds.Top - 1,
+	}
+	p.noticeStack.Draw(s, noticeArea, p.notices)
 }
 
 func (p *Page) drawVoiceButton(s tcell.Screen, inputRegion layout.Region) {

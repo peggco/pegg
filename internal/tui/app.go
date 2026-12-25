@@ -104,9 +104,10 @@ type App struct {
 	lastCtrlC  time.Time
 	ctrlCTimer *time.Timer
 
-	escHint   bool
-	ctrlCHint bool
-	errorMsg  string
+	escHint    bool
+	ctrlCHint  bool
+	notices    *noticeCenter
+	noticeInit sync.Once
 
 	revertID        string
 	revertSessionID string
@@ -389,6 +390,7 @@ func (a *App) build() {
 	page.SetModel(a.modelDisplay())
 	page.SetOnVoiceToggle(a.toggleVoice)
 	page.SetOnUndoRevert(a.undoRevert)
+	page.SetOnDismissNotice(a.dismissNotice)
 	page.SetVoiceState("", 0)
 	page.AttachmentBar().OnChange = func() {
 		a.chatMu.Lock()
@@ -1322,24 +1324,31 @@ func (a *App) drawLocked() {
 		return
 	}
 	bounds := layout.Region{Left: 0, Top: 0, Width: w, Height: h}
+	notices := a.noticeCenter().Snapshot()
+	if a.home != nil {
+		a.home.SetNotices(notices)
+	}
 	if a.root != nil {
 		a.root.Draw(a.screen, bounds, true)
 	}
 	if ov := a.getOverlay(); ov != nil {
 		ov.Draw(a.screen, bounds, true)
 	}
+	if a.home == nil && a.getOverlay() == nil {
+		var stack components.NoticeStack
+		area := layout.Region{Left: 2, Top: 0, Width: w - 4, Height: h - 2}
+		stack.Draw(a.screen, area, notices)
+	}
 	th := styles.Current()
 	style := th.Base().Foreground(th.Error)
 	hintY := h - 2
-	switch {
-	case a.errorMsg != "" && a.getOverlay() == nil && a.home != nil:
-		a.home.DrawErrorBanner(a.screen, bounds, a.errorMsg, style)
-	case a.errorMsg != "" && a.getOverlay() == nil:
-		components.DrawText(a.screen, 2, hintY, a.errorMsg, style)
-	case a.escHint && a.getOverlay() == nil:
-		components.DrawText(a.screen, 2, hintY, i18n.T("app.escInterrupt"), style)
-	case a.ctrlCHint && a.getOverlay() == nil:
-		components.DrawText(a.screen, 2, hintY, i18n.T("app.ctrlCQuit"), style)
+	if a.getOverlay() == nil {
+		switch {
+		case a.escHint:
+			components.DrawText(a.screen, 2, hintY, i18n.T("app.escInterrupt"), style)
+		case a.ctrlCHint:
+			components.DrawText(a.screen, 2, hintY, i18n.T("app.ctrlCQuit"), style)
+		}
 	}
 	a.screen.Show()
 }
@@ -1491,10 +1500,5 @@ func (a *App) validateMediaForModel(mediaType string) bool {
 
 func (a *App) showError(msg string) {
 	msg = applyNoticeHook("error", msg, "error")
-	a.chatMu.Lock()
-	defer a.chatMu.Unlock()
-	if a.main != nil {
-		a.appendItem(a.main, &components.ChatItem{Kind: components.ItemError, Text: msg})
-		a.requestRedraw()
-	}
+	a.noticeCenter().Push(components.NoticeError, msg, "")
 }

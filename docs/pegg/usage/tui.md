@@ -223,6 +223,18 @@ rolled-back files with green `+N` / red `-N` line counts. Click **undo revert**
 at the panel's top-right corner to restore the removed messages and re-apply the
 file changes, as if the revert had not happened.
 
+### Errors and notices
+
+Errors and warnings appear as dismissible cards above the composer, and the
+latest retry warning also stays in the chat transcript as a single coalesced
+note instead of one card per attempt. Errors stay for at least 10 seconds
+(longer for long messages, up to 16 seconds), warnings for at least 6.5 seconds,
+and info notices for 4.5 seconds. Click the `×` on a card to dismiss it
+immediately. Repeated retry warnings update one card instead of stacking, and a
+successful retry does not erase the warning before it can be read. Local action
+errors, voice/STT errors, hub errors, onboarding errors, and ACP notices all use
+this same notification center.
+
 ### Specialized tool cards
 
 - **BASH** — command header, live stdout/stderr while the command runs,
@@ -443,9 +455,11 @@ Settings → General → Theme. The choice is saved to the `theme` key in
 - **Update modal** — shown at startup when a newer release exists, with
   *Update* / *Later* buttons (++left++/++right++ to choose, ++enter++ to confirm,
   ++esc++ to skip).
-- **Errors** — appended to the transcript or shown on the hint line.
-- **Transient messages** — retry progress (`Request failed ... retrying in Xs`) and
-  the Esc interrupt hint appear above the status bar.
+- **Errors and notices** — shown as dismissible cards above the composer with
+  kind-specific lifetimes and a close button; local action errors and ACP
+  notices use the same notification center.
+- **Transient messages** — the Esc interrupt and Ctrl+C quit hints appear above
+  the status bar.
 - **Desktop notifications** — permission prompts, agent completions, and agent
   errors raise an OS notification while the window is in the background. See
   [Notifications](../features/notifications.md).

@@ -139,6 +139,58 @@ describe('chat-ui prompt history', () => {
     expect(container.querySelector('.bash-card')).not.toBeNull();
   });
 
+  it('shows warning notices inline and as toast notifications', () => {
+    const { container } = mount();
+    const state: ChatState = {
+      ...session('hi'),
+      items: [
+        ...session('hi').items,
+        {
+          kind: 'notice',
+          id: 'notice-1',
+          text: 'Agent warning: Request failed (attempt 1) — retrying in 1s',
+          level: 'warn',
+          createdAt: 2,
+          key: 'agent-retry',
+        },
+      ],
+    };
+    pushState(state, 'detailed');
+
+    const toast = container.querySelector('.notice-toast.warn');
+    expect(toast).not.toBeNull();
+    expect(toast?.textContent).toContain('retrying in 1s');
+    const inline = container.querySelector('.messages .notice.warn');
+    expect(inline?.textContent).toContain('retrying in 1s');
+    expect(container.querySelector('.composer-error')).toBeNull();
+  });
+
+  it('shows notice items as dismissible toast notifications', () => {
+    const { container } = mount();
+    const state: ChatState = {
+      ...session('change files'),
+      items: [
+        ...session('change files').items,
+        {
+          kind: 'notice',
+          id: 'notice-1',
+          text: 'Request failed: connection reset — retrying in 10s',
+          level: 'error',
+          createdAt: Date.now(),
+        },
+      ],
+    };
+    pushState(state, 'detailed');
+
+    const toast = container.querySelector('.notice-toast.error');
+    expect(toast).not.toBeNull();
+    expect(toast?.textContent).toContain('connection reset');
+    expect(container.querySelector('.composer-error')).toBeNull();
+
+    fireEvent.click(container.querySelector('.notice-toast-close')!);
+    expect(container.querySelector('.notice-toast')).toBeNull();
+  });
+
   it('shows reverted changes above the composer and requests undo revert', () => {
     const { container } = mount();
     const state: ChatState = {

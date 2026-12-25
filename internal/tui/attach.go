@@ -383,8 +383,6 @@ func (a *App) handleAttachedEvent(e session.RunEvent, mainAgentID string) {
 		}
 	case session.AgentEventErrorMessage:
 		a.onErrorMessage(agent.ErrorMessage{AgentID: ev.AgentID, AgentName: ev.AgentName, Message: ev.ToolError})
-	case session.AgentEventErrorMessageFinish:
-		a.onErrorMessageFinished(agent.ErrorMessageFinished{AgentID: ev.AgentID, AgentName: ev.AgentName})
 	case session.AgentEventCompaction:
 		a.onCompactionFinished(compaction.Event{
 			AgentID:   ev.AgentID,

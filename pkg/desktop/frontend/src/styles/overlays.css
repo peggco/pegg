@@ -332,38 +332,50 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  max-width: 360px;
+  width: min(380px, calc(100vw - 36px));
 }
 
 .toast {
+  position: relative;
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  padding: 10px 12px;
+  padding: 10px 12px 12px;
   border-radius: var(--pg-radius-sm);
   background: var(--pg-surface);
   border: 1px solid var(--pg-border);
   box-shadow: var(--pg-shadow-md);
   font-size: 12.5px;
+  line-height: 1.45;
   color: var(--pg-text-2);
+  overflow: hidden;
   animation: pg-toast-in 220ms var(--pg-ease);
+}
+
+.toast.error {
+  background: color-mix(in srgb, var(--pg-danger) 8%, var(--pg-surface));
+  border-color: color-mix(in srgb, var(--pg-danger) 45%, var(--pg-border));
+}
+
+.toast.warn {
+  background: color-mix(in srgb, var(--pg-warning) 7%, var(--pg-surface));
+  border-color: color-mix(in srgb, var(--pg-warning) 40%, var(--pg-border));
 }
 
 .toast.success {
   border-color: color-mix(in srgb, var(--pg-success) 35%, var(--pg-border));
 }
 
-.toast.error {
-  border-color: color-mix(in srgb, var(--pg-danger) 40%, var(--pg-border));
-}
-
-.toast.warn {
-  border-color: color-mix(in srgb, var(--pg-warning) 40%, var(--pg-border));
+.toast-text {
+  flex: 1;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .toast svg {
   flex: none;
-  margin-top: 1px;
+  margin-top: 2px;
 }
 
 .toast.success svg {
@@ -384,8 +396,58 @@
 
 .toast .close {
   margin-left: auto;
-  color: var(--pg-muted);
   flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  color: var(--pg-muted);
+}
+
+.toast .close:hover {
+  background: var(--pg-hover);
+  color: var(--pg-text);
+}
+
+.toast-progress {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  width: 100%;
+  transform-origin: left;
+  background: var(--pg-muted);
+  opacity: 0.55;
+  animation: pg-toast-progress var(--toast-duration, 5000ms) linear forwards;
+}
+
+.toast.error .toast-progress {
+  background: var(--pg-danger);
+  opacity: 0.8;
+}
+
+.toast.warn .toast-progress {
+  background: var(--pg-warning);
+  opacity: 0.75;
+}
+
+.toast.success .toast-progress {
+  background: var(--pg-success);
+}
+
+.toast.info .toast-progress {
+  background: var(--pg-accent);
+}
+
+@keyframes pg-toast-progress {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
 }
 
 @keyframes pg-toast-in {

@@ -241,6 +241,7 @@ var en = map[string]string{
 	"chat.status.error":         "error",
 	"chat.status.finished":      "finished",
 	"chat.errorPrefix":          "✖ error: %s",
+	"chat.agentWarning":         "⚠ Agent warning: %s",
 	"chat.tool.moreLines":       "··· %d more lines — click to expand",
 	"chat.tool.showingAll":      "··· showing all %d lines — click to collapse",
 	"chat.tool.outputTruncated": "  … output truncated",
