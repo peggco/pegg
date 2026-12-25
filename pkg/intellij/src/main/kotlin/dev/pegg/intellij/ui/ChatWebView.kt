@@ -262,6 +262,10 @@ class ChatWebView(
                 val id = obj["id"]?.jsonPrimitive?.contentOrNull ?: return
                 service.scope.launch { runCatching { controller.revertMessage(id) }.onFailure { showError(it) } }
             }
+            "undoRevert" -> {
+                val snapshotId = obj["snapshotId"]?.jsonPrimitive?.contentOrNull ?: return
+                service.scope.launch { runCatching { controller.undoRevert(snapshotId) }.onFailure { showError(it) } }
+            }
             "newSession" -> service.scope.launch { runCatching { controller.newSession() }.onFailure { showError(it) } }
             "loadOlderMessages" -> service.scope.launch {
                 runCatching { controller.loadOlderMessages() }.onFailure { showError(it) }

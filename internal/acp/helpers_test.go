@@ -2,6 +2,7 @@ package acp
 
 import (
 	"context"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -18,14 +19,16 @@ import (
 )
 
 type mockStore struct {
-	sessions map[string]*session.Session
-	messages map[string][]session.Message
+	sessions  map[string]*session.Session
+	messages  map[string][]session.Message
+	snapshots map[string]session.Snapshot
 }
 
 func newMockStore() *mockStore {
 	return &mockStore{
-		sessions: make(map[string]*session.Session),
-		messages: make(map[string][]session.Message),
+		sessions:  make(map[string]*session.Session),
+		messages:  make(map[string][]session.Message),
+		snapshots: make(map[string]session.Snapshot),
 	}
 }
 
@@ -132,14 +135,34 @@ func (m *mockStore) TruncateFrom(sessionID, messageID string) ([]session.Message
 	return nil, session.ErrMessageNotFound
 }
 
-func (m *mockStore) SaveSnapshot(s session.Snapshot) error { return nil }
+func (m *mockStore) SaveSnapshot(s session.Snapshot) error {
+	m.snapshots[s.ID] = s
+	return nil
+}
+
 func (m *mockStore) Snapshots(sessionID string) ([]session.Snapshot, error) {
-	return nil, nil
+	var out []session.Snapshot
+	for _, snap := range m.snapshots {
+		if snap.SessionID == sessionID {
+			out = append(out, snap)
+		}
+	}
+	return out, nil
 }
+
 func (m *mockStore) GetSnapshot(id string) (*session.Snapshot, error) {
-	return nil, session.ErrSnapshotNotFound
+	snap, ok := m.snapshots[id]
+	if !ok {
+		return nil, session.ErrSnapshotNotFound
+	}
+	return &snap, nil
 }
+
 func (m *mockStore) RestoreSnapshot(sessionID string, messages []session.Message) error {
+	m.messages[sessionID] = append(m.messages[sessionID], messages...)
+	sort.Slice(m.messages[sessionID], func(i, j int) bool {
+		return m.messages[sessionID][i].Seq < m.messages[sessionID][j].Seq
+	})
 	return nil
 }
 func (m *mockStore) CompactionChildren(sessionID string) ([]session.Session, error) {

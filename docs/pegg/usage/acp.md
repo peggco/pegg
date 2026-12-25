@@ -327,6 +327,7 @@ Pegg-specific methods are prefixed with `_` per the ACP extensibility rules:
 | `_pegg/session/set_model` | Set provider/model/reasoning effort (alias of `session/set_model`) |
 | `_pegg/session/fork` | Fork a session before a message |
 | `_pegg/session/revert` | Revert a session to a message |
+| `_pegg/session/undo_revert` | Restore messages and files removed by a revert |
 | `_pegg/ask` | Ask the user structured questions (fallback for elicitation) |
 
 ### Session history pagination

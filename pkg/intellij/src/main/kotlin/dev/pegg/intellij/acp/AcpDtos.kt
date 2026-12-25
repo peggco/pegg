@@ -116,6 +116,27 @@ data class SkillInstallResult(
 data class Cost(val amount: Double, val currency: String? = null)
 
 @Serializable
+data class RevertChange(
+    val path: String,
+    val op: String = "",
+    val status: String? = null,
+    val reason: String? = null,
+    val additions: Int = 0,
+    val deletions: Int = 0,
+)
+
+@Serializable
+data class RevertState(
+    val action: String? = null,
+    val revertId: String? = null,
+    val files: List<RevertChange>? = null,
+    val restored: Int = 0,
+    val deleted: Int = 0,
+    val conflicts: Int = 0,
+    val skipped: Int = 0,
+)
+
+@Serializable
 data class SessionUpdate(
     @SerialName("_meta") val meta: JsonObject? = null,
     val sessionUpdate: String,
@@ -142,6 +163,7 @@ data class SessionUpdate(
     val compactionId: String? = null,
     val summary: List<ContentBlock>? = null,
     val error: String? = null,
+    val revert: RevertState? = null,
 ) {
     val agentId: String? get() = metaString(meta, "com.pegg/agentId")
     val agentName: String? get() = metaString(meta, "com.pegg/agentName")
@@ -627,6 +649,7 @@ data class ChatState(
     var commands: MutableList<SlashCommand> = mutableListOf(),
     var pending: MutableList<PendingInteraction> = mutableListOf(),
     var composerAttachments: MutableList<ComposerAttachment> = mutableListOf(),
+    var revert: RevertState? = null,
     var error: String? = null,
     var counter: Int = 0,
     var historySupported: Boolean = false,

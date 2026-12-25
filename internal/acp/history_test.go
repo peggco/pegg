@@ -142,6 +142,44 @@ func TestSessionRevertFirstMessageEmptiesHistory(t *testing.T) {
 	}
 }
 
+func TestSessionUndoRevertRestoresMessages(t *testing.T) {
+	srv := newTestServer(t)
+	parentID, _ := seedHistorySession(t, srv)
+
+	index := 1
+	params, _ := json.Marshal(SessionMessageRef{SessionId: "acp-1", UserMessageIndex: &index})
+	raw, err := srv.handleSessionRevert(context.Background(), json.RawMessage(params))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reverted := raw.(SessionRevertResult)
+	if reverted.SnapshotId == "" {
+		t.Fatal("revert did not return a snapshot id")
+	}
+	if remaining, _ := srv.sessions.Messages(parentID); len(remaining) != 2 {
+		t.Fatalf("remaining after revert = %d, want 2", len(remaining))
+	}
+
+	undoParams, _ := json.Marshal(SessionUndoRevertParams{
+		SessionId:  "acp-1",
+		SnapshotId: reverted.SnapshotId,
+	})
+	undoRaw, err := srv.handleSessionUndoRevert(context.Background(), json.RawMessage(undoParams))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result := undoRaw.(SessionUndoRevertResult); !result.Restored {
+		t.Fatalf("undo result = %+v", result)
+	}
+	restored, err := srv.sessions.Messages(parentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(restored) != 4 {
+		t.Fatalf("restored messages = %d, want 4", len(restored))
+	}
+}
+
 func TestSessionMessageRefErrors(t *testing.T) {
 	srv := newTestServer(t)
 	seedHistorySession(t, srv)

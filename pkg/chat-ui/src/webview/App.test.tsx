@@ -138,4 +138,31 @@ describe('chat-ui prompt history', () => {
     expect(container.querySelector('.reasoning')).not.toBeNull();
     expect(container.querySelector('.bash-card')).not.toBeNull();
   });
+
+  it('shows reverted changes above the composer and requests undo revert', () => {
+    const { container } = mount();
+    const state: ChatState = {
+      ...session('change files'),
+      revert: {
+        action: 'reverted',
+        revertId: 'snap-1',
+        files: [
+          { path: 'main.go', op: 'modify', status: 'restored', additions: 3, deletions: 1 },
+          { path: 'old.txt', op: 'delete', status: 'restored', additions: 0, deletions: 2 },
+        ],
+      },
+    };
+    postMessage.mockClear();
+    pushState(state, 'detailed');
+
+    const panel = container.querySelector('.revert-panel');
+    expect(panel).not.toBeNull();
+    expect(panel?.textContent).toContain('main.go');
+    expect(panel?.textContent).toContain('+3');
+    expect(panel?.textContent).toContain('-1');
+    expect(container.querySelector('.revert-total')?.textContent).toBe('+3-3');
+
+    fireEvent.click(container.querySelector('.revert-undo')!);
+    expect(postMessage).toHaveBeenCalledWith({ type: 'undoRevert', snapshotId: 'snap-1' });
+  });
 });

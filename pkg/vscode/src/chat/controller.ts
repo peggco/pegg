@@ -470,6 +470,24 @@ export class ChatController extends EventEmitter {
     this.emit('composerText', item.text);
   }
 
+  async undoRevert(snapshotId: string): Promise<void> {
+    if (!snapshotId) throw new Error('Snapshot id is required');
+    await this.ensureSession();
+    if (this.state.running) throw new Error('Wait for Pegg to finish before undoing the revert.');
+    if (!this.peggCaps()?.history) {
+      throw new Error('This Pegg binary does not support reverting. Update it first.');
+    }
+    const sessionId = this.state.acpSessionId;
+    if (!sessionId) throw new Error('Session not found');
+    await this.client!.request(
+      '_pegg/session/undo_revert',
+      { sessionId, snapshotId },
+      60000,
+    );
+    const peggId = this.state.peggSessionId;
+    if (peggId) await this.resumeSession(peggId);
+  }
+
   private messageRef(itemId: string): { sessionId: string; messageId?: string; userMessageIndex?: number } {
     const ref: { sessionId: string; messageId?: string; userMessageIndex?: number } = {
       sessionId: this.state.acpSessionId ?? '',

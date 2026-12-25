@@ -328,6 +328,17 @@ type SessionRevertResult struct {
 	SnapshotID string `json:"snapshotId,omitempty"`
 }
 
+type SessionUndoRevertParams struct {
+	Meta       Meta   `json:"_meta,omitempty"`
+	SessionID  string `json:"sessionId"`
+	SnapshotID string `json:"snapshotId"`
+}
+
+type SessionUndoRevertResult struct {
+	Meta     Meta `json:"_meta,omitempty"`
+	Restored bool `json:"restored"`
+}
+
 type SessionSetModeParams struct {
 	Meta      Meta   `json:"_meta,omitempty"`
 	SessionID string `json:"sessionId"`

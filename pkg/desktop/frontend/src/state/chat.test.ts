@@ -71,6 +71,24 @@ describe('chat reducer', () => {
     expect(state.usage.cost).toBe(0.02);
   });
 
+  it('tracks reverted file changes and clears them on undo', () => {
+    let state = emptyChat();
+    state = applyUpdate(state, {
+      sessionUpdate: 'revert_changes',
+      revert: {
+        action: 'reverted',
+        revertId: 'snap-1',
+        files: [{ path: 'main.go', op: 'modify', status: 'restored', additions: 2, deletions: 1 }],
+      },
+    });
+    expect(state.revert?.files?.[0]).toMatchObject({ path: 'main.go', additions: 2, deletions: 1 });
+    state = applyUpdate(state, {
+      sessionUpdate: 'revert_changes',
+      revert: { action: 'restored', revertId: 'snap-1' },
+    });
+    expect(state.revert).toBeUndefined();
+  });
+
   it('queues and resolves permissions and questions', () => {
     let state = emptyChat();
     state = addPermission(state, 'p1', { sessionId: 's', options: [], _meta: { 'com.pegg/question': 'Allow?' } });

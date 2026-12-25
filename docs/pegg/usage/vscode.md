@@ -97,6 +97,10 @@ The sidebar chat supports:
   and hiding finished items. Clicking opens the centered **Active work** modal:
   shells show their full command in a terminal-style live streaming view; subagents show their
   name and current tool activity and open the existing subagent transcript.
+- Reverting a message rolls back its tracked file changes and lists them above
+  the composer with git-style green `+` and red `-` line counts. **Undo revert**
+  at the panel's top-right restores the removed messages and re-applies the file
+  changes.
 - Plan/todo writes render as an inline plan card at the latest `todowrite` in
   each message. A newer list in a later message appears as a new card, while
   older updates in the same message collapse into the last one; the plan no

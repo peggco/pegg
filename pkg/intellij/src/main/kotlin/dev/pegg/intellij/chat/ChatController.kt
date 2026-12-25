@@ -541,6 +541,24 @@ class ChatController(
         emitSessions()
     }
 
+    suspend fun undoRevert(snapshotId: String) {
+        if (snapshotId.isBlank()) throw IllegalStateException("Snapshot id is required")
+        ensureSession()
+        if (state.running) throw IllegalStateException("Wait for Pegg to finish before undoing the revert.")
+        if (!historySupported) throw IllegalStateException("This Pegg binary does not support reverting. Update it first.")
+        val sessionId = state.acpSessionId ?: throw IllegalStateException("Session not found")
+        request<JsonElement>(
+            "_pegg/session/undo_revert",
+            buildJsonObject {
+                put("sessionId", sessionId)
+                put("snapshotId", snapshotId)
+            },
+            60_000,
+        )
+        val peggId = state.peggSessionId
+        if (!peggId.isNullOrBlank()) resumeSession(peggId)
+    }
+
     suspend fun restart() {
         rejectPending("Server restarting")
         binaryManager.invalidate()

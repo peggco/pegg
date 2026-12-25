@@ -1078,6 +1078,34 @@ func (a *App) RevertSession(sessionID, messageID string, userMessageIndex int) (
 	return res, nil
 }
 
+func (a *App) UndoRevertSession(sessionID, snapshotID string) (acpclient.SessionUndoRevertResult, error) {
+	info, err := a.resolveSession(sessionID)
+	if err != nil {
+		return acpclient.SessionUndoRevertResult{}, err
+	}
+	if snapshotID == "" {
+		return acpclient.SessionUndoRevertResult{}, errors.New("snapshot id is required")
+	}
+	client, err := a.clientOrErr()
+	if err != nil {
+		return acpclient.SessionUndoRevertResult{}, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	raw, err := client.Request(ctx, "_pegg/session/undo_revert", acpclient.SessionUndoRevertParams{
+		SessionID:  info.ACPID,
+		SnapshotID: snapshotID,
+	})
+	if err != nil {
+		return acpclient.SessionUndoRevertResult{}, err
+	}
+	var res acpclient.SessionUndoRevertResult
+	if err := json.Unmarshal(raw, &res); err != nil {
+		return acpclient.SessionUndoRevertResult{}, err
+	}
+	return res, nil
+}
+
 func (a *App) RecordStart() error {
 	client, err := a.ensureClient()
 	if err != nil {

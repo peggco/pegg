@@ -530,6 +530,103 @@ body.sidebar-resizing {
   z-index: 5;
 }
 
+.revert-panel {
+  max-width: 820px;
+  margin: 0 auto 8px;
+  border: 1px solid var(--pg-border);
+  border-radius: var(--pg-radius-md);
+  background: var(--pg-surface);
+  box-shadow: var(--pg-shadow-sm);
+  overflow: hidden;
+}
+
+.revert-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--pg-border);
+  font-size: 12px;
+}
+
+.revert-title {
+  font-weight: 600;
+  color: var(--pg-text);
+}
+
+.revert-total,
+.revert-file-stats {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--pg-font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.diff-add {
+  color: var(--pg-success);
+}
+
+.diff-del {
+  color: var(--pg-danger);
+}
+
+.revert-undo {
+  margin-left: auto;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border: 1px solid var(--pg-border);
+  border-radius: var(--pg-radius-sm);
+  background: var(--pg-surface-2);
+  color: var(--pg-text-2);
+  font-size: 11px;
+}
+
+.revert-undo:hover:not(:disabled) {
+  border-color: var(--pg-border-strong);
+  color: var(--pg-text);
+}
+
+.revert-undo:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.revert-files {
+  display: flex;
+  flex-direction: column;
+  max-height: 140px;
+  overflow: auto;
+  padding: 4px 0;
+}
+
+.revert-file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 10px;
+  min-width: 0;
+  font-size: 11px;
+}
+
+.revert-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--pg-text-2);
+  font-family: var(--pg-font-mono);
+}
+
+.revert-file:hover .revert-path {
+  color: var(--pg-text);
+}
+
 .composer-dock .composer {
   max-width: 820px;
   margin: 0 auto;

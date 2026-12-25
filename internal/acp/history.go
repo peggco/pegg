@@ -26,6 +26,15 @@ type SessionRevertResult struct {
 	SnapshotId string `json:"snapshotId,omitempty"`
 }
 
+type SessionUndoRevertParams struct {
+	SessionId  SessionId `json:"sessionId"`
+	SnapshotId string    `json:"snapshotId"`
+}
+
+type SessionUndoRevertResult struct {
+	Restored bool `json:"restored"`
+}
+
 func (s *Server) handleSessionFork(_ context.Context, params json.RawMessage) (any, error) {
 	ref, acpSess, err := s.resolveMessageRef(params)
 	if err != nil {
@@ -68,6 +77,30 @@ func (s *Server) handleSessionRevert(_ context.Context, params json.RawMessage) 
 	}
 	s.log.Finfo("acp: reverted session %s to message %s (%d removed)", acpSess.PeggSessionID, target.ID, len(removed))
 	return SessionRevertResult{Removed: len(removed), SnapshotId: snapshotID}, nil
+}
+
+func (s *Server) handleSessionUndoRevert(_ context.Context, params json.RawMessage) (any, error) {
+	var req SessionUndoRevertParams
+	if err := json.Unmarshal(params, &req); err != nil {
+		return nil, &RPCError{Code: ErrCodeInvalidParams, Message: "invalid params"}
+	}
+	if req.SessionId == "" || req.SnapshotId == "" {
+		return nil, &RPCError{Code: ErrCodeInvalidParams, Message: "sessionId and snapshotId are required"}
+	}
+	acpSess, ok := s.getSession(string(req.SessionId))
+	if !ok {
+		return nil, &RPCError{Code: ErrCodeResourceNotFound, Message: "session not found", Data: map[string]any{"sessionId": req.SessionId}}
+	}
+	if acpSess.IsRunning() {
+		return nil, &RPCError{Code: ErrCodeInvalidParams, Message: "a prompt is running for this session"}
+	}
+	if acpSess.PeggSessionID == "" {
+		return nil, &RPCError{Code: ErrCodeInvalidParams, Message: "session has no stored history"}
+	}
+	if err := s.sessions.UndoRevert(acpSess.PeggSessionID, req.SnapshotId); err != nil {
+		return nil, &RPCError{Code: ErrCodeInvalidParams, Message: "undo revert: " + err.Error()}
+	}
+	return SessionUndoRevertResult{Restored: true}, nil
 }
 
 func (s *Server) resolveMessageRef(params json.RawMessage) (SessionMessageRef, *ACPSession, error) {

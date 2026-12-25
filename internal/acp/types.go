@@ -265,6 +265,26 @@ type SessionUpdate struct {
 	CompactionId CompactionId   `json:"compactionId,omitempty"`
 	Summary      []ContentBlock `json:"summary,omitempty"`
 	Error        string         `json:"error,omitempty"`
+	Revert       *RevertState   `json:"revert,omitempty"`
+}
+
+type RevertChange struct {
+	Path      string `json:"path"`
+	Op        string `json:"op"`
+	Status    string `json:"status,omitempty"`
+	Reason    string `json:"reason,omitempty"`
+	Additions int    `json:"additions,omitempty"`
+	Deletions int    `json:"deletions,omitempty"`
+}
+
+type RevertState struct {
+	Action    string         `json:"action,omitempty"`
+	RevertId  string         `json:"revertId,omitempty"`
+	Files     []RevertChange `json:"files,omitempty"`
+	Restored  int            `json:"restored,omitempty"`
+	Deleted   int            `json:"deleted,omitempty"`
+	Conflicts int            `json:"conflicts,omitempty"`
+	Skipped   int            `json:"skipped,omitempty"`
 }
 
 type CompactionId string

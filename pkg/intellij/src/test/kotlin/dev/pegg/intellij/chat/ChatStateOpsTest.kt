@@ -4,6 +4,8 @@ import dev.pegg.intellij.acp.ACP_JSON
 import dev.pegg.intellij.acp.AttachmentInfo
 import dev.pegg.intellij.acp.ChatItem
 import dev.pegg.intellij.acp.ComposerAttachment
+import dev.pegg.intellij.acp.RevertChange
+import dev.pegg.intellij.acp.RevertState
 import dev.pegg.intellij.acp.SessionConfigOption
 import dev.pegg.intellij.acp.SessionUpdate
 import dev.pegg.intellij.acp.ToolCallContent
@@ -523,6 +525,36 @@ class ChatStateOpsTest {
         val item = state.items.single() as ChatItem.User
         assertEquals("look", item.text)
         assertEquals("shot.png", item.attachments.single().name)
+    }
+
+    @Test
+    fun `tracks reverted file changes and clears them on undo`() {
+        var state = ChatStateOps.applyUpdate(ChatStateOps.initialState(), update("revert_changes") {
+            copy(
+                revert = RevertState(
+                    action = "reverted",
+                    revertId = "snap-1",
+                    files = listOf(
+                        RevertChange(
+                            path = "main.go",
+                            op = "modify",
+                            status = "restored",
+                            additions = 3,
+                            deletions = 1,
+                        ),
+                    ),
+                ),
+            )
+        })
+        assertEquals("snap-1", state.revert?.revertId)
+        assertEquals("main.go", state.revert?.files?.single()?.path)
+        assertEquals(3, state.revert?.files?.single()?.additions)
+        assertEquals(1, state.revert?.files?.single()?.deletions)
+
+        state = ChatStateOps.applyUpdate(state, update("revert_changes") {
+            copy(revert = RevertState(action = "restored", revertId = "snap-1"))
+        })
+        assertNull(state.revert)
     }
 
     private fun ChatItem.kindName(): String = when (this) {

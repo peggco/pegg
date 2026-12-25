@@ -14,6 +14,10 @@
   behind a shimmering activity summary such as `Ran 9 commands · read 3 files`;
   expanding a group shows one-line rows, and expanding a row opens the full
   tool card or reasoning text.
+- Reverting a message now lists the rolled-back file changes above the composer
+  with git-style green `+` and red `-` line counts. **Undo revert** in the
+  panel's top-right restores the removed messages and re-applies the file
+  changes.
 - Historical task cards restored from session history no longer stay stuck as
   `running` with `starting subagent…`; restored background subagent starts are
   finalized as `background`, while live background tasks still show as running

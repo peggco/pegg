@@ -108,6 +108,10 @@ type App struct {
 	ctrlCHint bool
 	errorMsg  string
 
+	revertID        string
+	revertSessionID string
+	revertPrompt    string
+
 	hubMu    sync.Mutex
 	hubSeq   int
 	hubQuery string
@@ -384,6 +388,7 @@ func (a *App) build() {
 	page.Input().Focus()
 	page.SetModel(a.modelDisplay())
 	page.SetOnVoiceToggle(a.toggleVoice)
+	page.SetOnUndoRevert(a.undoRevert)
 	page.SetVoiceState("", 0)
 	page.AttachmentBar().OnChange = func() {
 		a.chatMu.Lock()

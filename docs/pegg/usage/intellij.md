@@ -81,6 +81,10 @@ idle and including background work; finished items are hidden. Clicking the coun
 opens the centered **Active work** modal with terminal-style shell command/streaming output
 and subagent activity rows that open the existing subagent transcript.
 
+Reverting a message rolls back its tracked file changes and lists them above the
+composer with git-style green `+` and red `-` line counts. **Undo revert** at the
+panel's top-right restores the removed messages and re-applies the file changes.
+
 ### Composer
 
 | Action | How |

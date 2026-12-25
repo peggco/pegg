@@ -220,6 +220,8 @@ export function Themes():Promise<Array<themes.Theme>>;
 
 export function TogglePluginSettings(arg1:string):Promise<boolean>;
 
+export function UndoRevertSession(arg1:string,arg2:string):Promise<acpclient.SessionUndoRevertResult>;
+
 export function UpdateCatalogPlugin(arg1:string,arg2:string):Promise<main.CatalogMutationResult>;
 
 export function Version():Promise<string>;

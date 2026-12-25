@@ -8,6 +8,7 @@ import {
   SessionUpdate,
   SlashCommand,
   ToolCallContent,
+  RevertState,
 } from './types';
 
 export type { AttachmentInfo } from './types';
@@ -129,6 +130,7 @@ export interface ChatState {
   commands: SlashCommand[];
   pending: PendingInteraction[];
   composerAttachments: ComposerAttachment[];
+  revert?: RevertState;
   error?: string;
   counter: number;
   historySupported?: boolean;
@@ -613,6 +615,9 @@ export function applyUpdate(input: ChatState, update: SessionUpdate): ChatState 
     case 'session_info_update':
       if (update.title) state.title = update.title;
       return state;
+    case 'revert_changes':
+      if (!update.revert) return state;
+      return { ...state, revert: update.revert.action === 'restored' ? undefined : update.revert };
     case 'notice': {
       const level: 'info' | 'warn' | 'error' =
         update.severity === 'error' ? 'error' : update.severity === 'warning' ? 'warn' : 'info';
@@ -686,7 +691,7 @@ export function appendUser(
   displayText?: string,
   attachments?: AttachmentInfo[],
 ): ChatState {
-  const next = { ...state, items: [...state.items], counter: state.counter + 1 };
+  const next = { ...state, items: [...state.items], counter: state.counter + 1, revert: undefined };
   next.items.push({
     kind: 'user',
     id: `user-${next.counter}`,

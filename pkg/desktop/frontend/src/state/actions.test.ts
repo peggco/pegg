@@ -156,6 +156,23 @@ describe('handleUpdates', () => {
 
     expect(store.get().chat.items).toEqual([]);
   });
+
+  it('applies revert changes while a session is loading', () => {
+    seed({ loading: true, items: [] });
+
+    handleUpdates('acp-1', [
+      {
+        sessionUpdate: 'revert_changes',
+        revert: {
+          action: 'reverted',
+          revertId: 'snap-1',
+          files: [{ path: 'main.go', op: 'modify', status: 'restored', additions: 2, deletions: 1 }],
+        },
+      },
+    ]);
+
+    expect(store.get().chat.revert?.revertId).toBe('snap-1');
+  });
 });
 
 describe('catalog actions', () => {

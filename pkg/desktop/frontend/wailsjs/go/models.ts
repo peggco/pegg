@@ -193,6 +193,20 @@ export namespace acpclient {
 	        this.snapshotId = source["snapshotId"];
 	    }
 	}
+	export class SessionUndoRevertResult {
+	    _meta?: Record<string, any>;
+	    restored: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new SessionUndoRevertResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this._meta = source["_meta"];
+	        this.restored = source["restored"];
+	    }
+	}
 	export class SlashCommand {
 	    _meta?: Record<string, any>;
 	    name: string;

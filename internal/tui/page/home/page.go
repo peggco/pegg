@@ -61,6 +61,8 @@ type Page struct {
 	footerLines       []pkgplugin.ViewLine
 	emptyFragments    []pkgplugin.ViewFragment
 	promptPlaceholder string
+	revertPanel       components.RevertPanel
+	onUndoRevert      func()
 
 	voiceMu       sync.RWMutex
 	voiceState    string
@@ -192,6 +194,16 @@ func (p *Page) AskPicker() *components.AskPicker { return p.askPicker }
 
 func (p *Page) SetOnVoiceToggle(fn func()) { p.onVoiceToggle = fn }
 
+func (p *Page) SetOnUndoRevert(fn func()) { p.onUndoRevert = fn }
+
+func (p *Page) SetRevertFiles(files []components.RevertFile) {
+	p.revertPanel.SetFiles(files)
+}
+
+func (p *Page) ClearRevertFiles() {
+	p.revertPanel.Clear()
+}
+
 func (p *Page) SetVoiceState(state string, elapsed int) {
 	p.voiceMu.Lock()
 	p.voiceState = state
@@ -303,6 +315,18 @@ func (p *Page) HandleMouse(x, y, w, h int, buttons tcell.ButtonMask) bool {
 		}
 		return true
 	}
+	if p.revertPanel.Count() > 0 {
+		_, _, revertRegion, _, _ := p.composerRegions(layout.Region{Left: 0, Top: 0, Width: w, Height: h})
+		if buttons&tcell.ButtonPrimary != 0 && p.revertPanel.HandleUndoClick(x, y) {
+			if p.onUndoRevert != nil {
+				p.onUndoRevert()
+			}
+			return true
+		}
+		if x >= revertRegion.Left && x < revertRegion.Right() && y >= revertRegion.Top && y < revertRegion.Bottom() {
+			return true
+		}
+	}
 	if !p.chat.HasItems() {
 		return false
 	}
@@ -315,15 +339,18 @@ func (p *Page) HandleMouse(x, y, w, h int, buttons tcell.ButtonMask) bool {
 	return p.chat.HandleMouse(x, y, chatRegion.Top, chatRegion.Left, buttons)
 }
 
-func (p *Page) chatBounds(bounds layout.Region) layout.Region {
-	statusRegion := layout.BottomAligned(bounds, 1)
+func (p *Page) composerRegions(bounds layout.Region) (inputRegion, attachRegion, revertRegion, statusRegion layout.Region, chatBottom int) {
+	statusRegion = layout.BottomAligned(bounds, 1)
 	innerW := bounds.Width - 4
 	if innerW < 1 {
 		innerW = 1
 	}
 	p.input.SetInnerWidth(innerW)
 	inputH := p.input.VisibleRows() + 2
-	inputRegion := layout.Region{
+	if p.askPicker.Active() {
+		inputH = p.askPicker.Height()
+	}
+	inputRegion = layout.Region{
 		Left:   bounds.Left + 2,
 		Top:    statusRegion.Top - inputH - 1,
 		Width:  bounds.Width - 4,
@@ -331,11 +358,35 @@ func (p *Page) chatBounds(bounds layout.Region) layout.Region {
 	}.Clamp(bounds)
 
 	attachH := p.attachmentBar.RequiredHeightFor(bounds.Width - 4)
-	chatBottom := inputRegion.Top - 1
-	if attachH > 0 {
-		chatBottom = inputRegion.Top - attachH - 2
+	if p.askPicker.Active() {
+		attachH = 0
 	}
+	prevTop := inputRegion.Top
+	if attachH > 0 {
+		attachRegion = layout.Region{
+			Left:   bounds.Left + 2,
+			Top:    inputRegion.Top - attachH - 1,
+			Width:  bounds.Width - 4,
+			Height: attachH,
+		}.Clamp(bounds)
+		prevTop = attachRegion.Top
+	}
+	revertH := p.revertPanel.RequiredHeight()
+	if revertH > 0 {
+		revertRegion = layout.Region{
+			Left:   bounds.Left + 2,
+			Top:    prevTop - revertH - 1,
+			Width:  bounds.Width - 4,
+			Height: revertH,
+		}.Clamp(bounds)
+		prevTop = revertRegion.Top
+	}
+	chatBottom = prevTop - 1
+	return
+}
 
+func (p *Page) chatBounds(bounds layout.Region) layout.Region {
+	_, _, _, _, chatBottom := p.composerRegions(bounds)
 	return layout.Region{
 		Left:   bounds.Left + 1,
 		Top:    bounds.Top + 1,
@@ -676,42 +727,7 @@ func (p *Page) Draw(s tcell.Screen, bounds layout.Region, focused bool) {
 	th := styles.Current()
 	Fill(s, bounds, th)
 
-	statusRegion := layout.BottomAligned(bounds, 1)
-
-	innerW := bounds.Width - 4
-	if innerW < 1 {
-		innerW = 1
-	}
-	p.input.SetInnerWidth(innerW)
-	inputH := p.input.VisibleRows() + 2
-	if p.askPicker.Active() {
-		inputH = p.askPicker.Height()
-	}
-	inputRegion := layout.Region{
-		Left:   bounds.Left + 2,
-		Top:    statusRegion.Top - inputH - 1,
-		Width:  bounds.Width - 4,
-		Height: inputH,
-	}.Clamp(bounds)
-
-	attachH := p.attachmentBar.RequiredHeightFor(bounds.Width - 4)
-	if p.askPicker.Active() {
-		attachH = 0
-	}
-	attachRegion := layout.Region{}
-	if attachH > 0 {
-		attachRegion = layout.Region{
-			Left:   bounds.Left + 2,
-			Top:    inputRegion.Top - attachH - 1,
-			Width:  bounds.Width - 4,
-			Height: attachH,
-		}.Clamp(bounds)
-	}
-
-	chatBottom := inputRegion.Top - 1
-	if attachH > 0 {
-		chatBottom = attachRegion.Top - 1
-	}
+	inputRegion, attachRegion, revertRegion, statusRegion, chatBottom := p.composerRegions(bounds)
 
 	topArea := layout.Region{
 		Left:   bounds.Left,
@@ -742,8 +758,11 @@ func (p *Page) Draw(s tcell.Screen, bounds layout.Region, focused bool) {
 		p.drawEmptyFragments(s, topArea, logoRegion)
 	}
 
-	if attachH > 0 {
+	if attachRegion.Height > 0 {
 		p.attachmentBar.Draw(s, attachRegion, focused && p.focus == focusAttachments)
+	}
+	if revertRegion.Height > 0 && p.revertPanel.Count() > 0 {
+		p.revertPanel.Draw(s, revertRegion)
 	}
 
 	if p.askPicker.Active() {
@@ -832,7 +851,7 @@ func (p *Page) drawHint(s tcell.Screen, bounds, inputRegion layout.Region) {
 		hint = p.footerHint
 	}
 	p.drawFooterLines(s, bounds, inputRegion)
-	if hint == "" || !p.input.Empty() || p.chat.HasItems() || p.attachmentBar.Count() > 0 || p.askPicker.Active() {
+	if hint == "" || !p.input.Empty() || p.chat.HasItems() || p.attachmentBar.Count() > 0 || p.askPicker.Active() || p.revertPanel.Count() > 0 {
 		return
 	}
 	y := inputRegion.Top - 1

@@ -180,6 +180,26 @@ export interface SessionUpdate {
   compactionId?: string;
   summary?: ContentBlock[];
   error?: string;
+  revert?: RevertState;
+}
+
+export interface RevertChange {
+  path: string;
+  op: string;
+  status?: string;
+  reason?: string;
+  additions?: number;
+  deletions?: number;
+}
+
+export interface RevertState {
+  action?: string;
+  revertId?: string;
+  files?: RevertChange[];
+  restored?: number;
+  deleted?: number;
+  conflicts?: number;
+  skipped?: number;
 }
 
 export type PeggUpdate = SessionUpdate;
