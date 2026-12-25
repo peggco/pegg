@@ -77,7 +77,7 @@ export type ChatItem = (
       linkedTaskId?: string;
       createdAt: number;
     }
-  | { kind: 'notice'; id: string; text: string; level: 'info' | 'warn' | 'error'; createdAt: number }
+  | { kind: 'notice'; id: string; text: string; level: 'info' | 'warn' | 'error'; createdAt: number; key?: string }
   | { kind: 'error'; id: string; text: string; createdAt: number }
 ) & { seq?: number };
 
@@ -622,13 +622,27 @@ export function applyUpdate(input: ChatState, update: SessionUpdate): ChatState 
       const level: 'info' | 'warn' | 'error' =
         update.severity === 'error' ? 'error' : update.severity === 'warning' ? 'warn' : 'info';
       const text = update.description ? `${update.title ?? ''}: ${update.description}` : update.title ?? '';
-      state.items.push({
-        kind: 'notice',
-        id: nextId(state, 'notice'),
-        text,
-        level,
-        createdAt: now,
-      });
+      const key = level === 'warn' ? 'agent-retry' : undefined;
+      const existing = key
+        ? state.items.find(
+            (item): item is Extract<ChatItem, { kind: 'notice' }> =>
+              item.kind === 'notice' && item.key === key,
+          )
+        : undefined;
+      if (existing) {
+        existing.text = text;
+        existing.level = level;
+        existing.createdAt = now;
+      } else {
+        state.items.push({
+          kind: 'notice',
+          id: nextId(state, 'notice'),
+          text,
+          level,
+          createdAt: now,
+          ...(key ? { key } : {}),
+        });
+      }
       if (level === 'error') state.error = text;
       return state;
     }
@@ -691,7 +705,7 @@ export function appendUser(
   displayText?: string,
   attachments?: AttachmentInfo[],
 ): ChatState {
-  const next = { ...state, items: [...state.items], counter: state.counter + 1, revert: undefined };
+  const next = { ...state, items: [...state.items], counter: state.counter + 1, revert: undefined, error: undefined };
   next.items.push({
     kind: 'user',
     id: `user-${next.counter}`,

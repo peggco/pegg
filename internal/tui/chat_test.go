@@ -473,7 +473,16 @@ func itoa(n int) string {
 	return string(b[i:])
 }
 
-func TestAppErrorMessageShownAndCleared(t *testing.T) {
+func appNoticeTexts(app *App) []string {
+	snap := app.noticeCenter().Snapshot()
+	out := make([]string, 0, len(snap))
+	for _, n := range snap {
+		out = append(out, n.Text)
+	}
+	return out
+}
+
+func TestAppErrorMessageShownAndKeptReadable(t *testing.T) {
 	orch := agent.New("orch", agent.WithProvider(&chatEchoProvider{}), agent.WithModel(llm.Model{ID: "m"}))
 	app, bus := newChatApp(t, orch)
 
@@ -483,24 +492,65 @@ func TestAppErrorMessageShownAndCleared(t *testing.T) {
 	})
 
 	waitFor(t, 2*time.Second, func() bool {
-		app.chatMu.Lock()
-		defer app.chatMu.Unlock()
-		return app.errorMsg != ""
+		return len(appNoticeTexts(app)) > 0
 	})
 
-	app.chatMu.Lock()
-	got := app.errorMsg
-	app.chatMu.Unlock()
+	got := appNoticeTexts(app)[0]
 	if !strings.Contains(got, "connection reset") || !strings.Contains(got, "attempt 2") || !strings.Contains(got, "10s") {
 		t.Fatalf("error msg = %q, want failure + attempt + backoff info", got)
 	}
 
+	// A quick recovery must not wipe the notification before it can be read.
 	bus.Publish(agent.TopicErrorMessageFinished, agent.ErrorMessageFinished{AgentID: orch.ID})
+	time.Sleep(50 * time.Millisecond)
+	if texts := appNoticeTexts(app); len(texts) != 1 || texts[0] != got {
+		t.Fatalf("retry error disappeared immediately: %q", texts)
+	}
+	snap := app.noticeCenter().Snapshot()
+	app.noticeCenter().Dismiss(snap[0].ID)
+}
+
+func TestAppErrorMessageAlsoAppearsInChat(t *testing.T) {
+	orch := agent.New("orch", agent.WithProvider(&chatEchoProvider{}), agent.WithModel(llm.Model{ID: "m"}))
+	app, bus := newChatApp(t, orch)
+
+	bus.Publish(agent.TopicErrorMessage, agent.ErrorMessage{
+		AgentID: orch.ID,
+		Message: "Request failed (attempt 1): connection reset — retrying in 1s",
+	})
 	waitFor(t, 2*time.Second, func() bool {
+		return len(appNoticeTexts(app)) > 0
+	})
+
+	bus.Publish(agent.TopicErrorMessage, agent.ErrorMessage{
+		AgentID: orch.ID,
+		Message: "Request failed (attempt 2): connection reset — retrying in 3s",
+	})
+	chatWarnings := func() []*components.ChatItem {
 		app.chatMu.Lock()
 		defer app.chatMu.Unlock()
-		return app.errorMsg == ""
+		if app.main == nil {
+			return nil
+		}
+		var out []*components.ChatItem
+		for _, it := range app.main.items {
+			if it.Kind == components.ItemNotice && it.ID == "agent-retry:"+orch.ID {
+				out = append(out, it)
+			}
+		}
+		return out
+	}
+	waitFor(t, 2*time.Second, func() bool {
+		items := chatWarnings()
+		return len(items) == 1 && strings.Contains(items[0].Text, "attempt 2")
 	})
+
+	bus.Publish(agent.TopicErrorMessageFinished, agent.ErrorMessageFinished{AgentID: orch.ID})
+	time.Sleep(50 * time.Millisecond)
+	items := chatWarnings()
+	if len(items) != 1 || !strings.Contains(items[0].Text, "attempt 2") {
+		t.Fatalf("chat warnings = %+v, want one updated notice", items)
+	}
 }
 
 func TestAppErrorMessageIgnoresOtherAgents(t *testing.T) {
@@ -509,10 +559,8 @@ func TestAppErrorMessageIgnoresOtherAgents(t *testing.T) {
 
 	bus.Publish(agent.TopicErrorMessage, agent.ErrorMessage{AgentID: "sub-1", Message: "boom"})
 	time.Sleep(50 * time.Millisecond)
-	app.chatMu.Lock()
-	defer app.chatMu.Unlock()
-	if app.errorMsg != "" {
-		t.Fatalf("error msg = %q, want empty for subagent events", app.errorMsg)
+	if texts := appNoticeTexts(app); len(texts) != 0 {
+		t.Fatalf("notices = %q, want empty for subagent retry events", texts)
 	}
 }
 

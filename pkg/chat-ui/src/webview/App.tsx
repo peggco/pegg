@@ -25,6 +25,12 @@ import { WriteView } from './WriteView';
 import { ActiveWorkControl } from './ActiveWork';
 import { useAnchoredScroll } from './useAnchoredScroll';
 import {
+  mergeNotice,
+  noticeDuration,
+  type NoticeKind,
+  type UiNotice,
+} from './notifications';
+import {
   activeActivityKey,
   activityCounts,
   buildHistoryRows,
@@ -57,6 +63,11 @@ interface RecordingMessage {
 
 interface VoiceErrorMessage {
   type: 'voiceError';
+  error: string;
+}
+
+interface ErrorNoticeMessage {
+  type: 'errorNotice';
   error: string;
 }
 
@@ -105,6 +116,7 @@ type Incoming =
   | FilesMessage
   | RecordingMessage
   | VoiceErrorMessage
+  | ErrorNoticeMessage
   | ComposerTextMessage
   | ModelsMessage
   | HubSkillsMessage
@@ -172,7 +184,35 @@ export function App() {
   const [files, setFiles] = useState<string[]>([]);
   const [popup, setPopup] = useState<PopupState | null>(null);
   const [recording, setRecording] = useState(false);
-  const [localError, setLocalError] = useState('');
+  const [notices, setNotices] = useState<UiNotice[]>([]);
+  const noticeSeq = useRef(0);
+  const notifiedItems = useRef<Set<string>>(new Set());
+  const notify = useCallback((kind: NoticeKind, text: string, key?: string) => {
+    const message = text.trim();
+    if (!message) return;
+    const duration = noticeDuration(kind, message);
+    const now = Date.now();
+    setNotices((current) => {
+      const existing = current.find((item) =>
+        key ? item.key === key : item.kind === kind && item.text === message,
+      );
+      const id = existing?.id ?? ++noticeSeq.current;
+      return mergeNotice(current, {
+        id,
+        kind,
+        text: message,
+        key,
+        duration,
+        expiresAt: now + duration,
+      });
+    });
+  }, []);
+  const dismissNotice = useCallback((id: number) => {
+    setNotices((current) => current.filter((item) => item.id !== id));
+  }, []);
+  const dismissNoticeKey = useCallback((key: string) => {
+    setNotices((current) => current.filter((item) => item.key !== key));
+  }, []);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const selectedRow = useRef<HTMLButtonElement>(null);
   const sentinel = useRef<HTMLDivElement>(null);
@@ -267,6 +307,39 @@ export function App() {
     setOpenGroups(new Set());
     setOpenRows(new Set());
   }, [sessionKey]);
+
+  useEffect(() => {
+    notifiedItems.current = new Set();
+  }, [historyKey]);
+
+  useEffect(() => {
+    const session = `${state.acpSessionId ?? ''}:${state.peggSessionId ?? ''}`;
+    for (const item of state.items) {
+      if (item.kind !== 'notice' && item.kind !== 'error') continue;
+      const id = `${session}:${item.id}:${item.createdAt}`;
+      if (notifiedItems.current.has(id)) continue;
+      notifiedItems.current.add(id);
+      const kind: NoticeKind =
+        item.kind === 'error'
+          ? 'error'
+          : item.level === 'error'
+            ? 'error'
+            : item.level === 'warn'
+              ? 'warn'
+              : 'info';
+      notify(kind, item.text, item.kind === 'notice' && item.level === 'warn' ? 'agent-retry' : undefined);
+    }
+  }, [state.items, state.acpSessionId, state.peggSessionId, notify]);
+
+  useEffect(() => {
+    if (!notices.length) return;
+    const next = Math.min(...notices.map((item) => item.expiresAt));
+    const delay = Math.max(0, next - Date.now()) + 15;
+    const timer = window.setTimeout(() => {
+      setNotices((current) => current.filter((item) => item.expiresAt > Date.now()));
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [notices]);
 
   useEffect(() => {
     const entries = promptHistoryEntries(state.items);
@@ -393,7 +466,9 @@ export function App() {
         setRecording(data.recording);
       } else if (data.type === 'voiceError') {
         setRecording(false);
-        setLocalError(data.error);
+        notify('error', data.error, 'voice');
+      } else if (data.type === 'errorNotice') {
+        notify('error', data.error);
       } else if (data.type === 'composerText') {
         textRef.current = data.text;
         setText(data.text);
@@ -416,7 +491,7 @@ export function App() {
         hubInstall.current = null;
         setHubInstalling(null);
         if (!data.ok) {
-          setLocalError(data.error ?? 'Could not install skill');
+          notify('error', data.error ?? 'Could not install skill', 'hub-skill');
           return;
         }
         const name = data.name ?? pending.name;
@@ -430,14 +505,14 @@ export function App() {
         textRef.current = next;
         setText(next);
         setPopup(null);
-        setLocalError('');
+        dismissNoticeKey('hub-skill');
         setCaret(start + replacement.length);
       }
     };
     window.addEventListener('message', onMessage);
     host.postMessage({ type: 'ready' });
     return () => window.removeEventListener('message', onMessage);
-  }, [insertText, setCaret]);
+  }, [insertText, setCaret, notify, dismissNoticeKey]);
 
   useEffect(() => {
     if (!menu) return;
@@ -537,7 +612,7 @@ export function App() {
       const requestId = `install-${++hubSeq.current}`;
       hubInstall.current = { requestId, name: item.value, anchor: popup.anchor };
       setHubInstalling(requestId);
-      setLocalError('');
+      dismissNoticeKey('hub-skill');
       host.postMessage({
         type: 'installHubSkill',
         requestId,
@@ -666,7 +741,7 @@ export function App() {
   }
 
   function toggleRecording() {
-    setLocalError('');
+    dismissNoticeKey('voice');
     if (recording) {
       host.postMessage({ type: 'stopVoice' });
       return;
@@ -699,7 +774,7 @@ export function App() {
           }),
         );
       } else {
-        setLocalError('Drop files from the explorer, or use the + button to attach.');
+        notify('warn', 'Drop files from the explorer, or use the + button to attach.');
       }
     }
   }
@@ -838,6 +913,8 @@ export function App() {
           onUndo={(snapshotId) => host.postMessage({ type: 'undoRevert', snapshotId })}
         />
 
+        <NoticeStack notices={notices} onDismiss={dismissNotice} />
+
         <div className="composer">
         {popup && (activeSuggestions.length > 0 || hubLoading) && (
           <div className="suggestions-popup" role="listbox">
@@ -884,7 +961,6 @@ export function App() {
               ))}
             </div>
           )}
-          {(localError || state.error) && <div className="composer-error">{localError || state.error}</div>}
           <textarea
             ref={textarea}
             value={text}
@@ -1318,6 +1394,75 @@ function RevertIcon() {
     <svg {...iconProps}>
       <path d="M3 7.5h7a3 3 0 0 1 0 6H6" />
       <path d="M5.5 5 3 7.5 5.5 10" />
+    </svg>
+  );
+}
+
+function NoticeStack({
+  notices,
+  onDismiss,
+}: {
+  notices: UiNotice[];
+  onDismiss: (id: number) => void;
+}) {
+  if (!notices.length) return null;
+  return (
+    <div className="notice-stack" aria-label="Notifications">
+      {notices.map((notice) => (
+        <div
+          key={notice.id}
+          className={`notice-toast ${notice.kind}`}
+          role={notice.kind === 'error' ? 'alert' : 'status'}
+          style={{ '--toast-duration': `${notice.duration}ms` } as React.CSSProperties}
+        >
+          <span className="notice-toast-icon" aria-hidden="true">
+            <NoticeIcon kind={notice.kind} />
+          </span>
+          <span className="notice-toast-text">{notice.text}</span>
+          <button
+            type="button"
+            className="notice-toast-close"
+            aria-label="Dismiss"
+            onClick={() => onDismiss(notice.id)}
+          >
+            ×
+          </button>
+          <span className="notice-toast-progress" aria-hidden="true" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function NoticeIcon({ kind }: { kind: NoticeKind }) {
+  if (kind === 'success') {
+    return (
+      <svg {...iconProps} width={13} height={13}>
+        <circle cx="8" cy="8" r="5.5" />
+        <path d="m5.5 8 1.7 1.7L10.6 6" />
+      </svg>
+    );
+  }
+  if (kind === 'error') {
+    return (
+      <svg {...iconProps} width={13} height={13}>
+        <circle cx="8" cy="8" r="5.5" />
+        <path d="m6 6 4 4M10 6l-4 4" />
+      </svg>
+    );
+  }
+  if (kind === 'warn') {
+    return (
+      <svg {...iconProps} width={13} height={13}>
+        <path d="M8 2.7 13.2 12H2.8L8 2.7Z" />
+        <path d="M8 6.3v2.8M8 10.8v.1" />
+      </svg>
+    );
+  }
+  return (
+    <svg {...iconProps} width={13} height={13}>
+      <circle cx="8" cy="8" r="5.5" />
+      <path d="M8 7.3v3.2M8 5.3v.1" />
     </svg>
   );
 }

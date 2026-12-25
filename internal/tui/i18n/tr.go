@@ -241,6 +241,7 @@ var tr = map[string]string{
 	"chat.status.error":         "hata",
 	"chat.status.finished":      "bitti",
 	"chat.errorPrefix":          "✖ hata: %s",
+	"chat.agentWarning":         "⚠ Ajan uyarısı: %s",
 	"chat.tool.moreLines":       "··· %d satır daha — genişletmek için tıklayın",
 	"chat.tool.showingAll":      "··· tüm %d satır gösteriliyor — daraltmak için tıklayın",
 	"chat.tool.outputTruncated": "  … çıktı kısaltıldı",

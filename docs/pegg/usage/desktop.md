@@ -88,6 +88,17 @@ reverted files are listed above the composer with git-style green `+` and red
 `-` line counts; **Undo revert** in the panel's top-right corner restores the
 removed messages and re-applies the file changes.
 
+### Notifications
+
+Errors and retries are shown as dismissible toast cards in the bottom-right
+corner. Errors stay for at least 10 seconds (longer for long messages, up to 16
+seconds), warnings for at least 6.5 seconds, and info/success messages for
+3.5–4.5 seconds. Identical active toasts refresh instead of stacking, repeated
+ACP notices are coalesced, and every card has a close button plus a progress
+bar showing when it will disappear. Agent retry warnings also appear in the
+chat transcript as one coalesced notice updated in place, so they remain
+readable after the toast fades without accumulating on session reload.
+
 The session list in the sidebar only shows sessions that belong to the open project; switching projects reloads it for the new directory.
 
 Opening a session restores the last 200 messages. Scrolling to the top loads older messages in batches of 200. The viewport stays anchored on the message you are reading — loading a page never jumps to the bottom, and live replies only auto-follow while you are already at the bottom.

@@ -91,7 +91,7 @@ export type ChatItem = (
       linkedTaskId?: string;
       createdAt: number;
     }
-  | { kind: 'notice'; id: string; text: string; level: 'info' | 'warn' | 'error'; createdAt: number }
+  | { kind: 'notice'; id: string; text: string; level: 'info' | 'warn' | 'error'; createdAt: number; key?: string }
   | { kind: 'error'; id: string; text: string; createdAt: number }
 ) & { seq?: number };
 
@@ -758,17 +758,14 @@ export function applyUpdate(input: ChatState, update: SessionUpdate): ChatState 
     }
     case 'run_ask_resolved':
       return { ...state, asks: [] };
-    case 'agent_warning_clear':
-      return { ...state, items: state.items.filter((item) => !(item.kind === 'notice' && item.level === 'warn')) };
     case 'notice': {
       const level: 'info' | 'warn' | 'error' =
         update.severity === 'error' ? 'error' : update.severity === 'warning' ? 'warn' : 'info';
       const text = [update.title, update.description].filter(Boolean).join(': ') || 'Notice';
-      state = {
-        ...state,
-        ...(level === 'error' ? { error: text } : {}),
-        items: [...state.items, { kind: 'notice', id: nextId(state, 'notice'), text, level, createdAt: now }],
-      };
+      // Retry warnings coalesce into one transcript card that stays visible
+      // after the toast fades, so replaying an active run cannot pile them up.
+      state = upsertNotice(state, text, level, level === 'warn' ? 'agent-retry' : undefined);
+      if (level === 'error') state = { ...state, error: text };
       return state;
     }
     case 'compaction_update': {
@@ -880,6 +877,7 @@ export function appendUser(
     ...state,
     counter,
     revert: undefined,
+    error: undefined,
     items: [
       ...state.items,
       {
@@ -898,11 +896,40 @@ export function addNotice(
   text: string,
   level: 'info' | 'warn' | 'error' = 'info',
 ): ChatState {
+  return upsertNotice(state, text, level);
+}
+
+function upsertNotice(
+  state: ChatState,
+  text: string,
+  level: 'info' | 'warn' | 'error' = 'info',
+  key?: string,
+): ChatState {
+  const now = Date.now();
+  if (key) {
+    const index = state.items.findIndex((item) => item.kind === 'notice' && item.key === key);
+    if (index >= 0) {
+      const items = state.items.slice();
+      const previous = items[index] as Extract<ChatItem, { kind: 'notice' }>;
+      items[index] = { ...previous, text, level };
+      return { ...state, items };
+    }
+  }
   const counter = state.counter + 1;
   return {
     ...state,
     counter,
-    items: [...state.items, { kind: 'notice', id: `notice-${counter}`, text, level, createdAt: Date.now() }],
+    items: [
+      ...state.items,
+      {
+        kind: 'notice',
+        id: `notice-${counter}`,
+        text,
+        level,
+        createdAt: now,
+        ...(key ? { key } : {}),
+      },
+    ],
   };
 }
 

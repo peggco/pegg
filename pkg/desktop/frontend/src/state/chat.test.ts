@@ -29,6 +29,33 @@ describe('chat reducer', () => {
     expect(state.items[0]).toMatchObject({ kind: 'assistant', text: 'Hello world' });
   });
 
+  it('coalesces retry warnings into one transcript notice', () => {
+    let state = emptyChat();
+    state = applyUpdate(state, {
+      sessionUpdate: 'notice',
+      severity: 'warning',
+      title: 'Agent warning',
+      description: 'Request failed (attempt 1): retrying in 1s',
+    });
+    state = applyUpdate(state, {
+      sessionUpdate: 'notice',
+      severity: 'warning',
+      title: 'Agent warning',
+      description: 'Request failed (attempt 2): retrying in 3s',
+    });
+    expect(state.items).toHaveLength(1);
+    expect(state.items[0]).toMatchObject({
+      kind: 'notice',
+      level: 'warn',
+      key: 'agent-retry',
+      text: 'Agent warning: Request failed (attempt 2): retrying in 3s',
+    });
+    expect(state.error).toBeUndefined();
+
+    state = applyUpdate(state, { sessionUpdate: 'agent_warning_clear' });
+    expect(state.items).toHaveLength(1);
+  });
+
   it('merges tool updates and captures diffs', () => {
     let state = emptyChat();
     state = applyUpdate(state, {

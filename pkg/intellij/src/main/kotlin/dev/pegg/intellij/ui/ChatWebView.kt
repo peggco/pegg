@@ -529,9 +529,17 @@ class ChatWebView(
     }
 
     private fun showError(error: Throwable) {
-        PeggLog.error("Webview action failed: ${error.message}", error)
+        val message = error.message ?: error.javaClass.simpleName
+        PeggLog.error("Webview action failed: $message", error)
+        if (browser != null) {
+            postJson(buildJsonObject {
+                put("type", "errorNotice")
+                put("error", message)
+            }.toString())
+            return
+        }
         ApplicationManager.getApplication().invokeLater {
-            Messages.showErrorDialog(project, error.message ?: error.javaClass.simpleName, "Pegg")
+            Messages.showErrorDialog(project, message, "Pegg")
         }
     }
 

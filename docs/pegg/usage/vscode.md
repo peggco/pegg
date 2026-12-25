@@ -101,6 +101,12 @@ The sidebar chat supports:
   the composer with git-style green `+` and red `-` line counts. **Undo revert**
   at the panel's top-right restores the removed messages and re-applies the file
   changes.
+- Action failures, voice/hub errors, and ACP notices now appear as dismissible
+  toast notifications above the composer with kind-specific lifetimes (errors
+  at least 10 seconds, warnings 6.5 seconds, info/success shorter), progress
+  bars, deduplication, and a close button instead of a persistent error line.
+  Retry warnings also stay in the chat transcript as a single coalesced notice
+  updated in place.
 - Plan/todo writes render as an inline plan card at the latest `todowrite` in
   each message. A newer list in a later message appears as a new card, while
   older updates in the same message collapse into the last one; the plan no

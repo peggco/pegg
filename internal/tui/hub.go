@@ -107,17 +107,16 @@ func (a *App) installHubSkill(source, skillID, name string) {
 		a.home.SetSkills(items)
 		a.home.Input().ReplaceSkill(installedName)
 		a.home.DismissPickers()
-		a.errorMsg = ""
+		a.clearNoticeKey("hub")
 		a.requestRedraw()
 	}()
 }
 
 func (a *App) setHubError(message string) {
 	a.chatMu.Lock()
-	defer a.chatMu.Unlock()
 	if a.home != nil {
 		a.home.SetHubLoading(false)
 	}
-	a.errorMsg = message
-	a.requestRedraw()
+	a.chatMu.Unlock()
+	a.showErrorKey("hub", message)
 }

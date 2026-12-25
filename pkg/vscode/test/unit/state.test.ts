@@ -147,6 +147,41 @@ describe('chat state', () => {
     expect(state.items.map((item) => item.kind)).toEqual(['reasoning', 'notice', 'notice']);
   });
 
+  it('coalesces warning notices in the transcript and keeps the transient copy', () => {
+    let state = initialState();
+    state = applyUpdate(state, {
+      sessionUpdate: 'notice',
+      severity: 'warning',
+      title: 'Agent warning',
+      description: 'Request failed (attempt 1): retrying in 1s',
+    });
+    expect(state.items).toHaveLength(1);
+    expect(state.items[0]).toMatchObject({
+      kind: 'notice',
+      level: 'warn',
+      key: 'agent-retry',
+      text: 'Agent warning: Request failed (attempt 1): retrying in 1s',
+    });
+
+    state = applyUpdate(state, {
+      sessionUpdate: 'notice',
+      severity: 'warning',
+      title: 'Agent warning',
+      description: 'Request failed (attempt 2): retrying in 3s',
+    });
+    expect(state.items).toHaveLength(1);
+    expect(state.items[0]).toMatchObject({
+      kind: 'notice',
+      text: 'Agent warning: Request failed (attempt 2): retrying in 3s',
+    });
+
+    state = applyUpdate(state, { sessionUpdate: 'agent_warning_clear' });
+    expect(state.items).toHaveLength(1);
+    expect(state.items).toMatchObject([
+      { kind: 'notice', text: 'Agent warning: Request failed (attempt 2): retrying in 3s' },
+    ]);
+  });
+
   it('attaches files to user messages and history chunks', () => {
     let state = appendUser(initialState(), 'look', undefined, [
       { name: 'shot.png', mediaType: 'image/png', type: 'image', path: '/tmp/pegg/shot.png' },

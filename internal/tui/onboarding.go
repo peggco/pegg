@@ -136,8 +136,7 @@ func (o *providerOnboarding) saveAPIKey(key string) {
 	go func() {
 		if err := verify(context.Background(), loginCfg.BaseURL, loginCfg.APIKey, nil); err != nil {
 			o.app.postUI(func() {
-				o.app.errorMsg = i18n.Tf("onboarding.verifyWarning", err.Error())
-				o.app.requestRedraw()
+				o.app.showError(i18n.Tf("onboarding.verifyWarning", err.Error()))
 			})
 		}
 	}()
@@ -241,7 +240,7 @@ func (o *providerOnboarding) finish(lc config.LLMConfig) {
 		}
 		o.app.postUI(func() {
 			if !ready {
-				o.app.errorMsg = i18n.T("onboarding.modelsTimeout")
+				o.app.showError(i18n.T("onboarding.modelsTimeout"))
 			}
 			o.closeAfterModels()
 		})

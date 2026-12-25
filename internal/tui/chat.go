@@ -114,7 +114,6 @@ func (a *App) subscribeChat(bus event.Bus) error {
 		{agent.TopicAgentFinished, a.onAgentFinished},
 		{agent.TopicAgentError, a.onAgentError},
 		{agent.TopicErrorMessage, a.onErrorMessage},
-		{agent.TopicErrorMessageFinished, a.onErrorMessageFinished},
 		{session.TopicSessionAttached, a.onSessionAttached},
 		{session.TopicSessionCompacted, a.onSessionCompacted},
 		{session.TopicSessionUpdated, a.onSessionUpdated},
@@ -150,7 +149,6 @@ func (a *App) unsubscribeChat(bus event.Bus) {
 		{agent.TopicAgentFinished, a.onAgentFinished},
 		{agent.TopicAgentError, a.onAgentError},
 		{agent.TopicErrorMessage, a.onErrorMessage},
-		{agent.TopicErrorMessageFinished, a.onErrorMessageFinished},
 		{session.TopicSessionAttached, a.onSessionAttached},
 		{session.TopicSessionCompacted, a.onSessionCompacted},
 		{session.TopicSessionUpdated, a.onSessionUpdated},
@@ -585,6 +583,8 @@ func (a *App) onAgentError(e agent.AgentError) {
 	if !a.acceptAgentEventLocked(e.AgentID, "") {
 		return
 	}
+	a.noticeCenter().DismissKey("agent-retry:" + e.AgentID)
+	a.showError(e.Err.Error())
 	t := a.transcriptFor(e.AgentID, e.AgentName)
 	t.done = true
 	t.err = e.Err.Error()
@@ -630,23 +630,32 @@ func (a *App) onAgentError(e agent.AgentError) {
 }
 
 func (a *App) onErrorMessage(e agent.ErrorMessage) {
+	if e.Message == "" {
+		return
+	}
 	a.chatMu.Lock()
 	defer a.chatMu.Unlock()
 	if a.agent == nil || e.AgentID != a.agent.ID {
 		return
 	}
-	a.errorMsg = e.Message
-	a.requestRedraw()
-}
-
-func (a *App) onErrorMessageFinished(e agent.ErrorMessageFinished) {
-	a.chatMu.Lock()
-	defer a.chatMu.Unlock()
-	if a.agent == nil || e.AgentID != a.agent.ID {
-		return
+	key := "agent-retry:" + e.AgentID
+	a.showErrorKey(key, e.Message)
+	t := a.transcriptFor(e.AgentID, e.AgentName)
+	text := i18n.Tf("chat.agentWarning", e.Message)
+	for _, it := range t.items {
+		if it.Kind == components.ItemNotice && it.ID == key {
+			it.Text = text
+			if a.viewID == t.id {
+				a.chat.InvalidateItemPtr(it)
+				a.requestRedraw()
+			}
+			return
+		}
 	}
-	a.errorMsg = ""
-	a.requestRedraw()
+	a.appendItem(t, &components.ChatItem{Kind: components.ItemNotice, ID: key, Text: text})
+	if a.viewID == t.id {
+		a.requestRedraw()
+	}
 }
 
 func (a *App) onCompactionFinished(e compaction.Event) {

@@ -85,6 +85,12 @@ Reverting a message rolls back its tracked file changes and lists them above the
 composer with git-style green `+` and red `-` line counts. **Undo revert** at the
 panel's top-right restores the removed messages and re-applies the file changes.
 
+Action failures, voice/hub errors, and ACP notices appear as dismissible toast
+notifications above the composer. Errors stay for at least 10 seconds, warnings
+for 6.5 seconds, and info/success messages shorter; duplicate active notices are
+coalesced and each card shows a progress bar and close button. Retry warnings
+also stay in the chat transcript as a single coalesced notice updated in place.
+
 ### Composer
 
 | Action | How |
