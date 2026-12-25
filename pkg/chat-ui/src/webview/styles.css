@@ -2054,3 +2054,270 @@ button {
   border: 0;
   padding: 0;
 }
+
+/* Active shells and subagents */
+.active-work-pill {
+  border: 0;
+  background: transparent;
+  padding: 1px 3px;
+  max-width: none;
+  color: var(--vscode-foreground);
+}
+
+.active-work-pill:hover {
+  background: transparent;
+  color: var(--vscode-foreground);
+}
+
+.active-work-shimmer {
+  background-image: linear-gradient(
+    90deg,
+    var(--vscode-textLink-foreground) 0%,
+    color-mix(in srgb, var(--vscode-textLink-foreground) 45%, var(--vscode-foreground)) 35%,
+    var(--vscode-foreground) 50%,
+    color-mix(in srgb, var(--vscode-textLink-foreground) 45%, var(--vscode-foreground)) 65%,
+    var(--vscode-textLink-foreground) 100%
+  );
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+  animation: pg-active-work-shimmer 3.2s linear infinite;
+}
+
+@keyframes pg-active-work-shimmer {
+  from {
+    background-position: 220% 0;
+  }
+  to {
+    background-position: -220% 0;
+  }
+}
+
+.active-work-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 28px;
+  background: color-mix(in srgb, var(--vscode-editor-background) 50%, transparent);
+}
+
+.active-work-modal {
+  width: min(760px, 100%);
+  max-height: min(680px, 100%);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--vscode-panel-border);
+  border-radius: 8px;
+  background: var(--vscode-editorWidget-background, var(--vscode-sideBar-background));
+  color: var(--vscode-foreground);
+  box-shadow: 0 16px 46px rgba(0, 0, 0, 0.35);
+}
+
+.active-work-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--vscode-panel-border);
+}
+
+.active-work-title {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.active-work-spacer {
+  flex: 1;
+}
+
+.active-work-close,
+.active-work-back {
+  border: 0;
+  background: transparent;
+  color: var(--vscode-descriptionForeground);
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+
+.active-work-close:hover,
+.active-work-back:hover {
+  color: var(--vscode-foreground);
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+.active-work-list {
+  overflow: auto;
+  padding: 6px;
+  min-height: 80px;
+}
+
+.active-work-section {
+  padding: 7px 8px 4px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--vscode-descriptionForeground);
+}
+
+.active-work-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--vscode-descriptionForeground);
+  padding: 6px 8px;
+  text-align: left;
+}
+
+.active-work-row:hover,
+.active-work-row.selected {
+  background: var(--vscode-list-hoverBackground, var(--vscode-toolbar-hoverBackground));
+  color: var(--vscode-foreground);
+}
+
+.active-work-row-mark {
+  color: var(--vscode-textLink-foreground);
+  font-family: var(--vscode-editor-font-family);
+  flex: 0 0 auto;
+}
+
+.active-work-row-main {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--vscode-editor-font-family);
+}
+
+.active-work-row-name {
+  flex: 0 0 auto;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: nowrap;
+  font-family: var(--vscode-editor-font-family);
+}
+
+.active-work-row-meta {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+  font-size: 10px;
+  color: var(--vscode-descriptionForeground);
+}
+
+.active-work-empty {
+  padding: 18px 10px;
+  color: var(--vscode-descriptionForeground);
+  text-align: center;
+}
+
+.active-work-foot {
+  padding: 6px 12px;
+  border-top: 1px solid var(--vscode-panel-border);
+  color: var(--vscode-descriptionForeground);
+  font-size: 10px;
+}
+
+.active-work-detail-meta {
+  padding: 8px 12px 0;
+  color: var(--vscode-descriptionForeground);
+  font-size: 10px;
+}
+
+.active-work-command {
+  display: flex;
+  gap: 6px;
+  margin: 8px 12px;
+  padding: 7px 9px;
+  border-radius: 5px;
+  background: var(--vscode-textCodeBlock-background);
+  color: var(--vscode-foreground);
+  font-family: var(--vscode-editor-font-family);
+  font-size: 11px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.active-work-prompt {
+  color: var(--vscode-textLink-foreground);
+  flex: 0 0 auto;
+}
+
+.active-work-output-wrap {
+  margin: 0 12px 10px;
+  border: 1px solid var(--vscode-panel-border);
+  border-radius: 5px;
+  background: var(--vscode-textCodeBlock-background);
+  min-height: 120px;
+  overflow: hidden;
+}
+
+.active-work-output {
+  margin: 0;
+  padding: 8px 10px;
+  max-height: 360px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--vscode-editor-font-family);
+  font-size: 11px;
+  line-height: 1.55;
+  color: var(--vscode-editor-foreground, var(--vscode-foreground));
+}
+
+.active-work-modal.active-work-shell-modal {
+  width: min(860px, 100%);
+  background-color: var(--vscode-editor-background, #1e1e1e);
+  border-color: var(--vscode-panel-border, #3c3c3c);
+  color: var(--vscode-foreground, #cccccc);
+}
+
+.active-work-shell-modal .bash-head {
+  flex: none;
+  padding: 7px 10px;
+  background-color: var(--vscode-editorWidget-background, var(--vscode-sideBar-background, #252526));
+  border-bottom-color: var(--vscode-panel-border, #3c3c3c);
+}
+
+.active-work-shell-modal .bash-body {
+  flex: 1 1 auto;
+  min-height: 240px;
+  max-height: 560px;
+  overflow: auto;
+  background-color: var(--vscode-editor-background, #1e1e1e);
+}
+
+.active-work-shell-modal .bash-footer,
+.active-work-shell-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  background-color: var(--vscode-editorWidget-background, var(--vscode-sideBar-background, #252526));
+  border-top-color: var(--vscode-panel-border, #3c3c3c);
+}
+
+.active-work-shell-modal .active-work-close,
+.active-work-shell-modal .active-work-back {
+  color: var(--vscode-descriptionForeground, #8b949e);
+}
+
+.active-work-shell-hint {
+  color: var(--vscode-descriptionForeground, #8b949e);
+  font-size: 10px;
+}

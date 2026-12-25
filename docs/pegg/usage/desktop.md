@@ -74,6 +74,13 @@ Settings → Appearance also controls the shell:
 - **Compact** (default) groups consecutive reasoning and tool calls behind a single activity summary such as `Ran 9 commands · read 3 files`, with a timestamp. Expanding the summary shows one-line reasoning/tool rows; expanding a row opens its full tool card (terminal output, diff, written code, or command output).
 - **Detailed** renders every reasoning block and tool card inline, matching the previous behavior.
 
+The composer bar also shows active work counts to the right of the mode control, for
+example `2 subagents · 1 shell`, as plain blue shimmering text while anything is running. It stays
+visible when the main agent is idle and includes background work; finished items are
+never listed. Clicking the counts opens the centered **Active work** modal: shells
+show their full command in a terminal-style live streaming view, while subagents show their
+name and current tool activity and open the existing subagent transcript.
+
 Assistant replies and user messages stay visible in both modes. Task and subagent cards remain standalone and full. Switching modes applies immediately and the choice is stored with the desktop preferences.
 
 The session list in the sidebar only shows sessions that belong to the open project; switching projects reloads it for the new directory.

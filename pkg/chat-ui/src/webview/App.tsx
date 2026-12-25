@@ -22,6 +22,7 @@ import { renderMarkdown } from './markdown';
 import { host } from './host';
 import { DiffView } from './DiffView';
 import { WriteView } from './WriteView';
+import { ActiveWorkControl } from './ActiveWork';
 import { useAnchoredScroll } from './useAnchoredScroll';
 
 interface StateMessage {
@@ -875,6 +876,7 @@ export function App() {
                 <ModelIcon />
                 {modelLabel}
               </button>
+              <ActiveWorkControl state={state} onOpenTask={(agentId, name) => openSubagent(agentId, name)} />
             </div>
             <div className="right-actions">
               <button className="icon-button" title="Settings" onClick={() => host.postMessage({ type: 'openSettings' })}>

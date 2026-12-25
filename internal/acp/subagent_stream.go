@@ -17,8 +17,30 @@ type subagentEdit struct {
 }
 
 type subagentStreamState struct {
-	mu    sync.Mutex
-	edits map[string]subagentEdit
+	mu      sync.Mutex
+	edits   map[string]subagentEdit
+	partial map[string]*strings.Builder
+}
+
+func (st *subagentStreamState) appendOutput(callID, chunk string) string {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.partial == nil {
+		st.partial = make(map[string]*strings.Builder)
+	}
+	buf := st.partial[callID]
+	if buf == nil {
+		buf = &strings.Builder{}
+		st.partial[callID] = buf
+	}
+	buf.WriteString(chunk)
+	return buf.String()
+}
+
+func (st *subagentStreamState) clearOutput(callID string) {
+	st.mu.Lock()
+	delete(st.partial, callID)
+	st.mu.Unlock()
 }
 
 func (st *subagentStreamState) remember(call llm.ToolCall, path string) {
@@ -49,9 +71,10 @@ func (s *Server) subscribeSubagentStream() {
 	if s.bus == nil {
 		return
 	}
-	s.subStreams = &subagentStreamState{edits: make(map[string]subagentEdit)}
+	s.subStreams = &subagentStreamState{edits: make(map[string]subagentEdit), partial: make(map[string]*strings.Builder)}
 	_ = s.bus.Subscribe(agent.TopicAgentMessage, s.handleSubagentMessage)
 	_ = s.bus.Subscribe(agent.TopicAgentToolCall, s.handleSubagentToolCall)
+	_ = s.bus.Subscribe(agent.TopicAgentToolOutput, s.handleSubagentToolOutput)
 	_ = s.bus.Subscribe(agent.TopicAgentToolResult, s.handleSubagentToolResult)
 }
 
@@ -105,10 +128,29 @@ func (s *Server) handleSubagentToolCall(ev agent.AgentToolCall) {
 	})
 }
 
+func (s *Server) handleSubagentToolOutput(ev agent.AgentToolOutput) {
+	acpSess, ok := s.subagentSession(ev.AgentID)
+	if !ok || ev.CallID == "" || ev.Chunk == "" || s.subStreams == nil {
+		return
+	}
+	raw := truncate(s.subStreams.appendOutput(ev.CallID, ev.Chunk), 128*1024)
+	s.notify(acpSess.ID, SessionUpdate{
+		SessionUpdate: "tool_call_update",
+		ToolCallID:    ToolCallId(ev.CallID),
+		Name:          ev.ToolName,
+		Status:        string(ToolCallInProgress),
+		RawOutput:     raw,
+		Meta:          Meta{"com.pegg/agentId": ev.AgentID, "com.pegg/agentName": ev.AgentName},
+	})
+}
+
 func (s *Server) handleSubagentToolResult(ev agent.AgentToolResult) {
 	acpSess, ok := s.subagentSession(ev.AgentID)
 	if !ok {
 		return
+	}
+	if s.subStreams != nil {
+		s.subStreams.clearOutput(ev.CallID)
 	}
 	status := ToolCallCompleted
 	errText := ""

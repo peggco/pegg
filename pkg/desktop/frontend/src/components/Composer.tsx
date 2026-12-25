@@ -40,6 +40,7 @@ import {
 } from '../state/actions';
 import { store, useStore } from '../state/store';
 import { useT } from '../lib/i18n';
+import { ActiveWork } from './ActiveWork';
 import type { Attachment, HubSkill, PromptAttachment } from '../types';
 
 type Menu = 'mode' | 'model' | null;
@@ -784,6 +785,7 @@ export function Composer({
               </div>
             ) : null}
           </div>
+          <ActiveWork />
         </div>
 
         <div className="composer-spacer" />

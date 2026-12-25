@@ -120,14 +120,16 @@ func (m *activeWorkModal) scrollDetail(delta int) {
 	if delta == 0 {
 		return
 	}
-	m.detailFollow = false
 	m.detailScroll += delta
 	if m.detailScroll < 0 {
 		m.detailScroll = 0
 	}
-	if m.detailMaxScroll >= 0 && m.detailScroll > m.detailMaxScroll {
+	if m.detailMaxScroll >= 0 && m.detailScroll >= m.detailMaxScroll {
 		m.detailScroll = m.detailMaxScroll
+		m.detailFollow = true
+		return
 	}
+	m.detailFollow = false
 }
 
 func (m *activeWorkModal) HandleMouse(x, y int, buttons tcell.ButtonMask) bool {
