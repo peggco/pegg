@@ -42,6 +42,12 @@ func newOrchestratorAgent(fs *vfs.VFS) (*agent.Agent, error) {
 		agent.WithModeController(func(a *agent.Agent, m agent.Mode) {
 			plan.ApplyMode(a, fs, m)
 		}),
+		agent.WithModePrompt(func(m agent.Mode) string {
+			if m == agent.ModeBuild {
+				return "Build mode is active. Implement the user's request directly with the available tools: edit files, run commands and tests, and report what changed. Do not write a plan, call plan tools, or stop to wait for approval."
+			}
+			return ""
+		}),
 	)
 
 	return main, nil

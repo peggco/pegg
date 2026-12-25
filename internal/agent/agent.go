@@ -73,6 +73,7 @@ type Agent struct {
 	modeMu         sync.RWMutex
 	mode           Mode
 	modeController ModeController
+	modePromptFn   func(Mode) string
 }
 
 func New(name string, opts ...Option) *Agent {
@@ -115,6 +116,7 @@ func (a *Agent) Clone(name string) *Agent {
 	c.chain = a.chain.Clone()
 	c.mode = a.CurrentMode()
 	c.modeController = a.modeController
+	c.modePromptFn = a.modePromptFn
 	c.ToolNames = append(c.ToolNames, a.ToolNames...)
 	c.middlewareNames = append(c.middlewareNames, a.middlewareNames...)
 	c.namesResolved = a.namesResolved
@@ -260,6 +262,10 @@ func WithReasoningEffort(effort string) Option {
 
 func WithModeController(c ModeController) Option {
 	return func(a *Agent) { a.modeController = c }
+}
+
+func WithModePrompt(fn func(Mode) string) Option {
+	return func(a *Agent) { a.modePromptFn = fn }
 }
 
 func (a *Agent) CurrentMode() Mode {

@@ -42,6 +42,20 @@ func TestEnterPlanModeAttachesReminder(t *testing.T) {
 	}
 }
 
+func TestEnterPlanModeRejectedOutsideAuto(t *testing.T) {
+	for _, mode := range []agent.Mode{agent.ModeBuild, agent.ModePlan} {
+		a := agent.New("test-agent")
+		a.SetMode(mode)
+		ctx := agent.WithAgent(context.Background(), a)
+		if _, err := enterplanmodeTool(nil).Execute(ctx, "{}"); err == nil {
+			t.Fatalf("enterplanmode in %s mode should be rejected", mode)
+		}
+		if r := a.StandingReminder(); r != nil {
+			t.Fatalf("enterplanmode in %s mode attached reminder: %+v", mode, r)
+		}
+	}
+}
+
 func TestPlanModeReminderVariants(t *testing.T) {
 	tool := PlanModeReminder(PlanExitTool)
 	if !strings.Contains(tool.Content, "Phase 5: Call ExitPlanMode") {

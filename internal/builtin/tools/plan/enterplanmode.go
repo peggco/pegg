@@ -53,6 +53,9 @@ func enterplanmodeTool(fs *vfs.VFS) tool.Tool {
 			if parent == nil {
 				return "", fmt.Errorf("enterplanmode: no parent agent in context")
 			}
+			if parent.CurrentMode() != agent.ModeAuto {
+				return "", fmt.Errorf("enterplanmode: only available in auto mode")
+			}
 			parent.AttachReminder(PlanModeReminder(PlanExitTool))
 			if fs != nil {
 				if err := fs.SetWriteOnly(vfs.PlansDir); err != nil {

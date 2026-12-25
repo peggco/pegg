@@ -61,11 +61,11 @@ session without an explicit provider/model, the session's stored model is reused
 
 Sessions run in a **mode** that controls planning behaviour:
 
-| Mode | Plan reminder | `enterplanmode`/`exitplanmode` |
-|---|---|---|
-| `build` | no | hidden |
-| `plan` | yes (read-only, writes limited to `.pegg/plans`) | hidden |
-| `auto` | only if the model enters plan mode | available |
+| Mode | Plan reminder | Mode directive | `enterplanmode`/`exitplanmode` |
+|---|---|---|---|
+| `build` | no | implement directly, no plan approval | hidden |
+| `plan` | yes (read-only, writes limited to `.pegg/plans`) | — | hidden |
+| `auto` | only if the model enters plan mode | — | available |
 
 Pass exactly one of `--plan`, `--build` or `--auto`; the default is `auto`. When
 resuming a session without a mode flag, the session's stored mode is reused. The

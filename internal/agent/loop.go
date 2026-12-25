@@ -485,10 +485,19 @@ func (a *Agent) partialResult(state *runState) *RunResult {
 func (a *Agent) iterate(ctx context.Context, state *runState, prov llm.Provider) (llm.Message, []llm.ToolCall, error) {
 	req := a.buildRequest(state)
 
+	var standing []reminder.Reminder
 	if r := a.StandingReminder(); r != nil {
-		if formatted := reminder.FormatAll([]reminder.Reminder{*r}); formatted != "" {
-			req.Messages = appendReminder(req.Messages, formatted)
+		if a.CurrentMode() != ModeBuild || r.Tag != "plan_mode" {
+			standing = append(standing, *r)
 		}
+	}
+	if a.modePromptFn != nil {
+		if text := strings.TrimSpace(a.modePromptFn(a.CurrentMode())); text != "" {
+			standing = append(standing, reminder.New("mode", text))
+		}
+	}
+	if formatted := reminder.FormatAll(standing); formatted != "" {
+		req.Messages = appendReminder(req.Messages, formatted)
 	}
 
 	if notifications := a.drainNotifications(); len(notifications) > 0 {
