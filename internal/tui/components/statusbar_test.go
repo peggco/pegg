@@ -67,6 +67,41 @@ func TestStatusBarRunningUsesAnimatedLoader(t *testing.T) {
 	}
 }
 
+func TestStatusBarShowsActiveWorkAndClicks(t *testing.T) {
+	styles.RegisterDefaults()
+	styles.Set("dark")
+	sb := NewStatusBar()
+	sb.SetActiveWork(2, 1)
+	now := time.Now()
+	if sb.Animate(now) {
+		t.Fatal("first Animate call should establish the baseline")
+	}
+	if !sb.Animate(now.Add(16 * time.Millisecond)) {
+		t.Fatal("active work should animate shimmer even when the main agent is idle")
+	}
+	out, _ := drawStatusBar(t, sb)
+	if !strings.Contains(out, "1 subagent · 2 shells") {
+		t.Fatalf("status bar missing active work text:\n%s", out)
+	}
+	if !sb.activeVisible {
+		t.Fatal("active work region should be visible")
+	}
+	clicked := false
+	sb.SetOnActiveClick(func() { clicked = true })
+	if !sb.HandleClick(sb.activeX0, sb.activeY) {
+		t.Fatal("clicking active work text should be handled")
+	}
+	if !clicked {
+		t.Fatal("active work click callback was not invoked")
+	}
+
+	sb.SetActiveWork(0, 0)
+	out, _ = drawStatusBar(t, sb)
+	if strings.Contains(out, "shell") || sb.activeVisible {
+		t.Fatalf("zero active work should be hidden:\n%s", out)
+	}
+}
+
 func TestStatusBarIdleBarsAreMuted(t *testing.T) {
 	styles.RegisterDefaults()
 	styles.Set("dark")

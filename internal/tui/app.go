@@ -448,6 +448,9 @@ func (a *App) build() {
 	if a.chat != nil {
 		a.chat.SetHistoryMode(a.historyMode())
 	}
+	if a.home != nil {
+		a.home.StatusBar().SetOnActiveClick(a.openActiveWorkModal)
+	}
 	a.refreshHomeLocked()
 	a.maybeShowProviderOnboarding()
 
@@ -1049,6 +1052,7 @@ func (a *App) refreshHomeLocked() {
 	if a.model.model.Config != nil {
 		a.home.SetMaxInputTokens(a.model.model.MaxInputTokens())
 	}
+	a.refreshActiveWorkLocked()
 }
 
 func (a *App) modeTab(ev *tcell.EventKey) bool {

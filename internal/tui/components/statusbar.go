@@ -2,6 +2,7 @@ package components
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/gdamore/tcell/v2"
@@ -28,6 +29,13 @@ type StatusBar struct {
 	now             time.Duration
 	animLast        time.Time
 	animFrame       time.Time
+	activeShells    int
+	activeSubagents int
+	onActiveClick   func()
+	activeX0        int
+	activeX1        int
+	activeY         int
+	activeVisible   bool
 }
 
 type StatusSnapshot struct {
@@ -44,8 +52,48 @@ func NewStatusBar() *StatusBar { return &StatusBar{} }
 
 func (sb *StatusBar) SetRunning(r bool) { sb.running = r }
 
+func (sb *StatusBar) SetActiveWork(shells, subagents int) {
+	sb.activeShells = shells
+	sb.activeSubagents = subagents
+}
+
+func (sb *StatusBar) SetOnActiveClick(fn func()) { sb.onActiveClick = fn }
+
+func (sb *StatusBar) ActiveWorkRegion() (x0, x1, y int, ok bool) {
+	return sb.activeX0, sb.activeX1, sb.activeY, sb.activeVisible
+}
+
+func (sb *StatusBar) hasActiveWork() bool {
+	return sb.activeShells > 0 || sb.activeSubagents > 0
+}
+
+func (sb *StatusBar) activeText() string {
+	var parts []string
+	if sb.activeSubagents == 1 {
+		parts = append(parts, i18n.T("status.subagent.one"))
+	} else if sb.activeSubagents > 1 {
+		parts = append(parts, i18n.Tf("status.subagent.many", sb.activeSubagents))
+	}
+	if sb.activeShells == 1 {
+		parts = append(parts, i18n.T("status.shell.one"))
+	} else if sb.activeShells > 1 {
+		parts = append(parts, i18n.Tf("status.shell.many", sb.activeShells))
+	}
+	return strings.Join(parts, " · ")
+}
+
+func (sb *StatusBar) HandleClick(x, y int) bool {
+	if !sb.activeVisible || y != sb.activeY || x < sb.activeX0 || x >= sb.activeX1 {
+		return false
+	}
+	if sb.onActiveClick != nil {
+		sb.onActiveClick()
+	}
+	return true
+}
+
 func (sb *StatusBar) Animate(now time.Time) bool {
-	if !sb.running {
+	if !sb.running && !sb.hasActiveWork() {
 		sb.animLast = now
 		return false
 	}
@@ -101,11 +149,37 @@ func (sb *StatusBar) Draw(s tcell.Screen, bounds layout.Region, _ bool) {
 	th := styles.Current()
 	base := th.Base().Background(th.StatusBar)
 	FillRegion(s, bounds, ' ', base)
+	sb.activeVisible = false
 
 	y := bounds.Top
 	innerW := bounds.Width - 2
 	if innerW < 1 {
 		return
+	}
+
+	type segment struct {
+		text  string
+		style tcell.Style
+	}
+	var segs []segment
+	if !sb.replaceRight {
+		segs = append(segs, segment{"Ctrl+P", base.Foreground(th.Foreground)})
+		if sb.usage.Cost > 0 {
+			segs = append(segs, segment{fmt.Sprintf("$%.4f", sb.usage.Cost), base.Foreground(th.Foreground)})
+		}
+		if sb.usage.TotalTokens > 0 {
+			segs = append(segs, segment{llm.FormatContextUsage(sb.usage, sb.maxInputTokens), base.Foreground(th.Foreground)})
+		}
+	}
+	for _, span := range sb.extraRight {
+		segs = append(segs, segment{span.Text, ViewStyle(span.Style, base)})
+	}
+	rightWidth := 0
+	for i, seg := range segs {
+		rightWidth += len(seg.text)
+		if i > 0 {
+			rightWidth += 2
+		}
 	}
 
 	leftX := bounds.Left + 1
@@ -144,6 +218,29 @@ func (sb *StatusBar) Draw(s tcell.Screen, bounds layout.Region, _ bool) {
 			DrawText(s, leftX, y, " ["+sb.reasoningEffort+"]", base.Foreground(th.Accent))
 			leftX += len(sb.reasoningEffort) + 3
 		}
+		if sb.hasActiveWork() && leftX < bounds.Right()-1 {
+			DrawText(s, leftX, y, " · ", base.Foreground(th.Hint))
+			leftX += 3
+			allowed := bounds.Right() - 1 - rightWidth - leftX - 1
+			if allowed > 0 {
+				runes := []rune(sb.activeText())
+				if len(runes) > allowed {
+					if allowed > 1 {
+						runes = append(runes[:allowed-1], '…')
+					} else {
+						runes = runes[:allowed]
+					}
+				}
+				x0 := leftX
+				for i, r := range runes {
+					style := base.Foreground(blueShimmerColor(th, i, len(runes), sb.now)).Bold(true)
+					s.SetContent(leftX+i, y, r, nil, style)
+				}
+				leftX += len(runes)
+				sb.activeX0, sb.activeX1, sb.activeY = x0, x0+len(runes), y
+				sb.activeVisible = true
+			}
+		}
 		if len(sb.extraLeft) > 0 && leftX < bounds.Right()-1 {
 			DrawText(s, leftX, y, " · ", base.Foreground(th.Hint))
 			leftX += 3
@@ -152,28 +249,6 @@ func (sb *StatusBar) Draw(s tcell.Screen, bounds layout.Region, _ bool) {
 	}
 
 	rightX := bounds.Right() - 1
-
-	type segment struct {
-		text  string
-		style tcell.Style
-	}
-	var segs []segment
-
-	if !sb.replaceRight {
-		segs = append(segs, segment{"Ctrl+P", base.Foreground(th.Foreground)})
-
-		if sb.usage.Cost > 0 {
-			segs = append(segs, segment{fmt.Sprintf("$%.4f", sb.usage.Cost), base.Foreground(th.Foreground)})
-		}
-
-		if sb.usage.TotalTokens > 0 {
-			segs = append(segs, segment{llm.FormatContextUsage(sb.usage, sb.maxInputTokens), base.Foreground(th.Foreground)})
-		}
-	}
-	for _, span := range sb.extraRight {
-		segs = append(segs, segment{span.Text, ViewStyle(span.Style, base)})
-	}
-
 	for i, seg := range segs {
 		x := rightX - len(seg.text)
 		if x >= bounds.Left {

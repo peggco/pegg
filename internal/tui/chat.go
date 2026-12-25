@@ -211,7 +211,8 @@ func (a *App) onAgentStarted(e agent.AgentStarted) {
 		a.main = newTranscript(a.agent.ID, i18n.T("chat.orchestrator"))
 	}
 	if a.linkTaskItemLocked(e) {
-		if a.viewID == a.agent.ID {
+		a.refreshActiveWorkLocked()
+		if a.viewID == a.agent.ID || a.activeWorkOverlayOpen() {
 			a.requestRedraw()
 		}
 		return
@@ -225,7 +226,8 @@ func (a *App) onAgentStarted(e agent.AgentStarted) {
 	}
 	a.subItemByID[e.AgentID] = sub
 	a.appendItem(a.main, sub)
-	if a.viewID == a.agent.ID {
+	a.refreshActiveWorkLocked()
+	if a.viewID == a.agent.ID || a.activeWorkOverlayOpen() {
 		a.requestRedraw()
 	}
 }
@@ -341,7 +343,8 @@ func (a *App) onAgentToolCall(e agent.AgentToolCall) {
 			}
 		}
 	}
-	if a.viewID == t.id {
+	a.refreshActiveWorkLocked()
+	if a.viewID == t.id || a.activeWorkOverlayOpen() {
 		a.requestRedraw()
 	}
 }
@@ -443,6 +446,8 @@ func (a *App) onAgentToolOutput(e agent.AgentToolOutput) {
 	if a.viewID == t.id {
 		a.chat.InvalidateItemPtr(it)
 		a.requestRedraw()
+	} else if a.activeWorkOverlayOpen() {
+		a.requestRedraw()
 	}
 }
 
@@ -489,7 +494,8 @@ func (a *App) onAgentToolResult(e agent.AgentToolResult) {
 		if files := fileAttachmentsOf(e.Attachments); len(files) > 0 {
 			it.Attachments = files
 		}
-		if a.viewID == t.id {
+		a.refreshActiveWorkLocked()
+		if a.viewID == t.id || a.activeWorkOverlayOpen() {
 			a.chat.InvalidateItemPtr(it)
 			a.requestRedraw()
 		}
@@ -505,7 +511,8 @@ func (a *App) onAgentToolResult(e agent.AgentToolResult) {
 	}
 	it.Duration = e.Duration
 	it.ToolDone = true
-	if a.viewID == t.id {
+	a.refreshActiveWorkLocked()
+	if a.viewID == t.id || a.activeWorkOverlayOpen() {
 		a.chat.InvalidateItemPtr(it)
 		a.requestRedraw()
 	}
@@ -558,6 +565,7 @@ func (a *App) onAgentFinished(e agent.AgentFinished) {
 			a.chat.InvalidateItemPtr(sub)
 		}
 	}
+	a.refreshActiveWorkLocked()
 	a.appendItem(t, &components.ChatItem{Kind: components.ItemFinished, ID: e.AgentID})
 	if a.viewID == t.id {
 		a.chat.Invalidate()
@@ -608,6 +616,7 @@ func (a *App) onAgentError(e agent.AgentError) {
 			a.chat.InvalidateItemPtr(sub)
 		}
 	}
+	a.refreshActiveWorkLocked()
 	a.appendItem(t, &components.ChatItem{Kind: components.ItemError, Text: e.Err.Error()})
 	if a.viewID == t.id {
 		a.chat.Invalidate()
