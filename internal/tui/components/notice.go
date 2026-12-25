@@ -7,7 +7,6 @@ import (
 	"github.com/peggco/pegg/internal/tui/styles"
 )
 
-// NoticeLevel controls the visual weight and title of a transient notice.
 type NoticeLevel int
 
 const (
@@ -16,7 +15,6 @@ const (
 	NoticeError
 )
 
-// Notice is one transient UI notification.
 type Notice struct {
 	ID    uint64
 	Level NoticeLevel
@@ -29,8 +27,6 @@ type noticeHit struct {
 	close layout.Region
 }
 
-// NoticeStack renders transient notifications over the lower chat area and
-// tracks their close buttons for mouse input.
 type NoticeStack struct {
 	hits []noticeHit
 }
@@ -105,8 +101,6 @@ func (ns *NoticeStack) Draw(s tcell.Screen, area layout.Region, notices []Notice
 	}
 }
 
-// HandleClick reports whether the click hit a notice card and whether it
-// activated a notice's close button.
 func (ns *NoticeStack) HandleClick(x, y int) (id uint64, dismissed bool, consumed bool) {
 	for _, hit := range ns.hits {
 		if x >= hit.close.Left && x < hit.close.Right() && y >= hit.close.Top && y < hit.close.Bottom() {

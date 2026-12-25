@@ -523,11 +523,10 @@ func TestManagerProviderRemovedClearsCache(t *testing.T) {
 }
 
 type blockingModelsProvider struct {
-	name    string
-	started chan struct{}
-	release <-chan struct{}
-	models  []Model
-	// ignoreContext simulates a provider whose network call ignores cancellation.
+	name          string
+	started       chan struct{}
+	release       <-chan struct{}
+	models        []Model
 	ignoreContext bool
 }
 

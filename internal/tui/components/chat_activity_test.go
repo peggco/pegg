@@ -91,7 +91,6 @@ func TestChatCompactClickExpandsGroupRowsAndDetails(t *testing.T) {
 		t.Fatalf("clicking activity row should show detailed tool view:\n%s", got)
 	}
 
-	// Clicking the same row again collapses its detail.
 	for _, fi := range c.flatItems {
 		if fi.action == flatActionGroupRow && fi.item != nil && fi.item.ID == "t1" {
 			bashRow = fi
@@ -104,7 +103,6 @@ func TestChatCompactClickExpandsGroupRowsAndDetails(t *testing.T) {
 		t.Fatalf("clicking activity row again should collapse detail:\n%s", got)
 	}
 
-	// Inline tools without a dedicated detail view (read, list, grep, ...) do not expand.
 	var readRow flatItem
 	for _, fi := range c.flatItems {
 		if fi.action == flatActionGroupRow && fi.item != nil && fi.item.ID == "t2" {
@@ -124,7 +122,6 @@ func TestChatCompactClickExpandsGroupRowsAndDetails(t *testing.T) {
 		t.Fatalf("inline row click should not change row list, flatItems = %d", len(c.flatItems))
 	}
 
-	// Clicking the group header again collapses the row list.
 	header = c.flatItems[1]
 	c.HandleClick(2, header.Start, 0)
 	c.rebuildFlat(80)

@@ -12,15 +12,12 @@ import (
 
 const maxVisibleRevertFiles = 4
 
-// RevertFile is one reverted file entry shown above the composer.
 type RevertFile struct {
 	Path      string
 	Additions int
 	Deletions int
 }
 
-// RevertPanel lists the file changes rolled back by the latest revert and
-// offers a button to undo that revert.
 type RevertPanel struct {
 	files   []RevertFile
 	undoHit layout.Region
@@ -45,7 +42,7 @@ func (p *RevertPanel) RequiredHeight() int {
 	if shown > maxVisibleRevertFiles {
 		shown = maxVisibleRevertFiles
 	}
-	height := 3 + shown // top border, header, files, bottom border
+	height := 3 + shown
 	if len(p.files) > maxVisibleRevertFiles {
 		height++
 	}

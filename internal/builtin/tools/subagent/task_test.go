@@ -622,8 +622,6 @@ func scopedRegistry(t *testing.T) (*registry, *agent.Agent, string) {
 	return r, parent, sessionID
 }
 
-// reloadRegistry reads the session file back the way a restart would, with the
-// same parent bound to the same session.
 func reloadRegistry(t *testing.T, parent *agent.Agent, sessionID string) *registry {
 	t.Helper()
 	loaded := newRegistry()

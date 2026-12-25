@@ -4,8 +4,6 @@ import "strings"
 
 const maxLineDiffCells = 1_000_000
 
-// lineDiffStats counts the lines added and removed by the original agent change.
-// Empty files contain no lines; a trailing newline does not add an extra line.
 func lineDiffStats(before, after []byte) (added, removed int) {
 	oldLines := fileLines(before)
 	newLines := fileLines(after)
@@ -34,7 +32,6 @@ func lineDiffStats(before, after []byte) (added, removed int) {
 		return len(newMid), len(oldMid)
 	}
 
-	// LCS table over the changed middle section.
 	dp := make([][]int, len(oldMid)+1)
 	for i := range dp {
 		dp[i] = make([]int, len(newMid)+1)

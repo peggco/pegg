@@ -522,8 +522,6 @@ func TestStreamableCustomHeaders(t *testing.T) {
 	if err := tr.Close(); err != nil {
 		t.Fatal(err)
 	}
-	// The stream can reconnect and record extra GETs, so drain until the
-	// DELETE shows up instead of assuming it is the next record.
 	deleteDeadline := time.After(5 * time.Second)
 	for {
 		if _, ok := seen[http.MethodDelete]; ok {

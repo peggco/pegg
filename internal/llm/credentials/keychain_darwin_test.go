@@ -9,8 +9,6 @@ import (
 	"testing"
 )
 
-// stubSecurity replays canned responses for /usr/bin/security so the real
-// keychain is never touched.
 type stubSecurity struct {
 	calls   [][]string
 	find    []byte
@@ -113,8 +111,6 @@ func TestNewClaudeKeychainIsAvailableOnDarwin(t *testing.T) {
 	}
 }
 
-// exitErr builds an *exec.ExitError carrying the given exit code by running a
-// command that is guaranteed to fail with it.
 func exitErr(code int) error {
 	err := exec.Command("/bin/sh", "-c", "exit "+itoa(int64(code))).Run()
 	var exit *exec.ExitError
