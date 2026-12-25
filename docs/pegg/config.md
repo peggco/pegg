@@ -255,7 +255,9 @@ to the previous one** (a linked-list chain of sessions). The original session ke
 its full history; the newest session in the chain holds the compacted messages and
 everything that follows. Loading a session always opens the newest session in its
 chain first — the compacted view — and scrolling up walks back through earlier
-(pre-compaction) conversations. When a session is resumed, compaction thresholds are
+(pre-compaction) conversations. Reverting to a message in an earlier session of
+the chain detaches newer compacted sessions so that session becomes the latest
+head again; undo revert restores them. When a session is resumed, compaction thresholds are
 re-checked against the loaded history, so sliding-window and tool-clearing also apply
 to resumed sessions.
 

@@ -19,7 +19,9 @@
 - Reverting a message now lists the rolled-back file changes above the composer
   with git-style green `+` and red `-` line counts. **Undo revert** in the
   panel's top-right restores the removed messages and re-applies the file
-  changes.
+  changes. Reverting a message from before a context compaction also detaches
+  newer compacted sessions from the chain so the reverted session is the latest
+  head again; undo revert restores them.
 - Error and warning notifications now use a central dismissible toast stack
   above the composer with kind-specific lifetimes (errors at least 10 seconds),
   deduplication, progress bars, and a close button. Host action failures are

@@ -152,6 +152,9 @@ compacted view plus everything said afterwards.
   retries on the next LLM call; a failed summarizer never disables compaction for
   the rest of the process.
 - Deleting an original session deletes its whole compaction chain.
+- Reverting to a message in an earlier session of a chain detaches the newer
+  compacted sessions from the chain so that session becomes the latest head
+  again. Their messages are kept hidden and restored by undo revert.
 
 ## Managing sessions
 

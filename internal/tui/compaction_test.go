@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -194,5 +195,92 @@ func TestCompactionDoesNotDuplicateLiveEvents(t *testing.T) {
 	}
 	if toolItems != 2 {
 		t.Fatalf("tool cards rendered %d times, want 2", toolItems)
+	}
+}
+
+func TestAppRevertBeforeCompactionDetachesChain(t *testing.T) {
+	a, mgr := newSessionApp(t)
+	dir, _ := os.Getwd()
+	src, err := mgr.Create(session.CreateOptions{Title: "S", Provider: "p", Model: "m", ProjectDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.AppendMessage(src.ID, llm.Message{Role: llm.RoleUser, Content: "first"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.AppendMessage(src.ID, llm.Message{Role: llm.RoleAssistant, Content: "reply"}); err != nil {
+		t.Fatal(err)
+	}
+	targetMsg, err := mgr.AppendMessage(src.ID, llm.Message{Role: llm.RoleUser, Content: "second"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.AppendMessage(src.ID, llm.Message{Role: llm.RoleAssistant, Content: "reply2"}); err != nil {
+		t.Fatal(err)
+	}
+	child, err := mgr.CompactSession(src.ID, []llm.Message{
+		llm.SystemMessage("summary"),
+		llm.UserMessage("second"),
+	}, "summarization")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	info, ok := a.sessionInfoFor(child.ID)
+	if !ok {
+		t.Fatal("child session info not loaded")
+	}
+	a.activateSession(info)
+
+	a.loadMore()
+
+	var target *components.ChatItem
+	for _, it := range a.chat.Items() {
+		if it.Kind == components.ItemUser && it.Text == "second" && it.MsgSessionID == src.ID {
+			target = it
+			break
+		}
+	}
+	if target == nil {
+		t.Fatal("pre-compaction user message not loaded")
+	}
+	sid, mid, ok := a.resolveUserMessage(target)
+	if !ok || sid != src.ID || mid != targetMsg.ID {
+		t.Fatalf("resolveUserMessage = (%q,%q,%v), want (%q,%q,true)", sid, mid, ok, src.ID, targetMsg.ID)
+	}
+	a.doRevert(sid, mid, target)
+
+	a.chatMu.Lock()
+	activeID := ""
+	if a.session != nil {
+		activeID = a.session.info.ID
+	}
+	a.chatMu.Unlock()
+	if activeID != src.ID {
+		t.Fatalf("active session = %q, want %q", activeID, src.ID)
+	}
+	latest, err := mgr.LatestInChain(src.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if latest.ID != src.ID {
+		t.Fatalf("latest in chain = %q, want %q", latest.ID, src.ID)
+	}
+	gotChild, err := mgr.Get(child.ID)
+	if err != nil {
+		t.Fatalf("archived child missing: %v", err)
+	}
+	if gotChild.ArchivedBySnapshotID == "" {
+		t.Fatal("compacted child was not detached by revert")
+	}
+	if got := a.home.Input().Value(); got != "second" {
+		t.Fatalf("input = %q, want second", got)
+	}
+	msgs, _ := mgr.Messages(src.ID)
+	if len(msgs) != 2 {
+		t.Fatalf("source messages after revert = %d, want 2", len(msgs))
+	}
+	if childMsgs, _ := mgr.Messages(child.ID); len(childMsgs) != 2 {
+		t.Fatalf("child messages after revert = %d, want 2 (preserved)", len(childMsgs))
 	}
 }

@@ -76,18 +76,18 @@ func newSQLiteStore(db *sql.DB) (*SQLiteStore, error) {
 
 func (s *SQLiteStore) Create(sess Session) error {
 	_, err := s.db.Exec(
-		"INSERT INTO sessions (id, title, provider, model, reasoning_effort, mode, project_dir, parent_id, compaction_parent_id, is_subagent, created_at, updated_at, usage) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+		"INSERT INTO sessions (id, title, provider, model, reasoning_effort, mode, project_dir, parent_id, compaction_parent_id, archived_by_snapshot_id, is_subagent, created_at, updated_at, usage) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 		sess.ID, sess.Title, sess.Provider, sess.Model, sess.ReasoningEffort, sess.Mode, sess.ProjectDir,
-		sess.ParentID, sess.CompactionParentID, boolInt(sess.IsSubagent), sess.CreatedAt, sess.UpdatedAt, marshalJSON(sess.Usage),
+		sess.ParentID, sess.CompactionParentID, sess.ArchivedBySnapshotID, boolInt(sess.IsSubagent), sess.CreatedAt, sess.UpdatedAt, marshalJSON(sess.Usage),
 	)
 	return err
 }
 
 func (s *SQLiteStore) Update(sess Session) error {
 	res, err := s.db.Exec(
-		"UPDATE sessions SET title = ?, provider = ?, model = ?, reasoning_effort = ?, mode = ?, project_dir = ?, parent_id = ?, compaction_parent_id = ?, is_subagent = ?, created_at = ?, updated_at = ?, usage = ? WHERE id = ?",
+		"UPDATE sessions SET title = ?, provider = ?, model = ?, reasoning_effort = ?, mode = ?, project_dir = ?, parent_id = ?, compaction_parent_id = ?, archived_by_snapshot_id = ?, is_subagent = ?, created_at = ?, updated_at = ?, usage = ? WHERE id = ?",
 		sess.Title, sess.Provider, sess.Model, sess.ReasoningEffort, sess.Mode, sess.ProjectDir,
-		sess.ParentID, sess.CompactionParentID, boolInt(sess.IsSubagent), sess.CreatedAt, sess.UpdatedAt, marshalJSON(sess.Usage), sess.ID,
+		sess.ParentID, sess.CompactionParentID, sess.ArchivedBySnapshotID, boolInt(sess.IsSubagent), sess.CreatedAt, sess.UpdatedAt, marshalJSON(sess.Usage), sess.ID,
 	)
 	if err != nil {
 		return err
@@ -100,13 +100,13 @@ func (s *SQLiteStore) Update(sess Session) error {
 
 func (s *SQLiteStore) Get(id string) (*Session, error) {
 	row := s.db.QueryRow(
-		"SELECT id, title, provider, model, reasoning_effort, project_dir, parent_id, compaction_parent_id, is_subagent, created_at, updated_at, usage, mode FROM sessions WHERE id = ?", id,
+		"SELECT id, title, provider, model, reasoning_effort, project_dir, parent_id, compaction_parent_id, is_subagent, created_at, updated_at, usage, mode, archived_by_snapshot_id FROM sessions WHERE id = ?", id,
 	)
 	var sess Session
 	var usage string
 	if err := row.Scan(
 		&sess.ID, &sess.Title, &sess.Provider, &sess.Model, &sess.ReasoningEffort, &sess.ProjectDir,
-		&sess.ParentID, &sess.CompactionParentID, &sess.IsSubagent, &sess.CreatedAt, &sess.UpdatedAt, &usage, &sess.Mode,
+		&sess.ParentID, &sess.CompactionParentID, &sess.IsSubagent, &sess.CreatedAt, &sess.UpdatedAt, &usage, &sess.Mode, &sess.ArchivedBySnapshotID,
 	); err != nil {
 		if err == sql.ErrNoRows {
 			return nil, ErrNotFound
@@ -153,7 +153,7 @@ func (s *SQLiteStore) List(q query.Query) ([]Session, int, error) {
 		var usage string
 		if err := rows.Scan(
 			&sess.ID, &sess.Title, &sess.Provider, &sess.Model, &sess.ReasoningEffort, &sess.ProjectDir,
-			&sess.ParentID, &sess.CompactionParentID, &sess.IsSubagent, &sess.CreatedAt, &sess.UpdatedAt, &usage, &sess.Mode,
+			&sess.ParentID, &sess.CompactionParentID, &sess.IsSubagent, &sess.CreatedAt, &sess.UpdatedAt, &usage, &sess.Mode, &sess.ArchivedBySnapshotID,
 		); err != nil {
 			return nil, 0, err
 		}
@@ -478,7 +478,7 @@ func (s *SQLiteStore) Close() error {
 
 func (s *SQLiteStore) CompactionChildren(sessionID string) ([]Session, error) {
 	rows, err := s.db.Query(
-		"SELECT id, title, provider, model, reasoning_effort, project_dir, parent_id, compaction_parent_id, is_subagent, created_at, updated_at, usage, mode FROM sessions WHERE compaction_parent_id = ? ORDER BY created_at ASC",
+		"SELECT id, title, provider, model, reasoning_effort, project_dir, parent_id, compaction_parent_id, is_subagent, created_at, updated_at, usage, mode, archived_by_snapshot_id FROM sessions WHERE compaction_parent_id = ? ORDER BY created_at ASC",
 		sessionID,
 	)
 	if err != nil {
@@ -492,7 +492,7 @@ func (s *SQLiteStore) CompactionChildren(sessionID string) ([]Session, error) {
 		var usage string
 		if err := rows.Scan(
 			&sess.ID, &sess.Title, &sess.Provider, &sess.Model, &sess.ReasoningEffort, &sess.ProjectDir,
-			&sess.ParentID, &sess.CompactionParentID, &sess.IsSubagent, &sess.CreatedAt, &sess.UpdatedAt, &usage, &sess.Mode,
+			&sess.ParentID, &sess.CompactionParentID, &sess.IsSubagent, &sess.CreatedAt, &sess.UpdatedAt, &usage, &sess.Mode, &sess.ArchivedBySnapshotID,
 		); err != nil {
 			return nil, err
 		}
@@ -518,10 +518,17 @@ func (s *SQLiteStore) LatestInChain(sessionID string) (*Session, error) {
 		if err != nil {
 			return nil, err
 		}
-		if len(children) == 0 {
+		var next *Session
+		for i := len(children) - 1; i >= 0; i-- {
+			if children[i].ArchivedBySnapshotID == "" {
+				next = &children[i]
+				break
+			}
+		}
+		if next == nil {
 			return current, nil
 		}
-		current = &children[len(children)-1]
+		current = next
 	}
 }
 
