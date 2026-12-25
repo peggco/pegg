@@ -38,8 +38,6 @@ func newNoticeCenter(onChange func()) *noticeCenter {
 	return &noticeCenter{timers: make(map[uint64]*time.Timer), onChange: onChange}
 }
 
-// noticeDuration keeps errors readable long enough to be understood and
-// stretches longer messages without letting notifications linger forever.
 func noticeDuration(level components.NoticeLevel, text string) time.Duration {
 	base := noticeInfoBase
 	extraCap := noticeInfoExtra

@@ -184,8 +184,6 @@ func TestHubDoesNotDuplicateEvents(t *testing.T) {
 		}
 	}
 
-	// The journal is written asynchronously, so a run's events can arrive after
-	// its finish event: wait for all three instead of asserting at the finish.
 	deadline := time.After(5 * time.Second)
 	for counts[session.AgentEventInput] == 0 || counts[session.AgentEventToken] == 0 || counts["finish"] == 0 {
 		select {
@@ -196,7 +194,6 @@ func TestHubDoesNotDuplicateEvents(t *testing.T) {
 		}
 	}
 
-	// A duplicate follows its original closely, so let the stream settle.
 	settle := time.After(250 * time.Millisecond)
 	for draining := true; draining; {
 		select {

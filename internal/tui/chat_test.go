@@ -500,7 +500,6 @@ func TestAppErrorMessageShownAndKeptReadable(t *testing.T) {
 		t.Fatalf("error msg = %q, want failure + attempt + backoff info", got)
 	}
 
-	// A quick recovery must not wipe the notification before it can be read.
 	bus.Publish(agent.TopicErrorMessageFinished, agent.ErrorMessageFinished{AgentID: orch.ID})
 	time.Sleep(50 * time.Millisecond)
 	if texts := appNoticeTexts(app); len(texts) != 1 || texts[0] != got {

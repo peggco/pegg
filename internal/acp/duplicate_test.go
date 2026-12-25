@@ -199,10 +199,6 @@ func TestFollowDeliversLocalNonPromptRun(t *testing.T) {
 	t.Fatal("local continuation run was not delivered to the ACP client")
 }
 
-// A run's journal events are written asynchronously, so the follow path can see
-// them after that run's finish event. Forgetting the run at finish made those
-// late events look like somebody else's run and replayed them into the client
-// that produced them.
 func TestFollowIgnoresLateEventsFromOwnFinishedRun(t *testing.T) {
 	bus := event.New()
 	log := logger.New(logger.LevelError)

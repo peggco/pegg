@@ -43,10 +43,6 @@ type ACPSession struct {
 	ownRunOrder  []string
 }
 
-// ownRunHistory is how many of a session's own runs stay remembered. A run's
-// journal events are written asynchronously, so they can reach the follow path
-// after the run has finished; the ids are kept so those late events are still
-// recognised as the client's own instead of being replayed back to it.
 const ownRunHistory = 32
 
 func (s *ACPSession) SetCancel(cancel context.CancelFunc, reqID any) {
@@ -105,9 +101,6 @@ func (s *ACPSession) IsOwnRun(runID string) bool {
 	return runID != "" && s.ownRuns[runID]
 }
 
-// ForgetOwnRun releases a finished run as the session's current prompt run. The
-// run stays in the own-run history (see ownRunHistory), so events the journal
-// flushes after the finish are not mistaken for another client's run.
 func (s *ACPSession) ForgetOwnRun(runID string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

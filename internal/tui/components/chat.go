@@ -931,8 +931,6 @@ func clipLineToWidth(l Line, width int) Line {
 }
 
 func (c *Chat) OnTick(blinkOn bool) {
-	// OnTick still drives blinking and non-Animate callers. When the App loop
-	// calls Animate, it advances c.now with real elapsed time for smooth motion.
 	if c.animLast.IsZero() {
 		c.now += 450 * time.Millisecond
 	}

@@ -147,8 +147,6 @@ func itoa(n int64) string {
 	return strconv.FormatInt(n, 10)
 }
 
-// fakeKeychain stands in for the macOS login keychain so tests never touch a
-// real one.
 type fakeKeychain struct {
 	data     []byte
 	missing  bool

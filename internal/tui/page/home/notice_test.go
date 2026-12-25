@@ -31,7 +31,6 @@ func TestHomeDrawsDismissibleNotices(t *testing.T) {
 		}
 	}
 
-	// Find the close button on the newest card and click it.
 	x, y, ok := noticeClosePoint(s, text, 100, 30)
 	if !ok || !p.HandleMouse(x, y, 100, 30, tcell.ButtonPrimary) {
 		t.Fatalf("notice dismiss click at %d,%d was not handled", x, y)

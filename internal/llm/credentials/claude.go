@@ -24,8 +24,6 @@ const (
 	keychainCacheTTL = time.Minute
 )
 
-// claudeSource records where a set of credentials was read from, so a refreshed
-// token is written back to the same place.
 type claudeSource int
 
 const (
@@ -34,10 +32,8 @@ const (
 )
 
 type Claude struct {
-	path     string
-	tokenURL string
-	// keychain is the macOS login keychain item Claude Code uses there; nil on
-	// platforms that have none.
+	path             string
+	tokenURL         string
 	keychain         claudeKeychain
 	mu               sync.Mutex
 	cacheMu          sync.Mutex
@@ -47,9 +43,6 @@ type Claude struct {
 
 func NewClaude() *Claude {
 	c := &Claude{path: claudeCredentialsPath(), tokenURL: claudeTokenURL}
-	// An explicit CLAUDE_CONFIG_DIR names the credentials file to use, so honour
-	// it exactly. Otherwise fall back to the macOS login keychain, which is
-	// where Claude Code keeps its credentials on that platform.
 	if strings.TrimSpace(os.Getenv("CLAUDE_CONFIG_DIR")) == "" {
 		c.keychain = newClaudeKeychain()
 	}
@@ -151,9 +144,6 @@ func (c *Claude) Status() Status {
 	}
 }
 
-// withLock serializes reads and refreshes across processes. The lock file sits
-// next to the credentials file on every platform, including the macOS keychain
-// path, so concurrent refreshes cannot overwrite each other either way.
 func (c *Claude) withLock(fn func() error) error {
 	lock := c.path + ".lock"
 	if err := os.MkdirAll(filepath.Dir(lock), 0o700); err != nil {
@@ -162,9 +152,6 @@ func (c *Claude) withLock(fn func() error) error {
 	return lockFile(lock, fn)
 }
 
-// load reads the credentials from .credentials.json, falling back to the macOS
-// login keychain when the file is missing or carries no usable OAuth block.
-// The returned source says where they came from.
 func (c *Claude) load() (map[string]json.RawMessage, map[string]json.RawMessage, claudeSource, error) {
 	root, oauth, fileErr := c.loadFile()
 	if fileErr == nil && hasClaudeOAuth(oauth) {
@@ -243,8 +230,6 @@ func hasClaudeOAuth(oauth map[string]json.RawMessage) bool {
 	return rawString(oauth, "accessToken") != "" || rawString(oauth, "refreshToken") != ""
 }
 
-// save writes the credentials back to wherever they were read from, so a token
-// refreshed out of the keychain is never spilled to disk in plain text.
 func (c *Claude) save(root map[string]json.RawMessage, source claudeSource) error {
 	if source == claudeSourceKeychain {
 		if c.keychain == nil {

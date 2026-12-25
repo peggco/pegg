@@ -509,8 +509,6 @@ func (m *Manager) Select(req SelectRequest) SelectResult {
 	return m.SelectNow(req)
 }
 
-// SelectNow resolves a model from the currently loaded providers without
-// waiting for the initial provider sync to finish.
 func (m *Manager) SelectNow(req SelectRequest) SelectResult {
 	switch req.Mode {
 	case SelectModePreferred:

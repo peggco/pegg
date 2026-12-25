@@ -207,7 +207,6 @@ func activityLoaderFrame(th styles.Theme, elapsed time.Duration, col, cols int) 
 		return '·', th.AccentDim
 	}
 	u := float64(elapsed%activityLoaderPeriod) / float64(activityLoaderPeriod)
-	// Ping-pong across the cells so the pulse travels forward and back.
 	tri := 1 - math.Abs(2*u-1)
 	center := -0.5 + tri*float64(cols)
 	radius := math.Max(1.15, float64(cols)*0.45)

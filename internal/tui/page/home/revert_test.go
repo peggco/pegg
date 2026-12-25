@@ -44,7 +44,6 @@ func TestHomeDrawsRevertPanelAboveComposer(t *testing.T) {
 		t.Fatalf("revert panel row=%d, input row=%d\n%s", panelRow, inputRow, text)
 	}
 
-	// Click the undo button rendered at the top-right of the panel.
 	x, y, ok := revertUndoPoint(t, p, 100, 30)
 	if !ok || !p.HandleMouse(x, y, 100, 30, tcell.ButtonPrimary) {
 		t.Fatalf("undo click at %d,%d was not handled", x, y)
