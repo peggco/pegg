@@ -218,6 +218,11 @@ session; a snapshot of the removed messages is saved so it can be undone.
 Attachments on the message are restored into the attachment bar along with the
 text.
 
+After a revert that changed files, a panel above the composer lists the
+rolled-back files with green `+N` / red `-N` line counts. Click **undo revert**
+at the panel's top-right corner to restore the removed messages and re-apply the
+file changes, as if the revert had not happened.
+
 ### Specialized tool cards
 
 - **BASH** — command header, live stdout/stderr while the command runs,

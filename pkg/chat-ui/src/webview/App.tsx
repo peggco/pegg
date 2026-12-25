@@ -8,7 +8,7 @@ import {
   type TaskState,
   type ToolState,
 } from '../state';
-import type { AttachmentInfo, PlanEntry } from '../types';
+import type { AttachmentInfo, PlanEntry, RevertState } from '../types';
 import { filterTodoTools, isTodoTool, planEntriesFromInput } from '../plan';
 import {
   createPromptHistory,
@@ -832,6 +832,12 @@ export function App() {
               )}
         </div>
 
+        <RevertPanel
+          revert={state.revert}
+          running={state.running}
+          onUndo={(snapshotId) => host.postMessage({ type: 'undoRevert', snapshotId })}
+        />
+
         <div className="composer">
         {popup && (activeSuggestions.length > 0 || hubLoading) && (
           <div className="suggestions-popup" role="listbox">
@@ -1313,6 +1319,63 @@ function RevertIcon() {
       <path d="M3 7.5h7a3 3 0 0 1 0 6H6" />
       <path d="M5.5 5 3 7.5 5.5 10" />
     </svg>
+  );
+}
+
+function RevertPanel({
+  revert,
+  running,
+  onUndo,
+}: {
+  revert?: RevertState;
+  running?: boolean;
+  onUndo: (snapshotId: string) => void;
+}) {
+  if (!revert) return null;
+  const files = revert.files ?? [];
+  if (!files.length) return null;
+  const revertedFiles = files.filter(
+    (file) => !file.status || file.status === 'restored' || file.status === 'deleted',
+  );
+  if (!revertedFiles.length) return null;
+  const totalAdd = revertedFiles.reduce((sum, file) => sum + (file.additions ?? 0), 0);
+  const totalDel = revertedFiles.reduce((sum, file) => sum + (file.deletions ?? 0), 0);
+  return (
+    <section className="revert-panel" aria-label="Reverted changes">
+      <div className="revert-head">
+        <span className="revert-title">Reverted changes</span>
+        <span className="revert-total">
+          {totalAdd > 0 ? <span className="diff-add">+{totalAdd}</span> : null}
+          {totalDel > 0 ? <span className="diff-del">-{totalDel}</span> : null}
+        </span>
+        <button
+          type="button"
+          className="revert-undo"
+          disabled={Boolean(running) || !revert.revertId}
+          title="Restore the reverted messages and file changes"
+          onClick={() => {
+            if (revert.revertId) onUndo(revert.revertId);
+          }}
+        >
+          Undo revert
+        </button>
+      </div>
+      <div className="revert-files">
+        {revertedFiles.map((file, index) => {
+          const additions = file.additions ?? 0;
+          const deletions = file.deletions ?? 0;
+          return (
+            <div className="revert-file" key={`${file.path}-${index}`} title={file.path}>
+              <span className="revert-path">{file.path}</span>
+              <span className="revert-file-stats">
+                {additions > 0 ? <span className="diff-add">+{additions}</span> : null}
+                {deletions > 0 ? <span className="diff-del">-{deletions}</span> : null}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </section>
   );
 }
 

@@ -36,6 +36,8 @@ type Entry struct {
 	Size          int64      `json:"size,omitempty"`
 	Tracked       bool       `json:"tracked"`
 	Reason        string     `json:"reason,omitempty"`
+	Additions     int        `json:"additions,omitempty"`
+	Deletions     int        `json:"deletions,omitempty"`
 	Seq           int64      `json:"seq"`
 	CreatedAt     time.Time  `json:"created_at"`
 	RevertedAt    *time.Time `json:"reverted_at,omitempty"`
@@ -46,10 +48,12 @@ type Entry struct {
 }
 
 type Change struct {
-	Path   string `json:"path"`
-	Op     Op     `json:"op"`
-	Status Status `json:"status"`
-	Reason string `json:"reason,omitempty"`
+	Path      string `json:"path"`
+	Op        Op     `json:"op"`
+	Status    Status `json:"status"`
+	Reason    string `json:"reason,omitempty"`
+	Additions int    `json:"additions,omitempty"`
+	Deletions int    `json:"deletions,omitempty"`
 }
 
 type Result struct {

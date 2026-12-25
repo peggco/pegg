@@ -44,6 +44,9 @@ func (a *App) beginSessionFollow(info settings.SessionInfo) {
 	}
 
 	a.chatMu.Lock()
+	if a.revertSessionID != "" && info.ID != a.revertSessionID {
+		a.clearRevertLocked()
+	}
 	a.mode = agent.NormalizeMode(agent.Mode(info.Mode))
 	a.reasoningEffort = info.ReasoningEffort
 	if a.deps.LLM != nil && info.Provider != "" && info.Model != "" {

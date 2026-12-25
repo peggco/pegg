@@ -51,7 +51,7 @@ func (m *Manager) RevertMessage(sessionID, messageID string) (Result, error) {
 }
 
 func (m *Manager) revertSnapshot(sessionID, snapshotID string) (Result, error) {
-	res := Result{SessionID: sessionID, RevertID: snapshotID}
+	res := Result{SessionID: sessionID, Action: ActionRevert, RevertID: snapshotID}
 	if snapshotID == "" {
 		return res, nil
 	}
@@ -109,23 +109,23 @@ func (m *Manager) revertEntriesLocked(j *journal, revertID string, entries []*En
 	res := Result{SessionID: j.SessionID, Action: ActionRevert, RevertID: revertID}
 	for _, e := range entries {
 		if !e.Tracked {
-			res.add(Change{Path: e.Path, Op: e.Op, Status: StatusNotTracked, Reason: e.Reason})
+			res.add(changeFor(e, StatusNotTracked, e.Reason))
 			continue
 		}
 		if e.RevertedAt != nil {
-			res.add(Change{Path: e.Path, Op: e.Op, Status: StatusAlreadyReverted})
+			res.add(changeFor(e, StatusAlreadyReverted, ""))
 			continue
 		}
 		if conflict := m.revertEntryLocked(e, revertID); conflict != "" {
 			e.Conflict = conflict
-			res.add(Change{Path: e.Path, Op: e.Op, Status: StatusConflict, Reason: conflict})
+			res.add(changeFor(e, StatusConflict, conflict))
 			continue
 		}
 		switch e.Op {
 		case OpAdd:
-			res.add(Change{Path: e.Path, Op: e.Op, Status: StatusDeleted})
+			res.add(changeFor(e, StatusDeleted, ""))
 		default:
-			res.add(Change{Path: e.Path, Op: e.Op, Status: StatusRestored})
+			res.add(changeFor(e, StatusRestored, ""))
 		}
 	}
 	return res
@@ -219,13 +219,13 @@ func (m *Manager) UndoRevert(sessionID, revertID string) (Result, error) {
 	for _, e := range targets {
 		if conflict := m.undoEntryLocked(e); conflict != "" {
 			e.UndoConflict = conflict
-			res.add(Change{Path: e.Path, Op: e.Op, Status: StatusConflict, Reason: conflict})
+			res.add(changeFor(e, StatusConflict, conflict))
 			continue
 		}
 		if e.Op == OpDelete {
-			res.add(Change{Path: e.Path, Op: e.Op, Status: StatusDeleted})
+			res.add(changeFor(e, StatusDeleted, ""))
 		} else {
-			res.add(Change{Path: e.Path, Op: e.Op, Status: StatusRestored})
+			res.add(changeFor(e, StatusRestored, ""))
 		}
 	}
 	if err := m.saveLocked(j); err != nil {

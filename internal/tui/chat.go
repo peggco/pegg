@@ -14,6 +14,7 @@ import (
 	"github.com/peggco/pegg/internal/agent"
 	"github.com/peggco/pegg/internal/agent/attach"
 	"github.com/peggco/pegg/internal/builtin/middlewares/compaction"
+	"github.com/peggco/pegg/internal/changejournal"
 	"github.com/peggco/pegg/internal/core/event"
 	corehook "github.com/peggco/pegg/internal/core/hook"
 	"github.com/peggco/pegg/internal/llm"
@@ -122,6 +123,8 @@ func (a *App) subscribeChat(bus event.Bus) error {
 		{agent.TopicAgentAskAnswer, a.onAgentAskAnswer},
 		{compaction.TopicCompactionFinished, a.onCompactionFinished},
 		{event.TopicModelsLoaded, a.onModelsLoaded},
+		{changejournal.TopicChangeJournalReverted, a.onChangesReverted},
+		{changejournal.TopicChangeJournalRestored, a.onChangesRestored},
 	}
 	for _, s := range subs {
 		if err := bus.Subscribe(s.topic, s.fn); err != nil {
@@ -156,6 +159,8 @@ func (a *App) unsubscribeChat(bus event.Bus) {
 		{agent.TopicAgentAskAnswer, a.onAgentAskAnswer},
 		{compaction.TopicCompactionFinished, a.onCompactionFinished},
 		{event.TopicModelsLoaded, a.onModelsLoaded},
+		{changejournal.TopicChangeJournalReverted, a.onChangesReverted},
+		{changejournal.TopicChangeJournalRestored, a.onChangesRestored},
 	}
 	for _, s := range subs {
 		_ = bus.Unsubscribe(s.topic, s.fn)
@@ -979,6 +984,7 @@ func (a *App) submitMessage(input string) {
 		return
 	}
 	a.home.AttachmentBar().Clear()
+	a.clearRevertLocked()
 	a.refreshMentionItemsLocked()
 	a.refreshHomeLocked()
 	a.chatMu.Unlock()
@@ -1002,6 +1008,7 @@ func (a *App) runAgent(input string) {
 	attachments := make([]llm.Attachment, len(a.home.AttachmentBar().Attachments()))
 	copy(attachments, a.home.AttachmentBar().Attachments())
 	a.home.AttachmentBar().Clear()
+	a.clearRevertLocked()
 	a.refreshMentionItemsLocked()
 	a.refreshHomeLocked()
 	a.chatMu.Unlock()
@@ -1400,6 +1407,9 @@ func (a *App) doRevert(sid, mid string, it *components.ChatItem) {
 	}
 	a.activateSession(info)
 	a.restoreToInput(it)
+	a.chatMu.Lock()
+	a.revertPrompt = it.Text
+	a.chatMu.Unlock()
 }
 
 func (a *App) forkMessage(sid, mid string, it *components.ChatItem) {

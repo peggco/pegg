@@ -201,6 +201,10 @@ const App = GoApp as unknown as {
     messageId: string,
     userMessageIndex: number,
   ): Promise<RevertResult>;
+  UndoRevertSession(
+    sessionId: string,
+    snapshotId: string,
+  ): Promise<{ restored: boolean }>;
   RecordStart(): Promise<void>;
   RecordStop(): Promise<STTResult>;
   RespondPermission(requestId: string, optionId: string): Promise<void>;

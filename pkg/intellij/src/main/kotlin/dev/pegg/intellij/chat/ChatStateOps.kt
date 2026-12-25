@@ -96,6 +96,11 @@ object ChatStateOps {
             "notice" -> applyNotice(state, update, now)
             "compaction_update" -> applyCompaction(state, update, now)
             "compaction_summary_chunk" -> Unit
+            "revert_changes" -> {
+                update.revert?.let { revert ->
+                    state.revert = if (revert.action == "restored") null else revert
+                }
+            }
             "error" -> {
                 val text = update.error ?: update.metaError ?: "Unknown error"
                 state.items.add(ChatItem.Error(nextId(state, "error"), text, now))
@@ -513,6 +518,7 @@ object ChatStateOps {
         attachments: List<AttachmentInfo> = emptyList(),
     ): ChatState {
         state.counter += 1
+        state.revert = null
         state.items.add(
             ChatItem.User(
                 id = "user-${state.counter}",

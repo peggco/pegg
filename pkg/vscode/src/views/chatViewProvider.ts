@@ -155,6 +155,9 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
         case 'revertMessage':
           await this.revertMessage(String(message.id ?? ''));
           return;
+        case 'undoRevert':
+          await this.controller.undoRevert(String(message.snapshotId ?? ''));
+          return;
         case 'newSession':
           await this.controller.newSession();
           return;

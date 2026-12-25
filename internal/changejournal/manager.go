@@ -173,6 +173,7 @@ func (m *Manager) record(ev vfs.FileMutation) {
 		Seq:        j.Seq,
 		CreatedAt:  time.Now(),
 	}
+	entry.Additions, entry.Deletions = lineDiffStats(ev.Before, ev.After)
 	m.prepareEntryLocked(j, entry, ev)
 	j.Entries = append(j.Entries, entry)
 	if err := m.saveLocked(j); err != nil {

@@ -5,6 +5,7 @@ import type {
   ContentBlock,
   PermissionParams,
   PlanEntry,
+  RevertState,
   SessionMode,
   SessionUpdate,
   SlashCommand,
@@ -136,6 +137,7 @@ export interface ChatState {
   permissions: PendingPermission[];
   asks: PendingAsk[];
   subagents: Record<string, SubagentRun>;
+  revert?: RevertState;
   error?: string;
   counter: number;
   historyOldestSeq: number;
@@ -779,6 +781,10 @@ export function applyUpdate(input: ChatState, update: SessionUpdate): ChatState 
       };
       return state;
     }
+    case 'revert_changes': {
+      if (!update.revert) return state;
+      return { ...state, revert: update.revert.action === 'restored' ? undefined : update.revert };
+    }
     default:
       return state;
   }
@@ -873,6 +879,7 @@ export function appendUser(
   return {
     ...state,
     counter,
+    revert: undefined,
     items: [
       ...state.items,
       {

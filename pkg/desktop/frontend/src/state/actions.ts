@@ -441,11 +441,13 @@ function sessionListToChat(item: SessionListItem): ChatState {
 }
 
 export async function openSession(item: SessionListItem): Promise<void> {
+  const previous = store.get().chat;
+  const keepRevert = previous.peggId === item.id || previous.acpId === item.id;
   store.set({
     view: "chat",
     subagentView: null,
     loadingSession: item.id,
-    chat: sessionListToChat(item),
+    chat: { ...sessionListToChat(item), ...(keepRevert && previous.revert ? { revert: previous.revert } : {}) },
   });
   try {
     const info = await api.LoadSession({
@@ -587,6 +589,35 @@ export async function revertMessage(ref: MessageRef): Promise<void> {
       "success",
       `Reverted ${res.removed} message${res.removed === 1 ? "" : "s"}`,
     );
+  } catch (err) {
+    store.toast("error", errorText(err));
+  }
+}
+
+export async function undoRevert(snapshotId: string | undefined): Promise<void> {
+  const chat = store.get().chat;
+  if (!chat.peggId || !snapshotId) return;
+  if (chat.running) {
+    store.toast("warn", "Wait for Pegg to finish before undoing the revert.");
+    return;
+  }
+  try {
+    await api.UndoRevertSession(chat.peggId, snapshotId);
+    store.setChat((c) => ({ ...c, revert: undefined }));
+    const item = store.get().sessions.find((s) => s.id === chat.peggId);
+    if (item) await openSession(item);
+    else {
+      await openSession({
+        id: chat.peggId,
+        title: chat.title,
+        projectDir: chat.cwd ?? store.get().workspace,
+        mode: chat.mode,
+        provider: chat.provider,
+        model: chat.model,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      });
+    }
   } catch (err) {
     store.toast("error", errorText(err));
   }
@@ -941,8 +972,14 @@ export function handleUpdates(
     return;
   }
   if (sessionId !== chat.acpId && sessionId !== chat.peggId) return;
+  const historyUpdate = (u: SessionUpdate) =>
+    u.sessionUpdate === "agent_message_chunk" ||
+    u.sessionUpdate === "user_message_chunk" ||
+    u.sessionUpdate === "agent_thought_chunk" ||
+    u.sessionUpdate === "tool_call" ||
+    u.sessionUpdate === "tool_call_update";
   const isHistory = (u: SessionUpdate) =>
-    u._meta?.["com.pegg/historyPage"] === true || chat.loading;
+    u._meta?.["com.pegg/historyPage"] === true || (chat.loading && historyUpdate(u));
   const history = updates.filter(isHistory);
   const live = updates.filter((u) => !isHistory(u));
   store.setChat((c) => {

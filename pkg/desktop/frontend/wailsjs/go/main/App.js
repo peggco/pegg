@@ -426,6 +426,10 @@ export function TogglePluginSettings(arg1) {
   return window['go']['main']['App']['TogglePluginSettings'](arg1);
 }
 
+export function UndoRevertSession(arg1, arg2) {
+  return window['go']['main']['App']['UndoRevertSession'](arg1, arg2);
+}
+
 export function UpdateCatalogPlugin(arg1, arg2) {
   return window['go']['main']['App']['UpdateCatalogPlugin'](arg1, arg2);
 }
