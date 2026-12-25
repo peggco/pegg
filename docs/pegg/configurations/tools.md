@@ -217,8 +217,10 @@ performs a partial update. Dependencies are stored and displayed but not enforce
 Sessions run in one of three modes: `build`, `plan`, or `auto`. In `auto` (the
 default) the agent may enter and leave plan mode itself using the tools below.
 In `plan` the plan-mode reminder is attached and writes are restricted to
-`.pegg/plans` for the whole session. In `build` no reminder is attached. The
-plan tools are only exposed to the model in `auto` mode.
+`.pegg/plans` for the whole session. In `build` no plan-mode reminder is
+attached; the agent gets a build-mode directive to implement directly, and
+writes are unrestricted. The plan tools are only exposed to the model in `auto`
+mode, and their execution is rejected outside `auto`.
 
 ### `enterplanmode`
 

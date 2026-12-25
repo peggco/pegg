@@ -1172,6 +1172,39 @@ func TestRunInjectsAttachedReminderEveryIteration(t *testing.T) {
 	}
 }
 
+func TestModePromptInjectedEachIterationAndPlanReminderSuppressedInBuild(t *testing.T) {
+	base, prov := newTestAgent(t, WithModePrompt(func(m Mode) string {
+		if m == ModeBuild {
+			return "BUILD MODE DIRECTIVE"
+		}
+		return ""
+	}))
+	rec := &recordingProvider{Provider: base.Provider}
+	base.Provider = rec
+	base.SetMode(ModeBuild)
+	base.AttachReminder(reminder.New("plan_mode", "STALE PLAN MODE"))
+
+	prov.responses = []mockResponse{{content: "first"}, {content: "second"}}
+	res, err := base.Run(context.Background(), "implement it")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rec.reqs) != 1 {
+		t.Fatalf("requests = %d, want 1", len(rec.reqs))
+	}
+	last := rec.reqs[0].Messages[len(rec.reqs[0].Messages)-1]
+	content := fmt.Sprint(last.Content)
+	if !strings.Contains(content, "BUILD MODE DIRECTIVE") {
+		t.Fatalf("build request missing mode directive: %+v", last)
+	}
+	if strings.Contains(content, "STALE PLAN MODE") {
+		t.Fatalf("build request still injected plan reminder: %+v", last)
+	}
+	if strings.Contains(fmt.Sprint(res.History), "BUILD MODE DIRECTIVE") {
+		t.Fatalf("history must not contain the ephemeral mode directive")
+	}
+}
+
 func TestDetachReminderStopsInjection(t *testing.T) {
 	base, prov := newTestAgent(t)
 	base.AttachReminder(reminder.New("plan_mode", "PLAN MODE ACTIVE"))

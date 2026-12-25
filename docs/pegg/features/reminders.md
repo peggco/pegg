@@ -33,6 +33,12 @@ Reminders work for **every agent in the system** — the orchestrator, subagents
 and helper agents alike. They are registered globally at startup and driven by
 the shared event bus, so no per-agent configuration is required.
 
+Session modes also inject per-request reminders: `plan` attaches the standing
+plan-mode reminder and restricts writes to `.pegg/plans`; `build` injects a
+build-mode directive telling the agent to implement directly and never reuses a
+stale plan-mode reminder. Switching to `build` also clears any write restriction
+left by `plan`.
+
 ## Usage reminder
 
 The usage reminder tracks two things per agent while it runs:
