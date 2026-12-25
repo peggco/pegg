@@ -118,6 +118,7 @@ func (a *App) resetTranscriptsLocked() {
 	a.taskByAgent = make(map[string]*taskLink)
 	a.loadedFloor = 0
 	a.chat.Clear()
+	a.refreshActiveWorkLocked()
 }
 
 func (a *App) ownsAgentLocked(agentID, parentID string) bool {

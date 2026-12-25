@@ -29,9 +29,15 @@ terminal, or explicitly with `pegg tui`.
 - **Attachment bar** — appears only when files are attached.
 - **Input editor** — up to 6 rows tall, with inline chips for skills, mentions, and
   long pasted text.
-- **Status bar** — a running indicator (`●`), the active model as
-  `name/provider`, reasoning effort when set, the current session mode chip
-  (`build`/`plan`/`auto`), context usage, session cost, and a `Ctrl+P` hint.
+- **Status bar** — a running loader, the active model as `name/provider`, reasoning
+  effort when set, active subagent and shell counts (for example
+  `2 subagents · 1 shell`), the current session mode chip (`build`/`plan`/`auto`),
+  context usage, session cost, and a `Ctrl+P` hint. Active work stays visible whether
+  the main agent is running or idle, including background tasks; finished work is
+  never listed. Click the active-work text to open the centered **Active work**
+  modal: shells show their full command, open a live streaming output view, and
+  tasks show the subagent name plus current tool activity and open the existing
+  subagent transcript.
 - **Hint line** — transient errors and the `Press Esc to interrupt` hint.
 
 ## Global keys

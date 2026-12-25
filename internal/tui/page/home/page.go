@@ -292,6 +292,9 @@ func (p *Page) HandleClick(x, y, w, h int) bool {
 }
 
 func (p *Page) HandleMouse(x, y, w, h int, buttons tcell.ButtonMask) bool {
+	if buttons&tcell.ButtonPrimary != 0 && p.status.HandleClick(x, y) {
+		return true
+	}
 	if buttons&tcell.ButtonPrimary != 0 && p.voiceHit.Width > 0 &&
 		x >= p.voiceHit.Left && x < p.voiceHit.Right() &&
 		y >= p.voiceHit.Top && y < p.voiceHit.Bottom() {
