@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUp, ChevronDown, ChevronLeft, FileCode2, Image as ImageIcon, Mic, Paperclip, X } from 'lucide-react';
+import { ArrowUp, ChevronDown, ChevronLeft, FileCode2, Image as ImageIcon, Mic, Paperclip, Search, X } from 'lucide-react';
 import { api } from '../lib/bridge';
 import {
   adjacentChip,
@@ -43,7 +43,7 @@ import {
 import { store, useStore } from '../state/store';
 import { useT } from '../lib/i18n';
 import { ActiveWork } from './ActiveWork';
-import type { Attachment, HubSkill, PromptAttachment } from '../types';
+import type { Attachment, HubSkill, ModelEntry, PromptAttachment } from '../types';
 
 type Menu = 'mode' | 'model' | null;
 
@@ -131,6 +131,9 @@ export function Composer({
   const [dragging, setDragging] = useState(false);
   const [menu, setMenu] = useState<Menu>(null);
   const [modelProvider, setModelProvider] = useState<string | null>(null);
+  const [modelSearch, setModelSearch] = useState('');
+  const [modelSearchOpen, setModelSearchOpen] = useState(false);
+  const [modelSearchIndex, setModelSearchIndex] = useState(0);
   const [openQueueId, setOpenQueueId] = useState<string | null>(null);
   const [showAllQueueActions, setShowAllQueueActions] = useState(false);
   const [slashIndex, setSlashIndex] = useState(0);
@@ -145,6 +148,7 @@ export function Composer({
   const composingRef = useRef(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const queueStripRef = useRef<HTMLDivElement>(null);
+  const modelSearchRef = useRef<HTMLInputElement>(null);
   const mentionRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const slashRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const historyRef = useRef<PromptHistory>(createPromptHistory());
@@ -433,8 +437,40 @@ export function Composer({
   }, [menu]);
 
   useEffect(() => {
-    if (menu !== 'model') setModelProvider(null);
+    if (menu !== 'model') {
+      setModelProvider(null);
+      setModelSearch('');
+      setModelSearchOpen(false);
+      setModelSearchIndex(0);
+    }
   }, [menu]);
+
+  useEffect(() => {
+    if (menu !== 'model' || !models.length) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.repeat || event.isComposing) return;
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target;
+      if (target instanceof Element && target.closest('.popover-search')) return;
+      if (event.key.length !== 1) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setModelSearchOpen(true);
+      setModelSearchIndex(0);
+      setModelSearch((current) => current + event.key);
+      requestAnimationFrame(() => modelSearchRef.current?.focus());
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [menu, models.length]);
+
+  useEffect(() => {
+    if (!modelSearchOpen) return;
+    rootRef.current
+      ?.querySelector('.popover')
+      ?.querySelector('.popover-item.active')
+      ?.scrollIntoView({ block: 'nearest' });
+  }, [modelSearchOpen, modelSearchIndex, modelSearch]);
 
   useEffect(() => {
     if (queue.length === 0) setShowAllQueueActions(false);
@@ -683,6 +719,63 @@ export function Composer({
   const currentModelLabel = model || t('composer.model');
   const modeLabel = t(MODES.find((m) => m.id === mode)?.labelKey ?? 'composer.auto');
   const showProviderSuffix = Boolean(provider) && modelProviders.length > 1;
+  const searchResults = useMemo(() => {
+    const query = modelSearch.trim().toLowerCase();
+    if (!query) return [];
+    return models.filter((entry) => {
+      const id = entry.model.id.toLowerCase();
+      const name = (entry.model.name ?? '').toLowerCase();
+      return id.includes(query) || name.includes(query);
+    });
+  }, [models, modelSearch]);
+  const allModelsSorted = useMemo(() => {
+    const label = (entry: ModelEntry) => (entry.model.name || entry.model.id).toLowerCase();
+    return [...models].sort((a, b) => label(a).localeCompare(label(b)));
+  }, [models]);
+  const searchList = modelSearch.trim() ? searchResults : allModelsSorted;
+
+  const openModelSearch = () => {
+    setModelSearchOpen(true);
+    setModelSearchIndex(0);
+    requestAnimationFrame(() => modelSearchRef.current?.focus());
+  };
+
+  const selectModelEntry = (entry: ModelEntry) => {
+    setMenu(null);
+    setModelProvider(null);
+    setModelSearch('');
+    setModelSearchOpen(false);
+    setModelSearchIndex(0);
+    void changeModel(entry.provider, entry.model.id);
+  };
+
+  const onSearchKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const count = searchList.length;
+      if (!count) return;
+      const delta = event.key === 'ArrowDown' ? 1 : -1;
+      setModelSearchIndex((current) => (current + delta + count) % count);
+      return;
+    }
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      const pick = searchList[modelSearchIndex] ?? searchList[0];
+      if (pick) selectModelEntry(pick);
+      return;
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      if (modelSearch) {
+        setModelSearch('');
+        setModelSearchIndex(0);
+        return;
+      }
+      setModelSearchOpen(false);
+      setMenu(null);
+    }
+  };
 
   return (
     <>
@@ -992,9 +1085,61 @@ export function Composer({
                     {t('composer.noModels')}
                   </div>
                 </>
+              ) : modelSearchOpen ? (
+                <>
+                  <div className="popover-search">
+                    <Search size={13} />
+                    <input
+                      ref={modelSearchRef}
+                      value={modelSearch}
+                      placeholder={t('composer.searchModels')}
+                      onChange={(event) => {
+                        setModelSearch(event.target.value);
+                        setModelSearchIndex(0);
+                      }}
+                      onKeyDown={onSearchKeyDown}
+                    />
+                    {modelSearch ? (
+                      <button
+                        type="button"
+                        className="popover-search-clear"
+                        aria-label={t('composer.clearSearch')}
+                        onClick={() => {
+                          setModelSearch('');
+                          setModelSearchIndex(0);
+                          modelSearchRef.current?.focus();
+                        }}
+                      >
+                        <X size={12} />
+                      </button>
+                    ) : null}
+                  </div>
+                  {searchList.map((entry, index) => (
+                    <button
+                      key={`${entry.provider}-${entry.model.id}`}
+                      className={`popover-item${index === modelSearchIndex ? ' active' : ''}`}
+                      onMouseEnter={() => setModelSearchIndex(index)}
+                      onClick={() => selectModelEntry(entry)}
+                    >
+                      <span>{entry.model.name || entry.model.id}</span>
+                      <span className="model-id">{entry.provider}</span>
+                    </button>
+                  ))}
+                </>
               ) : modelProviders.length > 1 && modelProvider === null ? (
                 <>
-                  <div className="popover-label">{t('composer.providers')}</div>
+                  <div className="popover-head upper">
+                    <span className="popover-title">{t('composer.providers')}</span>
+                    <button
+                      type="button"
+                      className="popover-search-btn"
+                      aria-label={t('composer.search')}
+                      title={t('composer.search')}
+                      onClick={openModelSearch}
+                    >
+                      <Search size={13} />
+                    </button>
+                  </div>
                   {modelProviders.map((entry) => (
                     <button
                       key={entry.name}
@@ -1010,7 +1155,7 @@ export function Composer({
                 </>
               ) : (
                 <>
-                  <div className="popover-label popover-head">
+                  <div className="popover-head">
                     {modelProviders.length > 1 ? (
                       <button
                         type="button"
@@ -1022,7 +1167,16 @@ export function Composer({
                         <ChevronLeft size={13} />
                       </button>
                     ) : null}
-                    <span>{modelProvider ?? t('composer.model')}</span>
+                    <span className="popover-title">{modelProvider ?? t('composer.model')}</span>
+                    <button
+                      type="button"
+                      className="popover-search-btn"
+                      aria-label={t('composer.search')}
+                      title={t('composer.search')}
+                      onClick={openModelSearch}
+                    >
+                      <Search size={13} />
+                    </button>
                   </div>
                   {visibleModels.map((entry) => {
                     const id = entry.model.id;
@@ -1032,11 +1186,7 @@ export function Composer({
                       <button
                         key={`${entry.provider}-${id}`}
                         className={`popover-item${active ? ' active' : ''}`}
-                        onClick={() => {
-                          setMenu(null);
-                          setModelProvider(null);
-                          void changeModel(entry.provider, id);
-                        }}
+                        onClick={() => selectModelEntry(entry)}
                       >
                         <span>{label}</span>
                         {active ? <span className="check">✓</span> : null}
