@@ -374,6 +374,9 @@ Metadata can also be declared directly in `pegg.json` — see
 discovered one, and a provider without a reachable `/models` endpoint still
 works with the declared catalogue.
 
+Models whose id or name contains `jev`, `clef`, or `decision` are treated as
+decision models and excluded from LLM model lists.
+
 ### Output token budget
 
 The request's output budget comes from the model's `max_output_tokens`. When the
