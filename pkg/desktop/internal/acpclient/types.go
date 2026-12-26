@@ -195,17 +195,70 @@ type SessionConfigOption struct {
 	Options      any    `json:"options,omitempty"`
 }
 
+type AttachmentInfo struct {
+	Name      string `json:"name,omitempty"`
+	MediaType string `json:"mediaType,omitempty"`
+	Type      string `json:"type,omitempty"`
+	Size      int64  `json:"size,omitempty"`
+	Path      string `json:"path,omitempty"`
+}
+
+type QueueItem struct {
+	ID          string           `json:"id"`
+	Text        string           `json:"text"`
+	Attachments []AttachmentInfo `json:"attachments,omitempty"`
+	CreatedAt   string           `json:"createdAt,omitempty"`
+}
+
+type QueueAttachment struct {
+	Name      string `json:"name"`
+	MediaType string `json:"mediaType,omitempty"`
+	Type      string `json:"type,omitempty"`
+	Size      int64  `json:"size,omitempty"`
+	Path      string `json:"path,omitempty"`
+	Data      string `json:"data,omitempty"`
+	Text      string `json:"text,omitempty"`
+}
+
+type SessionQueueParams struct {
+	SessionID string         `json:"sessionId"`
+	ID        string         `json:"id,omitempty"`
+	Prompt    []ContentBlock `json:"prompt,omitempty"`
+}
+
+type SessionQueueItem struct {
+	ID          string            `json:"id"`
+	Text        string            `json:"text"`
+	Attachments []QueueAttachment `json:"attachments,omitempty"`
+}
+
+type SessionQueueAddResult struct {
+	Item  *QueueItem  `json:"item,omitempty"`
+	Queue []QueueItem `json:"queue,omitempty"`
+}
+
+type SessionQueueListResult struct {
+	Queue []QueueItem `json:"queue,omitempty"`
+}
+
+type SessionQueueRemoveResult struct {
+	Item  *SessionQueueItem `json:"item,omitempty"`
+	Queue []QueueItem       `json:"queue,omitempty"`
+}
+
 type SessionNewResult struct {
 	Meta          Meta                  `json:"_meta,omitempty"`
 	SessionID     string                `json:"sessionId"`
 	Modes         *SessionModeState     `json:"modes,omitempty"`
 	ConfigOptions []SessionConfigOption `json:"configOptions,omitempty"`
+	Queue         []QueueItem           `json:"queue,omitempty"`
 }
 
 type SessionStateResult struct {
 	Meta          Meta                  `json:"_meta,omitempty"`
 	Modes         *SessionModeState     `json:"modes,omitempty"`
 	ConfigOptions []SessionConfigOption `json:"configOptions,omitempty"`
+	Queue         []QueueItem           `json:"queue,omitempty"`
 }
 
 type SlashCommand struct {

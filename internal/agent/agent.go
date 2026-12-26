@@ -70,6 +70,9 @@ type Agent struct {
 	notificationsMu      sync.Mutex
 	streamMu             sync.Mutex
 
+	injectedMu sync.Mutex
+	injected   []injectedUserMessage
+
 	modeMu         sync.RWMutex
 	mode           Mode
 	modeController ModeController
@@ -362,6 +365,34 @@ func (a *Agent) QueueNotification(r reminder.Reminder) {
 	a.notificationsMu.Lock()
 	defer a.notificationsMu.Unlock()
 	a.pendingNotifications = append(a.pendingNotifications, r)
+}
+
+type injectedUserMessage struct {
+	Text        string
+	Attachments []llm.Attachment
+}
+
+func (a *Agent) InjectUserMessage(text string, attachments []llm.Attachment) {
+	a.injectedMu.Lock()
+	defer a.injectedMu.Unlock()
+	a.injected = append(a.injected, injectedUserMessage{Text: text, Attachments: attachments})
+}
+
+func (a *Agent) HasInjectedUserMessages() bool {
+	a.injectedMu.Lock()
+	defer a.injectedMu.Unlock()
+	return len(a.injected) > 0
+}
+
+func (a *Agent) drainInjectedUserMessages() []injectedUserMessage {
+	a.injectedMu.Lock()
+	defer a.injectedMu.Unlock()
+	if len(a.injected) == 0 {
+		return nil
+	}
+	out := a.injected
+	a.injected = nil
+	return out
 }
 
 func (a *Agent) QueueDisplayNotification(r reminder.Reminder) {

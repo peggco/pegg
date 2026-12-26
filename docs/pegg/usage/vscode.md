@@ -129,7 +129,18 @@ The sidebar chat supports:
 | Send | Enter or the send arrow |
 | New line | Shift+Enter |
 | Recall a prompt | Up when the composer is empty |
+| Queue a message | Enter or the send arrow while the agent is running |
+| Send now / Cancel queued | Click a queued message above the composer |
 | Stop | Stop button while the agent is running |
+
+Messages sent while the agent is running appear in a queue above the composer
+instead of being ignored. Click a queued message and choose **Send now** to inject
+it into the running agent at the next step boundary, or **Cancel & edit** to return
+it (with its attachments) to the composer. Press `Alt+Q` to open those actions for
+every queued message from the keyboard, then use `Left`/`Right` to switch between
+**Send now** and **Cancel & edit** and `Enter` to confirm. Multiple queued messages
+run in order as
+each run finishes, and the queue is shared live with other clients.
 
 `@` mentions and `/` skills are inline, with keyboard navigation:
 

@@ -30,11 +30,13 @@ import { slashToken } from '../lib/slash';
 import {
   attachFiles,
   cancelPrompt,
+  cancelQueued,
   changeMode,
   changeModel,
   errorText,
   installHubSkill,
   loadModels,
+  queueSendNow,
   sendPrompt,
   toggleRecording,
 } from '../state/actions';
@@ -81,6 +83,19 @@ function toPromptAttachment(att: Attachment): PromptAttachment {
   };
 }
 
+function moveQueueActionFocus(event: React.KeyboardEvent<HTMLDivElement>) {
+  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+  const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('.queue-action'));
+  if (!buttons.length) return;
+  const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+  if (index < 0) return;
+  const delta = event.key === 'ArrowRight' ? 1 : -1;
+  const next = (index + delta + buttons.length) % buttons.length;
+  event.preventDefault();
+  event.stopPropagation();
+  buttons[next]?.focus();
+}
+
 export function Composer({
   autoFocus = false,
   compact = false,
@@ -91,6 +106,7 @@ export function Composer({
   placeholder?: string;
 }) {
   const running = useStore((s) => s.chat.running);
+  const queue = useStore((s) => s.chat.queue);
   const mode = useStore((s) => s.chat.mode);
   const provider = useStore((s) => s.chat.provider);
   const model = useStore((s) => s.chat.model);
@@ -114,6 +130,8 @@ export function Composer({
   const [focused, setFocused] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [menu, setMenu] = useState<Menu>(null);
+  const [openQueueId, setOpenQueueId] = useState<string | null>(null);
+  const [showAllQueueActions, setShowAllQueueActions] = useState(false);
   const [slashIndex, setSlashIndex] = useState(0);
   const [dismissed, setDismissed] = useState<{ start: number; query: string } | null>(null);
   const [remoteSkills, setRemoteSkills] = useState<HubSkill[]>([]);
@@ -125,6 +143,7 @@ export function Composer({
   const editorRef = useRef<HTMLDivElement>(null);
   const composingRef = useRef(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  const queueStripRef = useRef<HTMLDivElement>(null);
   const mentionRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const slashRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const historyRef = useRef<PromptHistory>(createPromptHistory());
@@ -377,13 +396,29 @@ export function Composer({
       focusRange(endRange(el));
       sync();
     };
+    const onQueueRestore = (event: Event) => {
+      const detail = (event as CustomEvent<{ text?: string; attachments?: Attachment[] }>).detail;
+      if (!detail) return;
+      const el = editorRef.current;
+      if (el && detail.text !== undefined) {
+        setEditorText(el, detail.text);
+        el.focus();
+        focusRange(endRange(el));
+      }
+      if (detail.attachments?.length) {
+        setAttachments((prev) => [...prev, ...(detail.attachments ?? [])].slice(0, 8));
+      }
+      sync();
+    };
     window.addEventListener('pegg:transcript', onTranscript);
     window.addEventListener('pegg:attachments', onAttachments);
     window.addEventListener('pegg:composer-text', onComposerText);
+    window.addEventListener('pegg:queue-restore', onQueueRestore);
     return () => {
       window.removeEventListener('pegg:transcript', onTranscript);
       window.removeEventListener('pegg:attachments', onAttachments);
       window.removeEventListener('pegg:composer-text', onComposerText);
+      window.removeEventListener('pegg:queue-restore', onQueueRestore);
     };
   }, []);
 
@@ -396,13 +431,50 @@ export function Composer({
     return () => window.removeEventListener('mousedown', close);
   }, [menu]);
 
+  useEffect(() => {
+    if (queue.length === 0) setShowAllQueueActions(false);
+  }, [queue.length]);
+
+  useEffect(() => {
+    setOpenQueueId(null);
+    setShowAllQueueActions(false);
+  }, [chatSession]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.repeat) return;
+      if (
+        event.altKey &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.shiftKey &&
+        (event.code === 'KeyQ' || event.key.toLowerCase() === 'q')
+      ) {
+        if (queue.length === 0) return;
+        event.preventDefault();
+        event.stopPropagation();
+        setShowAllQueueActions((value) => !value);
+        return;
+      }
+      if (event.key === 'Escape' && showAllQueueActions) {
+        event.preventDefault();
+        event.stopPropagation();
+        setShowAllQueueActions(false);
+        editorRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [queue.length, showAllQueueActions]);
+
+  useEffect(() => {
+    if (!showAllQueueActions) return;
+    queueStripRef.current?.querySelector<HTMLButtonElement>('.queue-action')?.focus();
+  }, [showAllQueueActions]);
+
   const canSend = Boolean(text.trim() || chipCount > 0 || attachments.length);
 
   const submit = () => {
-    if (running) {
-      void cancelPrompt();
-      return;
-    }
     const el = editorRef.current;
     if (!el || hubBusy) return;
     const value = promptText(el).trim();
@@ -594,9 +666,75 @@ export function Composer({
   const modeLabel = t(MODES.find((m) => m.id === mode)?.labelKey ?? 'composer.auto');
 
   return (
-    <div
-      ref={rootRef}
-      className={`composer${focused ? ' focused' : ''}${dragging ? ' dragging' : ''}`}
+    <>
+      {queue.length ? (
+        <div className="queue-strip" role="list" aria-label="Queued messages" ref={queueStripRef}>
+          <div className="queue-head" role="presentation">
+            <span className="queue-title">Queued ({queue.length})</span>
+            <span className="queue-hint">Alt+Q</span>
+          </div>
+          {queue.map((item, index) => {
+            const open = showAllQueueActions || openQueueId === item.id;
+            const label =
+              item.text.trim() ||
+              item.attachments?.map((att) => att.name).join(', ') ||
+              'Attachment';
+            const files = item.attachments?.length ?? 0;
+            return (
+              <div className={`queue-item${open ? ' open' : ''}`} key={item.id} role="listitem">
+                <button
+                  className="queue-item-main"
+                  title={label}
+                  aria-expanded={open}
+                  onClick={() => {
+                    if (showAllQueueActions) {
+                      setShowAllQueueActions(false);
+                      setOpenQueueId(null);
+                      return;
+                    }
+                    setOpenQueueId(open ? null : item.id);
+                  }}
+                >
+                  <span className="queue-index">{index + 1}</span>
+                  <span className="queue-text">{label}</span>
+                  {files > 0 ? (
+                    <span className="queue-attachments">
+                      {files} file{files > 1 ? 's' : ''}
+                    </span>
+                  ) : null}
+                </button>
+                {open ? (
+                  <div className="queue-actions" onKeyDown={moveQueueActionFocus}>
+                    <button
+                      className="queue-action"
+                      onClick={() => {
+                        setOpenQueueId(null);
+                        setShowAllQueueActions(false);
+                        void queueSendNow(item.id);
+                      }}
+                    >
+                      Send now
+                    </button>
+                    <button
+                      className="queue-action danger"
+                      onClick={() => {
+                        setOpenQueueId(null);
+                        setShowAllQueueActions(false);
+                        void cancelQueued(item.id);
+                      }}
+                    >
+                      Cancel &amp; edit
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
+      <div
+        ref={rootRef}
+        className={`composer${focused ? ' focused' : ''}${dragging ? ' dragging' : ''}`}
       onDragOver={(event) => {
         event.preventDefault();
         setDragging(true);
@@ -857,11 +995,21 @@ export function Composer({
           <Mic size={16} />
         </button>
 
+        {running && canSend ? (
+          <button
+            className="send-btn"
+            aria-label="Queue message"
+            onClick={submit}
+            title="Queue message"
+          >
+            <ArrowUp size={17} />
+          </button>
+        ) : null}
         <button
           className={`send-btn${running ? ' stop' : ''}`}
           disabled={!running && !canSend}
           aria-label={running ? t('composer.stop') : t('composer.send')}
-          onClick={submit}
+          onClick={running ? () => void cancelPrompt() : submit}
           title={running ? t('composer.stop') : t('composer.send')}
         >
           {running ? (
@@ -880,5 +1028,6 @@ export function Composer({
         </button>
       </div>
     </div>
+    </>
   );
 }

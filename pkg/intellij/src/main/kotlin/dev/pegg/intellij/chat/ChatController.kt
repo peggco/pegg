@@ -30,6 +30,9 @@ import dev.pegg.intellij.acp.SessionForkResult
 import dev.pegg.intellij.acp.SessionListItem
 import dev.pegg.intellij.acp.SessionListResult
 import dev.pegg.intellij.acp.SessionNewResult
+import dev.pegg.intellij.acp.SessionQueueAddResult
+import dev.pegg.intellij.acp.SessionQueueListResult
+import dev.pegg.intellij.acp.SessionQueueRemoveResult
 import dev.pegg.intellij.acp.SessionStateResult
 import dev.pegg.intellij.acp.SessionUpdate
 import dev.pegg.intellij.acp.SkillInstallResult
@@ -200,6 +203,7 @@ class ChatController(
                 state.model = result.model
                 state.permissionMode = result.permissionMode
                 state.title = "New session"
+                state.queue = (result.queue ?: emptyList()).toMutableList()
                 if (legacyStreaming) {
                     ChatStateOps.addNotice(
                         state,
@@ -268,6 +272,7 @@ class ChatController(
             state.mode = meta?.mode ?: history?.mode ?: state.mode
             state.historyOldestSeq = history?.oldestSeq ?: 0
             state.historyHasMore = history?.hasMore ?: false
+            state.queue = (history?.queue ?: emptyList()).toMutableList()
             val usage = meta?.usage
             if (usage != null) {
                 state.usage = UsageState(
@@ -343,34 +348,20 @@ class ChatController(
         ensureSession()
         val selected = attachments ?: state.composerAttachments
         if (text.isBlank() && selected.isEmpty()) return
+        if (state.running) {
+            enqueuePrompt(text, context, selected, includeActiveContext)
+            return
+        }
         val settings = PeggSettings.getInstance().state
         val display = text.trim()
         synchronized(stateLock) {
-            if (state.running) throw IllegalStateException("Pegg is already working.")
             ChatStateOps.appendUser(state, display, attachmentInfos(selected))
             state.running = true
             state.error = null
         }
         emitState()
 
-        val blocks = mutableListOf<ContentBlock>()
-        val promptParts = mutableListOf<String>()
-        if (text.isNotBlank()) promptParts.add(text)
-        val activeContext = context ?: if (includeActiveContext) {
-            runCatching { ContextBuilder.activeContext(project) }.getOrDefault("")
-        } else {
-            ""
-        }
-        if (activeContext.isNotBlank()) promptParts.add(activeContext)
-        if (promptParts.isNotEmpty()) blocks.add(ContentBlock("text", text = promptParts.joinToString("\n\n")))
-        for (attachment in selected) {
-            runCatching { Attachments.attachmentToBlock(attachment) }
-                .onSuccess { block -> if (block != null) blocks.add(block) }
-                .onFailure {
-                    PeggLog.warn("Failed to attach file ${attachment.name}: ${it.message}")
-                    blocks.add(ContentBlock("text", text = "[Could not read attachment ${attachment.name}]"))
-                }
-        }
+        val blocks = buildPromptBlocks(text, context, selected, includeActiveContext)
         synchronized(stateLock) { ChatStateOps.clearAttachments(state) }
         emitState()
 
@@ -401,6 +392,111 @@ class ChatController(
             emitState()
             throw e
         }
+    }
+
+    private fun buildPromptBlocks(
+        text: String,
+        context: String?,
+        selected: List<dev.pegg.intellij.acp.ComposerAttachment>,
+        includeActiveContext: Boolean,
+    ): List<ContentBlock> {
+        val blocks = mutableListOf<ContentBlock>()
+        val promptParts = mutableListOf<String>()
+        if (text.isNotBlank()) promptParts.add(text)
+        val activeContext = context ?: if (includeActiveContext) {
+            runCatching { ContextBuilder.activeContext(project) }.getOrDefault("")
+        } else {
+            ""
+        }
+        if (activeContext.isNotBlank()) promptParts.add(activeContext)
+        if (promptParts.isNotEmpty()) blocks.add(ContentBlock("text", text = promptParts.joinToString("\n\n")))
+        for (attachment in selected) {
+            runCatching { Attachments.attachmentToBlock(attachment) }
+                .onSuccess { block -> if (block != null) blocks.add(block) }
+                .onFailure {
+                    PeggLog.warn("Failed to attach file ${attachment.name}: ${it.message}")
+                    blocks.add(ContentBlock("text", text = "[Could not read attachment ${attachment.name}]"))
+                }
+        }
+        return blocks
+    }
+
+    private fun promptJson(blocks: List<ContentBlock>): JsonArray =
+        JsonArray(blocks.map { ACP_JSON.encodeToJsonElement(ContentBlock.serializer(), it) })
+
+    private suspend fun enqueuePrompt(
+        text: String,
+        context: String?,
+        selected: List<dev.pegg.intellij.acp.ComposerAttachment>,
+        includeActiveContext: Boolean,
+    ) {
+        val blocks = buildPromptBlocks(text, context, selected, includeActiveContext)
+        if (blocks.isEmpty()) return
+        val result = request<SessionQueueAddResult>(
+            "_pegg/session/queue/add",
+            buildJsonObject {
+                put("sessionId", state.acpSessionId ?: "")
+                put("prompt", promptJson(blocks))
+            },
+            60_000,
+        )
+        synchronized(stateLock) {
+            ChatStateOps.clearAttachments(state)
+            state.queue = (result.queue ?: emptyList()).toMutableList()
+        }
+        emitState()
+    }
+
+    suspend fun queueSendNow(id: String) {
+        ensureSession()
+        val result = request<SessionQueueListResult>(
+            "_pegg/session/queue/send_now",
+            buildJsonObject {
+                put("sessionId", state.acpSessionId ?: "")
+                put("id", id)
+            },
+            60_000,
+        )
+        synchronized(stateLock) {
+            state.queue = (result.queue ?: emptyList()).toMutableList()
+        }
+        emitState()
+    }
+
+    suspend fun cancelQueued(id: String) {
+        ensureSession()
+        val result = request<SessionQueueRemoveResult>(
+            "_pegg/session/queue/remove",
+            buildJsonObject {
+                put("sessionId", state.acpSessionId ?: "")
+                put("id", id)
+            },
+            60_000,
+        )
+        val item = result.item
+        synchronized(stateLock) {
+            state.queue = (result.queue ?: emptyList()).toMutableList()
+            if (item != null) {
+                for (att in item.attachments.orEmpty()) {
+                    ChatStateOps.addAttachment(
+                        state,
+                        dev.pegg.intellij.acp.ComposerAttachment(
+                            id = "att-${System.currentTimeMillis()}-${(0..9999).random()}",
+                            name = att.name.ifBlank { "attachment" },
+                            mediaType = att.mediaType ?: "application/octet-stream",
+                            size = att.size,
+                            path = att.path,
+                            data = att.data,
+                            text = att.text,
+                        ),
+                    )
+                }
+            }
+        }
+        if (!item?.text.isNullOrEmpty()) {
+            composerTextListeners.forEach { it(item!!.text) }
+        }
+        emitState()
     }
 
     suspend fun cancel() {

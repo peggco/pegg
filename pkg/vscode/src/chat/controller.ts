@@ -22,6 +22,8 @@ import {
   SessionNewResult,
   SessionStateResult,
   SessionUpdate,
+  QueueAttachment,
+  QueueItem,
   TerminalCreateParams,
   TerminalExitStatus,
   TerminalIdParams,
@@ -73,6 +75,24 @@ export interface PromptOptions {
   context?: string;
   attachments?: ComposerAttachment[];
   includeActiveContext?: boolean;
+}
+
+interface QueueRestoreItem {
+  id: string;
+  text: string;
+  attachments?: QueueAttachment[];
+}
+
+function queueAttachmentToComposer(att: QueueAttachment): ComposerAttachment {
+  return {
+    id: `att-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    name: att.name || 'attachment',
+    mediaType: att.mediaType || 'application/octet-stream',
+    size: att.size,
+    path: att.path,
+    data: att.data,
+    text: att.text,
+  };
 }
 
 const HISTORY_PAGE_SIZE = 100;
@@ -195,12 +215,14 @@ export class ChatController extends EventEmitter {
     };
     this.emitState();
     this.loadingSession = true;
+    let loadedQueue: QueueItem[] | undefined;
     try {
       const history = await this.client!.request<SessionStateResult>(
         'session/load',
         { sessionId: peggSessionId, cwd: root, historyLimit: HISTORY_PAGE_SIZE },
         60000,
       );
+      loadedQueue = history?.queue;
       const meta = history?._meta ?? {};
       this.state = {
         ...this.state,
@@ -218,6 +240,7 @@ export class ChatController extends EventEmitter {
       provider: meta?.provider,
       model: meta?.model,
       mode: (meta?.mode as SessionMode) || this.state.mode,
+      queue: loadedQueue ?? this.state.queue,
       usage: meta?.usage
         ? {
             used: meta.usage.total_tokens ?? 0,
@@ -276,9 +299,12 @@ export class ChatController extends EventEmitter {
 
   async sendPrompt(text: string, options: PromptOptions = {}): Promise<void> {
     await this.ensureSession();
-    if (this.state.running) throw new Error('Pegg is already working.');
     const attachments = options.attachments ?? this.state.composerAttachments;
     if (!text.trim() && !attachments.length) return;
+    if (this.state.running) {
+      await this.enqueuePrompt(text, { ...options, attachments });
+      return;
+    }
 
     const cfg = getConfig();
     const display = text.trim();
@@ -286,22 +312,7 @@ export class ChatController extends EventEmitter {
     this.state = { ...this.state, running: true, error: undefined };
     this.emitState();
 
-    const blocks: ContentBlock[] = [];
-    const promptParts: string[] = [];
-    if (text.trim()) promptParts.push(text);
-    const context = options.context ?? (options.includeActiveContext === false ? '' : activeContext());
-    if (context) promptParts.push(context);
-    if (promptParts.length > 0) blocks.push(contentText(promptParts.join('\n\n')));
-
-    for (const attachment of attachments) {
-      try {
-        const block = await attachmentToBlock(attachment);
-        if (block) blocks.push(block);
-      } catch (err) {
-        this.log.warn('Failed to attach file', attachment.name, err);
-        blocks.push(contentText(`[Could not read attachment ${attachment.name}]`));
-      }
-    }
+    const blocks = await this.buildBlocks(text, attachments, options);
     this.state = clearAttachments(this.state);
 
     try {
@@ -329,6 +340,75 @@ export class ChatController extends EventEmitter {
       this.emitState();
       throw err;
     }
+  }
+
+  private async buildBlocks(
+    text: string,
+    attachments: ComposerAttachment[],
+    options: PromptOptions,
+  ): Promise<ContentBlock[]> {
+    const blocks: ContentBlock[] = [];
+    const promptParts: string[] = [];
+    if (text.trim()) promptParts.push(text);
+    const context = options.context ?? (options.includeActiveContext === false ? '' : activeContext());
+    if (context) promptParts.push(context);
+    if (promptParts.length > 0) blocks.push(contentText(promptParts.join('\n\n')));
+
+    for (const attachment of attachments) {
+      try {
+        const block = await attachmentToBlock(attachment);
+        if (block) blocks.push(block);
+      } catch (err) {
+        this.log.warn('Failed to attach file', attachment.name, err);
+        blocks.push(contentText(`[Could not read attachment ${attachment.name}]`));
+      }
+    }
+    return blocks;
+  }
+
+  private async enqueuePrompt(text: string, options: PromptOptions = {}): Promise<void> {
+    await this.ensureSession();
+    const attachments = options.attachments ?? this.state.composerAttachments;
+    if (!text.trim() && !attachments.length) return;
+    const blocks = await this.buildBlocks(text, attachments, options);
+    if (!blocks.length) return;
+    if (!this.client || !this.state.acpSessionId) throw new Error('Not connected to Pegg.');
+    const result = await this.client.request<{ item: QueueItem; queue?: QueueItem[] }>(
+      '_pegg/session/queue/add',
+      { sessionId: this.state.acpSessionId, prompt: blocks },
+    );
+    const next = clearAttachments(this.state);
+    this.state = { ...next, queue: result?.queue ?? next.queue };
+    this.emitState();
+  }
+
+  async queueSendNow(id: string): Promise<void> {
+    await this.ensureSession();
+    if (!this.client || !this.state.acpSessionId) throw new Error('Not connected to Pegg.');
+    const result = await this.client.request<{ queue?: QueueItem[] }>('_pegg/session/queue/send_now', {
+      sessionId: this.state.acpSessionId,
+      id,
+    });
+    this.state = { ...this.state, queue: result?.queue ?? [] };
+    this.emitState();
+  }
+
+  async cancelQueued(id: string): Promise<void> {
+    await this.ensureSession();
+    if (!this.client || !this.state.acpSessionId) throw new Error('Not connected to Pegg.');
+    const result = await this.client.request<{ item?: QueueRestoreItem; queue?: QueueItem[] }>(
+      '_pegg/session/queue/remove',
+      { sessionId: this.state.acpSessionId, id },
+    );
+    const item = result?.item;
+    const restored = (item?.attachments ?? []).map(queueAttachmentToComposer);
+    this.state = {
+      ...this.state,
+      queue: result?.queue ?? [],
+      composerAttachments: [...this.state.composerAttachments, ...restored],
+    };
+    if (item?.text) this.emit('composerText', item.text);
+    this.emitState();
   }
 
   async cancel(): Promise<void> {

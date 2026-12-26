@@ -5,6 +5,7 @@ import type {
   ContentBlock,
   PermissionParams,
   PlanEntry,
+  QueueItem,
   RevertState,
   SessionMode,
   SessionUpdate,
@@ -137,6 +138,7 @@ export interface ChatState {
   permissions: PendingPermission[];
   asks: PendingAsk[];
   subagents: Record<string, SubagentRun>;
+  queue: QueueItem[];
   revert?: RevertState;
   error?: string;
   counter: number;
@@ -160,6 +162,7 @@ export function emptyChat(): ChatState {
     permissions: [],
     asks: [],
     subagents: {},
+    queue: [],
     counter: 0,
     historyOldestSeq: 0,
     historyHasMore: false,
@@ -782,6 +785,8 @@ export function applyUpdate(input: ChatState, update: SessionUpdate): ChatState 
       if (!update.revert) return state;
       return { ...state, revert: update.revert.action === 'restored' ? undefined : update.revert };
     }
+    case 'queue_update':
+      return { ...state, queue: update.queue ?? [] };
     default:
       return state;
   }

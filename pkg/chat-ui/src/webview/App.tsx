@@ -23,6 +23,7 @@ import { host } from './host';
 import { DiffView } from './DiffView';
 import { WriteView } from './WriteView';
 import { ActiveWorkControl } from './ActiveWork';
+import { QueueStrip } from './QueueStrip';
 import { useAnchoredScroll } from './useAnchoredScroll';
 import {
   mergeNotice,
@@ -161,6 +162,7 @@ const emptyState: ChatState = {
   commands: [],
   pending: [],
   composerAttachments: [],
+  queue: [],
   counter: 0,
   historyOldestSeq: 0,
   historyHasMore: false,
@@ -227,6 +229,7 @@ export function App() {
   const hubInstall = useRef<{ requestId: string; name: string; anchor: number } | null>(null);
   const hubSeq = useRef(0);
   const [composerPicker, setComposerPicker] = useState<ComposerPickerState | null>(null);
+  const [showQueueActions, setShowQueueActions] = useState(false);
   const inlinePickers = (window as unknown as { __peggInlinePickers?: boolean }).__peggInlinePickers === true;
   const promptHistory = useRef<PromptHistory>(createPromptHistory());
   const historySession = useRef<string | null>(null);
@@ -245,7 +248,39 @@ export function App() {
   useEffect(() => {
     setAgentView(null);
     setComposerPicker(null);
+    setShowQueueActions(false);
   }, [state.acpSessionId, state.peggSessionId]);
+
+  useEffect(() => {
+    if (state.queue.length === 0) setShowQueueActions(false);
+  }, [state.queue.length]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.repeat) return;
+      if (
+        event.altKey &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.shiftKey &&
+        (event.code === 'KeyQ' || event.key.toLowerCase() === 'q')
+      ) {
+        if (state.queue.length === 0) return;
+        event.preventDefault();
+        event.stopPropagation();
+        setShowQueueActions((value) => !value);
+        return;
+      }
+      if (event.key === 'Escape' && showQueueActions) {
+        event.preventDefault();
+        event.stopPropagation();
+        setShowQueueActions(false);
+        textarea.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [state.queue.length, showQueueActions]);
 
   const subagentIds = useMemo(() => {
     const ids = new Set<string>();
@@ -594,7 +629,6 @@ export function App() {
   }, [popup?.kind, hubQuery, localSuggestions.length]);
 
   function send() {
-    if (state.running) return;
     const value = text.trim();
     if (!value && state.composerAttachments.length === 0) return;
     if (value) promptHistory.current = rememberPrompt(promptHistory.current, value);
@@ -915,6 +949,20 @@ export function App() {
 
         <NoticeStack notices={notices} onDismiss={dismissNotice} />
 
+        <QueueStrip
+          items={state.queue ?? []}
+          showActions={showQueueActions}
+          onCloseActions={() => setShowQueueActions(false)}
+          onSendNow={(id) => {
+            setShowQueueActions(false);
+            host.postMessage({ type: 'queueSendNow', id });
+          }}
+          onCancel={(id) => {
+            setShowQueueActions(false);
+            host.postMessage({ type: 'queueCancel', id });
+          }}
+        />
+
         <div className="composer">
         {popup && (activeSuggestions.length > 0 || hubLoading) && (
           <div className="suggestions-popup" role="listbox">
@@ -1026,9 +1074,16 @@ export function App() {
                 <MicIcon />
               </button>
               {state.running ? (
-                <button className="send stop" title="Stop" onClick={() => host.postMessage({ type: 'stop' })}>
-                  <StopIcon />
-                </button>
+                <>
+                  {!agentView && (text.trim().length > 0 || state.composerAttachments.length > 0) && (
+                    <button className="send" title="Queue message" onClick={send}>
+                      <ArrowUpIcon />
+                    </button>
+                  )}
+                  <button className="send stop" title="Stop" onClick={() => host.postMessage({ type: 'stop' })}>
+                    <StopIcon />
+                  </button>
+                </>
               ) : (
                 <button
                   className="send"

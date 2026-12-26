@@ -122,6 +122,12 @@ export function ProviderDrivers():Promise<Array<string>>;
 
 export function ProviderSetup():Promise<main.ProviderSetupInfo>;
 
+export function QueueAdd(arg1:main.QueueAddRequest):Promise<main.QueueResult>;
+
+export function QueueRemove(arg1:main.QueueItemRequest):Promise<main.QueueRemoveResult>;
+
+export function QueueSendNow(arg1:main.QueueItemRequest):Promise<main.QueueResult>;
+
 export function ReadAttachment(arg1:string):Promise<workspace.Attachment>;
 
 export function Recents():Promise<Array<prefs.Recent>>;

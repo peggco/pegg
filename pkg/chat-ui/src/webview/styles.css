@@ -1542,6 +1542,116 @@ button {
   border-color: var(--vscode-focusBorder);
 }
 
+.queue-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 8px 0 0;
+}
+
+.queue-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 2px;
+  color: var(--vscode-descriptionForeground);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.queue-hint {
+  border: 1px solid var(--vscode-panel-border);
+  border-radius: 3px;
+  padding: 0 4px;
+  font-family: var(--vscode-editor-font-family);
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.queue-item {
+  border: 1px solid var(--vscode-panel-border);
+  border-radius: 6px;
+  background: var(--vscode-editorWidget-background, var(--vscode-sideBar-background));
+  overflow: hidden;
+}
+
+.queue-item-main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 5px 7px;
+  border: 0;
+  background: transparent;
+  color: var(--vscode-foreground);
+  text-align: left;
+  cursor: pointer;
+  font-size: 11px;
+}
+
+.queue-item-main:hover {
+  background: var(--vscode-list-hoverBackground, rgba(255, 255, 255, 0.05));
+}
+
+.queue-index {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: var(--vscode-badge-background, var(--vscode-button-background));
+  color: var(--vscode-badge-foreground, #fff);
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.queue-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.queue-attachments {
+  flex: 0 0 auto;
+  color: var(--vscode-descriptionForeground);
+  font-size: 10px;
+}
+
+.queue-actions {
+  display: flex;
+  gap: 6px;
+  padding: 0 7px 6px 29px;
+}
+
+.queue-action {
+  border: 1px solid var(--vscode-panel-border);
+  border-radius: 4px;
+  background: var(--vscode-button-secondaryBackground, transparent);
+  color: var(--vscode-button-secondaryForeground, var(--vscode-foreground));
+  padding: 3px 8px;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.queue-action:hover {
+  border-color: var(--vscode-focusBorder);
+}
+
+.queue-action:focus-visible,
+.queue-item-main:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: 1px;
+}
+
+.queue-action.danger {
+  color: var(--vscode-errorForeground, #f48771);
+}
+
 .attachments {
   display: flex;
   flex-wrap: wrap;

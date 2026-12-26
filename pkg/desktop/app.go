@@ -45,6 +45,7 @@ type SessionInfo struct {
 	Commands         []acpclient.SlashCommand `json:"commands"`
 	HistoryOldestSeq int                      `json:"historyOldestSeq,omitempty"`
 	HistoryHasMore   bool                     `json:"historyHasMore,omitempty"`
+	Queue            []acpclient.QueueItem    `json:"queue,omitempty"`
 }
 
 type BootstrapInfo struct {

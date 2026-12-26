@@ -34,6 +34,7 @@ type SessionNewResult struct {
 	Modes         *SessionModeState     `json:"modes,omitempty"`
 	ConfigOptions []SessionConfigOption `json:"configOptions,omitempty"`
 	Models        *SessionModelState    `json:"models,omitempty"`
+	Queue         []QueueItem           `json:"queue,omitempty"`
 }
 
 type SessionStateResult struct {
@@ -42,6 +43,7 @@ type SessionStateResult struct {
 	Modes         *SessionModeState     `json:"modes,omitempty"`
 	ConfigOptions []SessionConfigOption `json:"configOptions,omitempty"`
 	Models        *SessionModelState    `json:"models,omitempty"`
+	Queue         []QueueItem           `json:"queue,omitempty"`
 }
 
 type MCPServer struct {
@@ -203,11 +205,13 @@ func (s *Server) handleSessionNew(ctx context.Context, params json.RawMessage) (
 	s.startSessionFollow(acpSess)
 	s.notifyMode(acpID, string(mode))
 	s.notifyCommands(acpID)
+	s.notifyQueue(acpSess)
 	return SessionNewResult{
 		SessionId:     SessionId(acpID),
 		Modes:         s.modes(orch),
 		ConfigOptions: s.configOptions(orch),
 		Models:        s.sessionModelState(orch),
+		Queue:         s.queueItems(acpSess.PeggSessionID),
 		Meta: Meta{
 			"com.pegg/sessionId":      acpSess.PeggSessionID,
 			"com.pegg/permissionMode": s.permissionMode(),
@@ -225,6 +229,7 @@ func (s *Server) handleSessionLoad(ctx context.Context, params json.RawMessage) 
 	if err != nil {
 		return nil, &RPCError{Code: ErrCodeResourceNotFound, Message: "session not found", Data: map[string]any{"sessionId": req.SessionId}}
 	}
+	_ = s.sessions.ClearQueueIfIdle(vs.ID)
 
 	orch, err := s.newAgent()
 	if err != nil {
@@ -263,12 +268,14 @@ func (s *Server) handleSessionLoad(ctx context.Context, params json.RawMessage) 
 	s.notifyMode(string(req.SessionId), string(mode))
 	s.notifyCommands(string(req.SessionId))
 	s.startSessionFollow(acpSess)
+	s.notifyQueue(acpSess)
 
 	return SessionStateResult{
 		SessionId:     req.SessionId,
 		Modes:         s.modes(orch),
 		ConfigOptions: s.configOptions(orch),
 		Models:        s.sessionModelState(orch),
+		Queue:         s.queueItems(vs.ID),
 		Meta: Meta{
 			"com.pegg/oldestSeq": oldest,
 			"com.pegg/hasMore":   hasMore,
@@ -446,6 +453,7 @@ func (s *Server) handleSessionResume(ctx context.Context, params json.RawMessage
 	if err != nil {
 		return nil, &RPCError{Code: ErrCodeResourceNotFound, Message: "session not found", Data: map[string]any{"sessionId": req.SessionId}}
 	}
+	_ = s.sessions.ClearQueueIfIdle(vs.ID)
 
 	orch, err := s.newAgent()
 	if err != nil {
@@ -479,12 +487,14 @@ func (s *Server) handleSessionResume(ctx context.Context, params json.RawMessage
 	s.notifyMode(string(req.SessionId), string(mode))
 	s.notifyCommands(string(req.SessionId))
 	s.startSessionFollow(acpSess)
+	s.notifyQueue(acpSess)
 
 	return SessionStateResult{
 		SessionId:     req.SessionId,
 		Modes:         s.modes(orch),
 		ConfigOptions: s.configOptions(orch),
 		Models:        s.sessionModelState(orch),
+		Queue:         s.queueItems(vs.ID),
 	}, nil
 }
 
@@ -496,6 +506,7 @@ func (s *Server) handleSessionDelete(ctx context.Context, params json.RawMessage
 	if s.runs != nil {
 		_ = s.runs.CancelSession(string(req.SessionId))
 	}
+	_ = s.sessions.ClearQueue(string(req.SessionId))
 	if err := s.sessions.Delete(string(req.SessionId)); err != nil {
 		s.log.Fdebug("acp: delete session %s: %v", req.SessionId, err)
 	}
@@ -509,6 +520,7 @@ func (s *Server) handleSessionClose(ctx context.Context, params json.RawMessage)
 		return nil, &RPCError{Code: ErrCodeInvalidParams, Message: "invalid session/close params"}
 	}
 	if acpSess, ok := s.getSession(string(req.SessionId)); ok && acpSess != nil && acpSess.PeggSessionID != "" {
+		_ = s.sessions.ClearQueueIfIdle(acpSess.PeggSessionID)
 		if msgs, err := s.sessions.Messages(acpSess.PeggSessionID); err == nil && len(msgs) == 0 {
 			if err := s.sessions.Delete(acpSess.PeggSessionID); err != nil {
 				s.log.Fdebug("acp: delete empty session %s: %v", acpSess.PeggSessionID, err)

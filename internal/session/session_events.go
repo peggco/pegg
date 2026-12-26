@@ -21,6 +21,7 @@ const (
 	SessionEventCreated = "created"
 	SessionEventUpdated = "updated"
 	SessionEventDeleted = "deleted"
+	SessionEventQueue   = "queue"
 )
 
 type SessionEventStore interface {
@@ -78,6 +79,8 @@ func (m *Manager) StartEventWatcher(bus event.Bus) func() {
 						bus.Publish(TopicSessionUpdated, SessionUpdated{SessionID: e.SessionID})
 					case SessionEventDeleted:
 						bus.Publish(TopicSessionDeleted, SessionDeleted{SessionID: e.SessionID})
+					case SessionEventQueue:
+						bus.Publish(TopicSessionQueue, SessionQueueChanged{SessionID: e.SessionID})
 					}
 				}
 			}

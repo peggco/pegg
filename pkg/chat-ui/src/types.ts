@@ -62,6 +62,23 @@ export interface AttachmentInfo {
   path?: string;
 }
 
+export interface QueueItem {
+  id: string;
+  text: string;
+  attachments?: AttachmentInfo[];
+  createdAt?: string;
+}
+
+export interface QueueAttachment {
+  name: string;
+  mediaType?: string;
+  type?: string;
+  size?: number;
+  path?: string;
+  data?: string;
+  text?: string;
+}
+
 export interface PlanEntry {
   _meta?: Meta;
   content: string;
@@ -181,6 +198,7 @@ export interface SessionUpdate {
   summary?: ContentBlock[];
   error?: string;
   revert?: RevertState;
+  queue?: QueueItem[];
 }
 
 export interface RevertChange {
@@ -230,6 +248,7 @@ export interface SessionNewResult {
   sessionId: string;
   modes?: SessionModeState;
   configOptions?: SessionConfigOption[];
+  queue?: QueueItem[];
 }
 
 export interface SessionStateResult {
@@ -237,6 +256,7 @@ export interface SessionStateResult {
   sessionId?: string;
   modes?: SessionModeState;
   configOptions?: SessionConfigOption[];
+  queue?: QueueItem[];
 }
 
 export type SessionLoadResult = SessionStateResult;

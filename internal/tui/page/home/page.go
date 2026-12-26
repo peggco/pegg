@@ -63,6 +63,8 @@ type Page struct {
 	promptPlaceholder string
 	revertPanel       components.RevertPanel
 	onUndoRevert      func()
+	queueStrip        components.QueueStrip
+	onQueueSelect     func(string)
 	notices           []components.Notice
 	noticeStack       components.NoticeStack
 	onDismissNotice   func(uint64)
@@ -207,6 +209,16 @@ func (p *Page) ClearRevertFiles() {
 	p.revertPanel.Clear()
 }
 
+func (p *Page) SetQueue(items []components.QueueStripItem) {
+	p.queueStrip.SetItems(items)
+}
+
+func (p *Page) SetOnQueueSelect(fn func(string)) {
+	p.onQueueSelect = fn
+}
+
+func (p *Page) QueueStrip() *components.QueueStrip { return &p.queueStrip }
+
 func (p *Page) SetNotices(notices []components.Notice) {
 	p.notices = notices
 }
@@ -335,7 +347,7 @@ func (p *Page) HandleMouse(x, y, w, h int, buttons tcell.ButtonMask) bool {
 		return true
 	}
 	if p.revertPanel.Count() > 0 {
-		_, _, revertRegion, _, _ := p.composerRegions(layout.Region{Left: 0, Top: 0, Width: w, Height: h})
+		_, _, revertRegion, _, _, _ := p.composerRegions(layout.Region{Left: 0, Top: 0, Width: w, Height: h})
 		if buttons&tcell.ButtonPrimary != 0 && p.revertPanel.HandleUndoClick(x, y) {
 			if p.onUndoRevert != nil {
 				p.onUndoRevert()
@@ -343,6 +355,20 @@ func (p *Page) HandleMouse(x, y, w, h int, buttons tcell.ButtonMask) bool {
 			return true
 		}
 		if x >= revertRegion.Left && x < revertRegion.Right() && y >= revertRegion.Top && y < revertRegion.Bottom() {
+			return true
+		}
+	}
+	if p.queueStrip.Count() > 0 {
+		_, _, _, queueRegion, _, _ := p.composerRegions(layout.Region{Left: 0, Top: 0, Width: w, Height: h})
+		if buttons&tcell.ButtonPrimary != 0 {
+			if id, ok := p.queueStrip.HandleClick(x, y); ok {
+				if p.onQueueSelect != nil {
+					p.onQueueSelect(id)
+				}
+				return true
+			}
+		}
+		if x >= queueRegion.Left && x < queueRegion.Right() && y >= queueRegion.Top && y < queueRegion.Bottom() {
 			return true
 		}
 	}
@@ -358,7 +384,7 @@ func (p *Page) HandleMouse(x, y, w, h int, buttons tcell.ButtonMask) bool {
 	return p.chat.HandleMouse(x, y, chatRegion.Top, chatRegion.Left, buttons)
 }
 
-func (p *Page) composerRegions(bounds layout.Region) (inputRegion, attachRegion, revertRegion, statusRegion layout.Region, chatBottom int) {
+func (p *Page) composerRegions(bounds layout.Region) (inputRegion, attachRegion, revertRegion, queueRegion, statusRegion layout.Region, chatBottom int) {
 	statusRegion = layout.BottomAligned(bounds, 1)
 	innerW := bounds.Width - 4
 	if innerW < 1 {
@@ -400,12 +426,25 @@ func (p *Page) composerRegions(bounds layout.Region) (inputRegion, attachRegion,
 		}.Clamp(bounds)
 		prevTop = revertRegion.Top
 	}
+	queueH := p.queueStrip.RequiredHeight()
+	if p.askPicker.Active() {
+		queueH = 0
+	}
+	if queueH > 0 {
+		queueRegion = layout.Region{
+			Left:   bounds.Left + 2,
+			Top:    prevTop - queueH - 1,
+			Width:  bounds.Width - 4,
+			Height: queueH,
+		}.Clamp(bounds)
+		prevTop = queueRegion.Top
+	}
 	chatBottom = prevTop - 1
 	return
 }
 
 func (p *Page) chatBounds(bounds layout.Region) layout.Region {
-	_, _, _, _, chatBottom := p.composerRegions(bounds)
+	_, _, _, _, _, chatBottom := p.composerRegions(bounds)
 	return layout.Region{
 		Left:   bounds.Left + 1,
 		Top:    bounds.Top + 1,
@@ -725,7 +764,7 @@ func (p *Page) Draw(s tcell.Screen, bounds layout.Region, focused bool) {
 	th := styles.Current()
 	Fill(s, bounds, th)
 
-	inputRegion, attachRegion, revertRegion, statusRegion, chatBottom := p.composerRegions(bounds)
+	inputRegion, attachRegion, revertRegion, queueRegion, statusRegion, chatBottom := p.composerRegions(bounds)
 
 	topArea := layout.Region{
 		Left:   bounds.Left,
@@ -761,6 +800,9 @@ func (p *Page) Draw(s tcell.Screen, bounds layout.Region, focused bool) {
 	}
 	if revertRegion.Height > 0 && p.revertPanel.Count() > 0 {
 		p.revertPanel.Draw(s, revertRegion)
+	}
+	if queueRegion.Height > 0 && p.queueStrip.Count() > 0 {
+		p.queueStrip.Draw(s, queueRegion)
 	}
 
 	if p.askPicker.Active() {
@@ -821,6 +863,9 @@ func (p *Page) Draw(s tcell.Screen, bounds layout.Region, focused bool) {
 	if revertRegion.Height > 0 {
 		anchorY = revertRegion.Top
 	}
+	if queueRegion.Height > 0 {
+		anchorY = queueRegion.Top
+	}
 	noticeArea := layout.Region{
 		Left:   bounds.Left + 2,
 		Top:    bounds.Top,
@@ -864,7 +909,7 @@ func (p *Page) drawHint(s tcell.Screen, bounds, inputRegion layout.Region) {
 		hint = p.footerHint
 	}
 	p.drawFooterLines(s, bounds, inputRegion)
-	if hint == "" || !p.input.Empty() || p.chat.HasItems() || p.attachmentBar.Count() > 0 || p.askPicker.Active() || p.revertPanel.Count() > 0 {
+	if hint == "" || !p.input.Empty() || p.chat.HasItems() || p.attachmentBar.Count() > 0 || p.askPicker.Active() || p.revertPanel.Count() > 0 || p.queueStrip.Count() > 0 {
 		return
 	}
 	y := inputRegion.Top - 1

@@ -472,6 +472,7 @@ export async function openSession(item: SessionListItem): Promise<void> {
             loading: false,
             historyOldestSeq: info.historyOldestSeq ?? chat.historyOldestSeq,
             historyHasMore: info.historyHasMore ?? chat.historyHasMore,
+            queue: info.queue ?? chat.queue,
           }
         : chat,
     );
@@ -640,7 +641,10 @@ export async function sendPrompt(input: SendInput): Promise<void> {
 
   store.set({ view: "chat" });
   let chat = store.get().chat;
-  if (chat.running) return;
+  if (chat.running) {
+    await enqueuePrompt(input);
+    return;
+  }
 
   if (!chat.acpId) {
     store.setChat((c) => ({ ...c, loading: true }));
@@ -737,6 +741,101 @@ export async function sendPrompt(input: SendInput): Promise<void> {
       ),
     );
     store.toast("error", message);
+  }
+}
+
+async function enqueuePrompt(input: SendInput): Promise<void> {
+  let chat = store.get().chat;
+  if (!chat.acpId) {
+    const state = store.get();
+    if (!state.workspace) {
+      store.toast("warn", "Choose a project folder first");
+      return;
+    }
+    store.setChat((c) => ({ ...c, loading: true }));
+    try {
+      const info = await api.NewSession({
+        cwd: state.workspace,
+        mode: chat.mode,
+        provider: chat.provider,
+        model: chat.model,
+        reasoningEffort: chat.reasoningEffort,
+      });
+      chat = {
+        ...store.get().chat,
+        acpId: info.acpId,
+        peggId: info.peggId,
+        cwd: info.cwd,
+        title: info.title || "New session",
+        mode: (info.mode as ChatState["mode"]) || "auto",
+        provider: info.provider || store.get().chat.provider,
+        model: info.model || store.get().chat.model,
+        reasoningEffort:
+          info.reasoningEffort || store.get().chat.reasoningEffort,
+        permissionMode: info.permissionMode,
+        commands: info.commands?.length
+          ? info.commands
+          : store.get().chat.commands,
+        queue: info.queue ?? [],
+        loading: false,
+      };
+      store.setChat(() => chat);
+    } catch (err) {
+      store.setChat((c) => ({ ...c, loading: false }));
+      store.setChat((c) => addNotice(c, errorText(err), "error"));
+      store.toast("error", errorText(err));
+      return;
+    }
+  }
+  try {
+    const res = await api.QueueAdd({
+      sessionId: chat.acpId!,
+      text: input.text,
+      attachments: input.attachments,
+    });
+    store.setChat((c) => ({ ...c, queue: res.queue ?? c.queue }));
+  } catch (err) {
+    store.toast("error", errorText(err));
+  }
+}
+
+export async function queueSendNow(id: string): Promise<void> {
+  const chat = store.get().chat;
+  if (!chat.acpId) return;
+  try {
+    const res = await api.QueueSendNow({ sessionId: chat.acpId, id });
+    store.setChat((c) => ({ ...c, queue: res.queue ?? c.queue }));
+  } catch (err) {
+    store.toast("warn", errorText(err));
+  }
+}
+
+export async function cancelQueued(id: string): Promise<void> {
+  const chat = store.get().chat;
+  if (!chat.acpId) return;
+  try {
+    const res = await api.QueueRemove({ sessionId: chat.acpId, id });
+    store.setChat((c) => ({ ...c, queue: res.queue ?? c.queue }));
+    const item = res.item;
+    if (!item) return;
+    const attachments: Attachment[] = (item.attachments ?? []).map(
+      (att, index) => ({
+        id: `queue-${Date.now()}-${index}`,
+        name: att.name || "attachment",
+        mediaType: att.mediaType || "application/octet-stream",
+        size: att.size ?? 0,
+        path: att.path,
+        data: att.data,
+        text: att.text,
+      }),
+    );
+    window.dispatchEvent(
+      new CustomEvent("pegg:queue-restore", {
+        detail: { text: item.text, attachments },
+      }),
+    );
+  } catch (err) {
+    store.toast("warn", errorText(err));
   }
 }
 

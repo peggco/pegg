@@ -55,7 +55,7 @@ func TestHomeDrawsRevertPanelAboveComposer(t *testing.T) {
 
 func revertUndoPoint(t *testing.T, p *Page, w, h int) (int, int, bool) {
 	t.Helper()
-	_, _, revertRegion, _, _ := p.composerRegions(layout.Region{Left: 0, Top: 0, Width: w, Height: h})
+	_, _, revertRegion, _, _, _ := p.composerRegions(layout.Region{Left: 0, Top: 0, Width: w, Height: h})
 	s := drawScreen(t, w, h)
 	p.Draw(s, layout.Region{Left: 0, Top: 0, Width: w, Height: h}, true)
 	y := revertRegion.Top + 1

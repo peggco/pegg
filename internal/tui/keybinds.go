@@ -18,6 +18,7 @@ const (
 	ActionCopy
 	ActionModeNext
 	ActionVoiceToggle
+	ActionQueue
 )
 
 var globalBindings = map[keyCombo]keyAction{
@@ -29,6 +30,8 @@ var globalBindings = map[keyCombo]keyAction{
 	{key: tcell.KeyCtrlC, mod: tcell.ModCtrl | tcell.ModShift}:           ActionCopy,
 	{key: tcell.KeyRune, rune: 'c', mod: tcell.ModCtrl | tcell.ModShift}: ActionCopy,
 	{key: tcell.KeyRune, rune: 'C', mod: tcell.ModCtrl | tcell.ModShift}: ActionCopy,
+	{key: tcell.KeyRune, rune: 'q', mod: tcell.ModAlt}:                   ActionQueue,
+	{key: tcell.KeyRune, rune: 'Q', mod: tcell.ModAlt}:                   ActionQueue,
 	{key: tcell.KeyTab}: ActionModeNext,
 }
 

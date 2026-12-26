@@ -76,6 +76,7 @@ type RunCommand struct {
 const (
 	RunCommandCancel = "cancel"
 	RunCommandAnswer = "answer"
+	RunCommandInject = "inject"
 )
 
 type RunStore interface {

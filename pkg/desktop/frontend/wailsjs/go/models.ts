@@ -1,5 +1,25 @@
 export namespace acpclient {
 	
+	export class AttachmentInfo {
+	    name?: string;
+	    mediaType?: string;
+	    type?: string;
+	    size?: number;
+	    path?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new AttachmentInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.mediaType = source["mediaType"];
+	        this.type = source["type"];
+	        this.size = source["size"];
+	        this.path = source["path"];
+	    }
+	}
 	export class ModelInfo {
 	    id: string;
 	    name?: string;
@@ -111,6 +131,66 @@ export namespace acpclient {
 	        this.elicitation = source["elicitation"];
 	    }
 	}
+	export class QueueAttachment {
+	    name: string;
+	    mediaType?: string;
+	    type?: string;
+	    size?: number;
+	    path?: string;
+	    data?: string;
+	    text?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new QueueAttachment(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.mediaType = source["mediaType"];
+	        this.type = source["type"];
+	        this.size = source["size"];
+	        this.path = source["path"];
+	        this.data = source["data"];
+	        this.text = source["text"];
+	    }
+	}
+	export class QueueItem {
+	    id: string;
+	    text: string;
+	    attachments?: AttachmentInfo[];
+	    createdAt?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new QueueItem(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.text = source["text"];
+	        this.attachments = this.convertValues(source["attachments"], AttachmentInfo);
+	        this.createdAt = source["createdAt"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class STTResult {
 	    _meta?: Record<string, any>;
 	    text: string;
@@ -176,6 +256,40 @@ export namespace acpclient {
 	        this._meta = source["_meta"];
 	        this.stopReason = source["stopReason"];
 	    }
+	}
+	export class SessionQueueItem {
+	    id: string;
+	    text: string;
+	    attachments?: QueueAttachment[];
+	
+	    static createFrom(source: any = {}) {
+	        return new SessionQueueItem(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.text = source["text"];
+	        this.attachments = this.convertValues(source["attachments"], QueueAttachment);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 	export class SessionRevertResult {
 	    _meta?: Record<string, any>;
@@ -1486,6 +1600,118 @@ export namespace main {
 	}
 	
 	
+	export class QueueAddRequest {
+	    sessionId: string;
+	    text: string;
+	    attachments?: PromptAttachment[];
+	
+	    static createFrom(source: any = {}) {
+	        return new QueueAddRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.sessionId = source["sessionId"];
+	        this.text = source["text"];
+	        this.attachments = this.convertValues(source["attachments"], PromptAttachment);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class QueueItemRequest {
+	    sessionId: string;
+	    id: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new QueueItemRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.sessionId = source["sessionId"];
+	        this.id = source["id"];
+	    }
+	}
+	export class QueueRemoveResult {
+	    item?: acpclient.SessionQueueItem;
+	    queue?: acpclient.QueueItem[];
+	
+	    static createFrom(source: any = {}) {
+	        return new QueueRemoveResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.item = this.convertValues(source["item"], acpclient.SessionQueueItem);
+	        this.queue = this.convertValues(source["queue"], acpclient.QueueItem);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class QueueResult {
+	    item?: acpclient.QueueItem;
+	    queue?: acpclient.QueueItem[];
+	
+	    static createFrom(source: any = {}) {
+	        return new QueueResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.item = this.convertValues(source["item"], acpclient.QueueItem);
+	        this.queue = this.convertValues(source["queue"], acpclient.QueueItem);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class RecommendedDefaults {
 	    available: boolean;
 	    changes: string[];
@@ -1569,6 +1795,7 @@ export namespace main {
 	    commands: acpclient.SlashCommand[];
 	    historyOldestSeq?: number;
 	    historyHasMore?: boolean;
+	    queue?: acpclient.QueueItem[];
 	
 	    static createFrom(source: any = {}) {
 	        return new SessionInfo(source);
@@ -1588,6 +1815,7 @@ export namespace main {
 	        this.commands = this.convertValues(source["commands"], acpclient.SlashCommand);
 	        this.historyOldestSeq = source["historyOldestSeq"];
 	        this.historyHasMore = source["historyHasMore"];
+	        this.queue = this.convertValues(source["queue"], acpclient.QueueItem);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

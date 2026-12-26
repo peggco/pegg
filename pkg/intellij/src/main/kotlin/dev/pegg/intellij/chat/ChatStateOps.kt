@@ -38,6 +38,7 @@ object ChatStateOps {
             commands = state.commands.toMutableList(),
             pending = pending.toMutableList(),
             composerAttachments = state.composerAttachments.toMutableList(),
+            queue = state.queue.toMutableList(),
         )
     }
 
@@ -89,6 +90,7 @@ object ChatStateOps {
                 }
             }
             "run_ask_resolved", "agent_warning_clear" -> Unit
+            "queue_update" -> state.queue = update.queue?.toMutableList() ?: mutableListOf()
             "available_commands_update" -> if (update.availableCommands != null) {
                 state.commands = update.availableCommands.toMutableList()
             }
