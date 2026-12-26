@@ -525,4 +525,33 @@ func TestPermissionsPickerMarksDefaultDecisionModel(t *testing.T) {
 	}
 }
 
+func TestPermissionsReopenUsesUpdatedSharedConfig(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	cfg := config.DefaultConfig()
+	cfg.Providers = []config.LLMConfig{{Provider: "openrouter", APIKey: "sk-or-test"}}
+	if err := config.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	dec := newPermDecision(t, permDecisionCandidate("openrouter", "sk-or-test", "typesafe/jev-1.13"))
+
+	s := permSettings(t, cfg, nil, dec)
+	s.HandleKey(tcell.NewEventKey(tcell.KeyDown, 0, 0))
+	s.HandleKey(tcell.NewEventKey(tcell.KeyEnter, 0, 0))
+	if s.sub == nil {
+		t.Fatal("picker did not open")
+	}
+	s.HandleKey(tcell.NewEventKey(tcell.KeyDown, 0, 0))
+	s.HandleKey(tcell.NewEventKey(tcell.KeyEnter, 0, 0))
+
+	if cfg.Permission == nil || cfg.Permission.JudgeProvider != "openrouter" || cfg.Permission.JudgeModel != "typesafe/jev-1.13" {
+		t.Fatalf("shared config was not updated in place: %+v", cfg.Permission)
+	}
+
+	reopened := New(Deps{Config: cfg, Decision: dec})
+	reopened.permissions.loadIfNeeded()
+	if reopened.permissions.judgeProvider != "openrouter" || reopened.permissions.judgeModel != "typesafe/jev-1.13" {
+		t.Fatalf("reopened permissions tab = %q/%q, want openrouter/typesafe/jev-1.13", reopened.permissions.judgeProvider, reopened.permissions.judgeModel)
+	}
+}
+
 var _ = components.ListItem{}
