@@ -3,6 +3,7 @@ import {
   ContentBlock,
   Meta,
   PlanEntry,
+  QueueItem,
   SessionConfigOption,
   SessionMode,
   SessionUpdate,
@@ -130,6 +131,7 @@ export interface ChatState {
   commands: SlashCommand[];
   pending: PendingInteraction[];
   composerAttachments: ComposerAttachment[];
+  queue: QueueItem[];
   revert?: RevertState;
   error?: string;
   counter: number;
@@ -151,6 +153,7 @@ export function initialState(): ChatState {
     commands: [],
     pending: [],
     composerAttachments: [],
+    queue: [],
     counter: 0,
     historySupported: false,
     historyOldestSeq: 0,
@@ -618,6 +621,8 @@ export function applyUpdate(input: ChatState, update: SessionUpdate): ChatState 
     case 'revert_changes':
       if (!update.revert) return state;
       return { ...state, revert: update.revert.action === 'restored' ? undefined : update.revert };
+    case 'queue_update':
+      return { ...state, queue: update.queue ?? [] };
     case 'notice': {
       const level: 'info' | 'warn' | 'error' =
         update.severity === 'error' ? 'error' : update.severity === 'warning' ? 'warn' : 'info';

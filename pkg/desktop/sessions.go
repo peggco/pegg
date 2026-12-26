@@ -444,6 +444,7 @@ func (a *App) NewSession(req NewSessionRequest) (*SessionInfo, error) {
 		Mode:           modeFromState(res.Modes),
 		Model:          configValue(res.ConfigOptions, "model"),
 		PermissionMode: metaString(res.Meta, "com.pegg/permissionMode"),
+		Queue:          res.Queue,
 	}
 	if info.Mode == "" {
 		info.Mode = "auto"
@@ -519,6 +520,7 @@ func (a *App) LoadSession(req LoadSessionRequest) (*SessionInfo, error) {
 		Model:            req.Model,
 		HistoryOldestSeq: metaInt(state.Meta, "com.pegg/oldestSeq"),
 		HistoryHasMore:   metaBool(state.Meta, "com.pegg/hasMore"),
+		Queue:            state.Queue,
 	}
 	if mode := modeFromState(state.Modes); mode != "" {
 		info.Mode = mode
@@ -741,6 +743,100 @@ func (a *App) SendPrompt(req PromptRequest) (acpclient.SessionPromptResult, erro
 	}
 	a.saveLastSession(info.PeggID)
 	a.refreshDesktopView()
+	return res, nil
+}
+
+type QueueAddRequest struct {
+	SessionID   string             `json:"sessionId"`
+	Text        string             `json:"text"`
+	Attachments []PromptAttachment `json:"attachments,omitempty"`
+}
+
+type QueueItemRequest struct {
+	SessionID string `json:"sessionId"`
+	ID        string `json:"id"`
+}
+
+type QueueResult struct {
+	Item  *acpclient.QueueItem  `json:"item,omitempty"`
+	Queue []acpclient.QueueItem `json:"queue,omitempty"`
+}
+
+type QueueRemoveResult struct {
+	Item  *acpclient.SessionQueueItem `json:"item,omitempty"`
+	Queue []acpclient.QueueItem       `json:"queue,omitempty"`
+}
+
+func (a *App) QueueAdd(req QueueAddRequest) (QueueResult, error) {
+	info, err := a.resolveSession(req.SessionID)
+	if err != nil {
+		return QueueResult{}, err
+	}
+	client, err := a.ensureClient()
+	if err != nil {
+		return QueueResult{}, err
+	}
+	blocks := promptBlocks(req.Text, req.Attachments)
+	if len(blocks) == 0 {
+		return QueueResult{}, errors.New("message is empty")
+	}
+	raw, err := client.Request(context.Background(), "_pegg/session/queue/add", acpclient.SessionQueueParams{
+		SessionID: info.ACPID,
+		Prompt:    blocks,
+	})
+	if err != nil {
+		return QueueResult{}, err
+	}
+	var res QueueResult
+	if err := json.Unmarshal(raw, &res); err != nil {
+		return QueueResult{}, err
+	}
+	return res, nil
+}
+
+func (a *App) QueueRemove(req QueueItemRequest) (QueueRemoveResult, error) {
+	info, err := a.resolveSession(req.SessionID)
+	if err != nil {
+		return QueueRemoveResult{}, err
+	}
+	client, err := a.ensureClient()
+	if err != nil {
+		return QueueRemoveResult{}, err
+	}
+	raw, err := client.Request(context.Background(), "_pegg/session/queue/remove", acpclient.SessionQueueParams{
+		SessionID: info.ACPID,
+		ID:        req.ID,
+	})
+	if err != nil {
+		return QueueRemoveResult{}, err
+	}
+	var res QueueRemoveResult
+	if err := json.Unmarshal(raw, &res); err != nil {
+		return QueueRemoveResult{}, err
+	}
+	return res, nil
+}
+
+func (a *App) QueueSendNow(req QueueItemRequest) (QueueResult, error) {
+	info, err := a.resolveSession(req.SessionID)
+	if err != nil {
+		return QueueResult{}, err
+	}
+	client, err := a.ensureClient()
+	if err != nil {
+		return QueueResult{}, err
+	}
+	raw, err := client.Request(context.Background(), "_pegg/session/queue/send_now", acpclient.SessionQueueParams{
+		SessionID: info.ACPID,
+		ID:        req.ID,
+	})
+	if err != nil {
+		return QueueResult{}, err
+	}
+	var res QueueResult
+	if err := json.Unmarshal(raw, &res); err != nil {
+		return QueueResult{}, err
+	}
 	return res, nil
 }
 

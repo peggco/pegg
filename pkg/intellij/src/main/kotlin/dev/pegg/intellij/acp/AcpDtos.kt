@@ -61,6 +61,25 @@ data class AttachmentInfo(
 )
 
 @Serializable
+data class QueueItem(
+    val id: String,
+    val text: String = "",
+    val attachments: List<AttachmentInfo>? = null,
+    val createdAt: String? = null,
+)
+
+@Serializable
+data class QueueAttachment(
+    val name: String,
+    val mediaType: String? = null,
+    val type: String? = null,
+    val size: Long? = null,
+    val path: String? = null,
+    val data: String? = null,
+    val text: String? = null,
+)
+
+@Serializable
 data class EmbeddedResource(
     val uri: String,
     val mimeType: String? = null,
@@ -164,6 +183,7 @@ data class SessionUpdate(
     val summary: List<ContentBlock>? = null,
     val error: String? = null,
     val revert: RevertState? = null,
+    val queue: List<QueueItem>? = null,
 ) {
     val agentId: String? get() = metaString(meta, "com.pegg/agentId")
     val agentName: String? get() = metaString(meta, "com.pegg/agentName")
@@ -277,6 +297,7 @@ data class SessionNewResult(
     val sessionId: String,
     val modes: SessionModeState? = null,
     val configOptions: List<SessionConfigOption>? = null,
+    val queue: List<QueueItem>? = null,
 ) {
     val peggSessionId: String? get() = metaString(meta, "com.pegg/sessionId")
     val permissionMode: String? get() = metaString(meta, "com.pegg/permissionMode")
@@ -290,12 +311,37 @@ data class SessionStateResult(
     @SerialName("_meta") val meta: JsonObject? = null,
     val modes: SessionModeState? = null,
     val configOptions: List<SessionConfigOption>? = null,
+    val queue: List<QueueItem>? = null,
 ) {
     val oldestSeq: Int? get() = metaInt(meta, "com.pegg/oldestSeq")
     val hasMore: Boolean? get() = metaBool(meta, "com.pegg/hasMore")
     val mode: String? get() = modes?.currentModeId
     val model: String? get() = configOptions?.firstOrNull { it.id == "model" }?.currentString
 }
+
+@Serializable
+data class SessionQueueAddResult(
+    val item: QueueItem? = null,
+    val queue: List<QueueItem>? = null,
+)
+
+@Serializable
+data class SessionQueueListResult(
+    val queue: List<QueueItem>? = null,
+)
+
+@Serializable
+data class SessionQueueItem(
+    val id: String = "",
+    val text: String = "",
+    val attachments: List<QueueAttachment>? = null,
+)
+
+@Serializable
+data class SessionQueueRemoveResult(
+    val item: SessionQueueItem? = null,
+    val queue: List<QueueItem>? = null,
+)
 
 @Serializable
 data class SessionUsage(
@@ -650,6 +696,7 @@ data class ChatState(
     var commands: MutableList<SlashCommand> = mutableListOf(),
     var pending: MutableList<PendingInteraction> = mutableListOf(),
     var composerAttachments: MutableList<ComposerAttachment> = mutableListOf(),
+    var queue: MutableList<QueueItem> = mutableListOf(),
     var revert: RevertState? = null,
     var error: String? = null,
     var counter: Int = 0,

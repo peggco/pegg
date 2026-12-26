@@ -12,6 +12,7 @@ const (
 	TopicSessionResume         = "session.resume"
 	TopicSessionAttached       = "session.attached"
 	TopicSessionCompacted      = "session.compacted"
+	TopicSessionQueue          = "session.queue.changed"
 )
 
 type SessionResume struct {
@@ -106,4 +107,8 @@ type SessionChanged struct {
 	SessionID string
 	Kind      string
 	Origin    string
+}
+
+type SessionQueueChanged struct {
+	SessionID string
 }

@@ -14,6 +14,7 @@ type jsonRunsFile struct {
 	Runs             []Run          `json:"runs"`
 	Events           []RunEvent     `json:"events"`
 	Commands         []RunCommand   `json:"commands"`
+	Queue            []QueueItem    `json:"queue,omitempty"`
 	NextSeq          int64          `json:"next_seq"`
 	NextCommand      int64          `json:"next_command"`
 	SessionEvents    []SessionEvent `json:"session_events,omitempty"`

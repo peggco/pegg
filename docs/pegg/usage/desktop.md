@@ -166,7 +166,16 @@ The screen appears after the agent binary is available. Choose explicitly to con
   prompt; keep pressing `↑`/`↓` to walk the session's prompts. Editing the text
   or moving the caret exits browsing, and `↓` past the newest entry restores the
   draft. Mention and command menus keep the arrows while they are open.
-- **Stop** — the send button becomes a stop button while a run is active.
+- **Queue** — sending while the agent is running queues the message above the
+  composer instead of dropping it. Click a queued message to **Send now** (injected
+  into the running agent between steps) or **Cancel & edit** (returns the message
+  and its attachments to the composer). Press `Alt+Q` to open those actions for
+  every queued message from the keyboard, then use `Left`/`Right` to switch between
+  **Send now** and **Cancel & edit** and `Enter` to confirm. Multiple queued
+  messages run in order as
+  each run finishes, and the queue stays in sync with other clients.
+- **Stop** — the send button becomes a stop button while a run is active. A
+  separate queue button appears when the composer has content.
 
 ## Agent questions
 

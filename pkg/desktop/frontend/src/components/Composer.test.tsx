@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Composer } from './Composer';
 import { api } from '../lib/bridge';
 import { editorText, focusRange } from '../lib/editor';
-import { installHubSkill, sendPrompt } from '../state/actions';
+import { installHubSkill, queueSendNow, sendPrompt } from '../state/actions';
 import { emptyChat, appendUser } from '../state/chat';
 import { store } from '../state/store';
 import type { HubSkill, SlashCommand } from '../types';
@@ -20,11 +20,13 @@ vi.mock('../lib/bridge', () => ({
 vi.mock('../state/actions', () => ({
   attachFiles: vi.fn(async () => []),
   cancelPrompt: vi.fn(),
+  cancelQueued: vi.fn(),
   changeMode: vi.fn(),
   changeModel: vi.fn(),
   errorText: (err: unknown) => String(err),
   installHubSkill: vi.fn(async () => ({})),
   loadModels: vi.fn(),
+  queueSendNow: vi.fn(),
   sendPrompt: vi.fn(async () => undefined),
   toggleRecording: vi.fn(),
 }));
@@ -32,6 +34,7 @@ vi.mock('../state/actions', () => ({
 const submitPrompt = vi.mocked(sendPrompt);
 const install = vi.mocked(installHubSkill);
 const searchHub = vi.mocked(api.SearchHubSkills);
+const sendQueuedNow = vi.mocked(queueSendNow);
 
 Element.prototype.scrollIntoView = () => undefined;
 
@@ -274,5 +277,64 @@ describe('Composer prompt history', () => {
     fireEvent.keyDown(editor, { key: 'ArrowUp' });
     expect(editorText(editor)).toBe('/rem');
     expect(container.querySelector('.slash-menu')).not.toBeNull();
+  });
+});
+
+describe('Composer queue shortcut', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    searchHub.mockResolvedValue([]);
+    submitPrompt.mockResolvedValue(undefined);
+    install.mockResolvedValue({});
+    sendQueuedNow.mockResolvedValue(undefined);
+    setup();
+  });
+
+  function seedQueue(...texts: string[]) {
+    store.setChat((chat) => ({
+      ...chat,
+      running: true,
+      queue: texts.map((text, index) => ({ id: `q${index + 1}`, text })),
+    }));
+  }
+
+  function pressAltQ() {
+    act(() => {
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'q', code: 'KeyQ', altKey: true, bubbles: true }),
+      );
+    });
+  }
+
+  it('opens actions for all queued messages with Alt+Q and closes with Escape', () => {
+    seedQueue('second', 'third');
+    const { container } = mount();
+
+    expect(container.querySelectorAll('.queue-action')).toHaveLength(0);
+    pressAltQ();
+    const actions = Array.from(container.querySelectorAll('.queue-action')) as HTMLButtonElement[];
+    expect(actions).toHaveLength(4);
+    expect(container.querySelectorAll('.queue-item.open')).toHaveLength(2);
+    expect(document.activeElement).toBe(actions[0]);
+
+    fireEvent.keyDown(actions[0], { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(actions[1]);
+    fireEvent.keyDown(actions[1], { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(actions[0]);
+    fireEvent.keyDown(actions[0], { key: 'ArrowLeft' });
+    expect(document.activeElement).toBe(actions[1]);
+    fireEvent.keyDown(actions[1], { key: 'ArrowLeft' });
+    expect(document.activeElement).toBe(actions[0]);
+
+    fireEvent.click(actions[0]);
+    expect(sendQueuedNow).toHaveBeenCalledWith('q1');
+    expect(container.querySelectorAll('.queue-action')).toHaveLength(0);
+
+    pressAltQ();
+    expect(container.querySelectorAll('.queue-action')).toHaveLength(4);
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(container.querySelectorAll('.queue-action')).toHaveLength(0);
   });
 });

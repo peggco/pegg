@@ -230,6 +230,18 @@ export function ProviderSetup() {
   return window['go']['main']['App']['ProviderSetup']();
 }
 
+export function QueueAdd(arg1) {
+  return window['go']['main']['App']['QueueAdd'](arg1);
+}
+
+export function QueueRemove(arg1) {
+  return window['go']['main']['App']['QueueRemove'](arg1);
+}
+
+export function QueueSendNow(arg1) {
+  return window['go']['main']['App']['QueueSendNow'](arg1);
+}
+
 export function ReadAttachment(arg1) {
   return window['go']['main']['App']['ReadAttachment'](arg1);
 }

@@ -332,6 +332,14 @@ func (s *Server) dispatch(ctx context.Context, id any, method string, params jso
 		result, handlerErr = s.handleSessionRevert(ctx, params)
 	case "_pegg/session/undo_revert":
 		result, handlerErr = s.handleSessionUndoRevert(ctx, params)
+	case "_pegg/session/queue/add":
+		result, handlerErr = s.handleSessionQueueAdd(ctx, params)
+	case "_pegg/session/queue/remove":
+		result, handlerErr = s.handleSessionQueueRemove(ctx, params)
+	case "_pegg/session/queue/send_now":
+		result, handlerErr = s.handleSessionQueueSendNow(ctx, params)
+	case "_pegg/session/queue/list":
+		result, handlerErr = s.handleSessionQueueList(ctx, params)
 	case "_pegg/models":
 		result, handlerErr = s.handleListModels(ctx, params)
 	case "_pegg/skills/reload":

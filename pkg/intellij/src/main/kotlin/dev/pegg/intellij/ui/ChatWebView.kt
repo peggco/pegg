@@ -254,6 +254,14 @@ class ChatWebView(
                 }
             }
             "stop" -> service.scope.launch { runCatching { controller.cancel() } }
+            "queueSendNow" -> {
+                val id = obj["id"]?.jsonPrimitive?.contentOrNull ?: return
+                service.scope.launch { runCatching { controller.queueSendNow(id) }.onFailure { showError(it) } }
+            }
+            "queueCancel" -> {
+                val id = obj["id"]?.jsonPrimitive?.contentOrNull ?: return
+                service.scope.launch { runCatching { controller.cancelQueued(id) }.onFailure { showError(it) } }
+            }
             "forkMessage" -> {
                 val id = obj["id"]?.jsonPrimitive?.contentOrNull ?: return
                 service.scope.launch { runCatching { controller.forkMessage(id) }.onFailure { showError(it) } }

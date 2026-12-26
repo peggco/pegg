@@ -198,6 +198,7 @@ func (a *Agent) loop(ctx context.Context, state *runState, prov llm.Provider) (*
 		state.iterations++
 		state.finishReason = ""
 		a.syncDynamicTools()
+		a.drainInjected(state)
 		msg, calls, err := a.iterate(ctx, state, prov)
 		if err != nil {
 			a.publishHookError(ctx, err)
@@ -224,6 +225,9 @@ func (a *Agent) loop(ctx context.Context, state *runState, prov llm.Provider) (*
 			continue
 		}
 		if a.HasPendingNotifications() {
+			continue
+		}
+		if a.HasInjectedUserMessages() {
 			continue
 		}
 		if state.finishReason == llm.FinishReasonLength {
@@ -293,7 +297,11 @@ func (a *Agent) loop(ctx context.Context, state *runState, prov llm.Provider) (*
 }
 
 func (a *Agent) messageWithAttachments(input string) string {
-	block := attach.Block(a.Attachments)
+	return a.messageWithAttachmentsFor(input, a.Attachments)
+}
+
+func (a *Agent) messageWithAttachmentsFor(input string, attachments []llm.Attachment) string {
+	block := attach.Block(attachments)
 	if block == "" {
 		return input
 	}
@@ -309,6 +317,39 @@ func (a *Agent) userMessage(input string) llm.Message {
 		return llm.UserMessage(input)
 	}
 	return llm.UserMessage(llm.ContentWithAttachments(input, atts))
+}
+
+func (a *Agent) userMessageWith(input string, attachments []llm.Attachment) llm.Message {
+	messageText := a.messageWithAttachmentsFor(input, attachments)
+	atts := attach.MediaAttachments(attachments, a.Model)
+	if len(atts) == 0 {
+		return llm.UserMessage(messageText)
+	}
+	return llm.UserMessage(llm.ContentWithAttachments(messageText, atts))
+}
+
+func (a *Agent) drainInjected(state *runState) {
+	injected := a.drainInjectedUserMessages()
+	for _, inj := range injected {
+		state.history = append(state.history, a.userMessageWith(inj.Text, inj.Attachments))
+		if state.stream != nil {
+			_ = state.stream(StreamEvent{
+				Type:        StreamUserMessage,
+				AgentID:     a.ID,
+				AgentName:   a.Name,
+				Model:       a.Model,
+				Content:     inj.Text,
+				Attachments: inj.Attachments,
+			})
+		}
+		a.publish(TopicAgentInput, AgentInput{
+			AgentID:     a.ID,
+			AgentName:   a.Name,
+			Model:       a.Model,
+			Input:       a.messageWithAttachmentsFor(inj.Text, inj.Attachments),
+			Attachments: inj.Attachments,
+		})
+	}
 }
 
 func (a *Agent) resolveInputCalls(ctx context.Context, state *runState, calls []llm.ToolCall) {

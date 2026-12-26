@@ -13,6 +13,8 @@ import type {
   Prefs,
   PromptAttachment,
   PromptResult,
+  QueueAttachment,
+  QueueItem,
   Recent,
   RemoveRecentResult,
   SessionInfo,
@@ -77,6 +79,31 @@ export interface PromptInput {
   sessionId: string;
   text: string;
   attachments?: PromptAttachment[];
+}
+
+export interface QueueAddInput {
+  sessionId: string;
+  text: string;
+  attachments?: PromptAttachment[];
+}
+
+export interface QueueItemInput {
+  sessionId: string;
+  id: string;
+}
+
+export interface QueueResult {
+  item?: QueueItem;
+  queue?: QueueItem[];
+}
+
+export interface QueueRemoveResult {
+  item?: {
+    id: string;
+    text: string;
+    attachments?: QueueAttachment[];
+  };
+  queue?: QueueItem[];
 }
 
 export interface ForkResult {
@@ -182,6 +209,9 @@ const App = GoApp as unknown as {
   LoadHistory(input: LoadHistoryInput): Promise<HistoryPageResult>;
   SendPrompt(input: PromptInput): Promise<PromptResult>;
   Cancel(sessionId: string): Promise<void>;
+  QueueAdd(input: QueueAddInput): Promise<QueueResult>;
+  QueueRemove(input: QueueItemInput): Promise<QueueRemoveResult>;
+  QueueSendNow(input: QueueItemInput): Promise<QueueResult>;
   SetMode(sessionId: string, mode: string): Promise<SessionInfo>;
   SetModel(
     sessionId: string,

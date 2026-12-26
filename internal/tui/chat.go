@@ -118,6 +118,7 @@ func (a *App) subscribeChat(bus event.Bus) error {
 		{session.TopicSessionCompacted, a.onSessionCompacted},
 		{session.TopicSessionUpdated, a.onSessionUpdated},
 		{session.TopicSessionDeleted, a.onSessionDeleted},
+		{session.TopicSessionQueue, a.onSessionQueueChanged},
 		{agent.TopicAgentAsk, a.onAgentAsk},
 		{agent.TopicAgentAskAnswer, a.onAgentAskAnswer},
 		{compaction.TopicCompactionFinished, a.onCompactionFinished},
@@ -153,6 +154,7 @@ func (a *App) unsubscribeChat(bus event.Bus) {
 		{session.TopicSessionCompacted, a.onSessionCompacted},
 		{session.TopicSessionUpdated, a.onSessionUpdated},
 		{session.TopicSessionDeleted, a.onSessionDeleted},
+		{session.TopicSessionQueue, a.onSessionQueueChanged},
 		{agent.TopicAgentAsk, a.onAgentAsk},
 		{agent.TopicAgentAskAnswer, a.onAgentAskAnswer},
 		{compaction.TopicCompactionFinished, a.onCompactionFinished},
@@ -905,6 +907,7 @@ func (a *App) onSessionCompacted(e session.SessionCompacted) {
 		a.session.viewID = e.SessionID
 	}
 	a.requestRedraw()
+	go a.migrateQueue(e.ParentSessionID, e.SessionID)
 }
 
 func (a *App) addToolItem(t *agentTranscript, call llm.ToolCall, agentID string) {
@@ -1045,9 +1048,25 @@ func (a *App) submitMessage(input string) {
 	a.clearRevertLocked()
 	a.refreshMentionItemsLocked()
 	a.refreshHomeLocked()
+	running := a.running
+	sid := ""
+	if a.session != nil {
+		sid = a.session.info.ID
+	} else {
+		sid = a.followSessionID
+	}
 	a.chatMu.Unlock()
 
 	input = dispatchSubmit(input)
+
+	if running {
+		if sid != "" && a.deps.Sessions != nil {
+			if _, err := a.deps.Sessions.Enqueue(sid, queueItemFromLLM(input, attachments)); err != nil {
+				a.showError(i18n.Tf("queue.error", err.Error()))
+			}
+		}
+		return
+	}
 
 	a.chatMu.Lock()
 	if a.running {
@@ -1074,27 +1093,39 @@ func (a *App) runAgent(input string) {
 }
 
 func (a *App) runAgentWithAttachments(input string, attachments []llm.Attachment) {
-	rt, lease, ctx, cancel, history, err := a.prepareRunCurrent(input, attachments)
-	if err != nil {
-		a.chatMu.Lock()
-		a.running = false
-		a.refreshHomeLocked()
-		a.chatMu.Unlock()
-		a.showError(err.Error())
-		return
-	}
-	defer a.finishAgentRun(rt, lease, cancel)
+	for {
+		rt, lease, ctx, cancel, history, err := a.prepareRunCurrent(input, attachments)
+		if err != nil {
+			a.chatMu.Lock()
+			a.running = false
+			a.refreshHomeLocked()
+			a.chatMu.Unlock()
+			a.showError(err.Error())
+			return
+		}
 
-	handler := func(agent.StreamEvent) error { return nil }
-	var result *agent.RunResult
-	if a.deps.Runs != nil {
-		result, _ = a.deps.Runs.Stream(ctx, lease, rt.agent, input, history, handler)
-	} else if len(history) > 0 {
-		result, _ = rt.agent.ResumeStream(ctx, input, history, handler)
-	} else {
-		result, _ = rt.agent.RunStream(ctx, input, handler)
+		handler := func(agent.StreamEvent) error { return nil }
+		var result *agent.RunResult
+		var runErr error
+		if a.deps.Runs != nil {
+			result, runErr = a.deps.Runs.Stream(ctx, lease, rt.agent, input, history, handler)
+		} else if len(history) > 0 {
+			result, runErr = rt.agent.ResumeStream(ctx, input, history, handler)
+		} else {
+			result, runErr = rt.agent.RunStream(ctx, input, handler)
+		}
+		cancelled := ctx.Err() != nil
+		a.completeAgentRun(rt, result)
+		a.finishAgentRun(rt, lease, cancel)
+		if runErr != nil || cancelled {
+			return
+		}
+		nextInput, nextAttachments, ok := a.popQueuedRun()
+		if !ok {
+			return
+		}
+		input, attachments = nextInput, nextAttachments
 	}
-	a.completeAgentRun(rt, result)
 }
 
 func (a *App) prepareAgentRun(input string, attachments []llm.Attachment) (*runpkg.Lease, context.Context, context.CancelFunc, []llm.Message, error) {
@@ -1153,6 +1184,7 @@ func (a *App) prepareRunCurrent(input string, attachments []llm.Attachment) (*se
 		a.loadSessionIntoChatLocked()
 	}
 	a.chatMu.Unlock()
+	a.reloadQueue(sessionID)
 
 	lease, ctx, cancel, history, err := a.prepareRuntimeRun(ctx, cancel, rt, attachments)
 	return rt, lease, ctx, cancel, history, err
@@ -1366,6 +1398,10 @@ func (a *App) openUserMenu(it *components.ChatItem) {
 }
 
 func (a *App) showMenu(items []components.MenuItem) {
+	a.showMenuAt(items, a.mouseX, a.mouseY)
+}
+
+func (a *App) showMenuAt(items []components.MenuItem, x, y int) {
 	if corehook.HasFilter(HookMenuItems) {
 		callCtx, cancel := context.WithTimeout(context.Background(), viewHookTimeout)
 		hooked, errs := corehook.ApplyFilter(callCtx, HookMenuItems, pkgplugin.MenuHook{})
@@ -1383,7 +1419,7 @@ func (a *App) showMenu(items []components.MenuItem) {
 			}
 		}
 	}
-	menu := components.NewMenu(items, a.mouseX, a.mouseY)
+	menu := components.NewMenu(items, x, y)
 	menu.SetOnClose(func() {
 		a.setOverlay(nil)
 		a.requestRedraw()
@@ -2061,7 +2097,7 @@ func (a *App) onSessionDeleted(e session.SessionDeleted) {
 	a.viewID = ""
 	a.refreshHomeLocked()
 	a.chatMu.Unlock()
-	a.requestRedraw()
+	a.clearQueue()
 }
 
 func (a *App) decorateMessage(event agent.AgentMessage, text string) string {

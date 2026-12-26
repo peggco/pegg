@@ -78,124 +78,201 @@ func (s *Server) handleSessionPrompt(ctx context.Context, params json.RawMessage
 	}
 	defer acpSess.ClearPrompt()
 
-	if acpSess.Agent != nil {
-		acpSess.Agent.Attachments = attachments
-		if acpSess.PeggSessionID != "" {
-			acpSess.Agent.SetSessionID(acpSess.PeggSessionID)
-		}
+	if acpSess.Agent != nil && acpSess.PeggSessionID != "" {
+		acpSess.Agent.SetSessionID(acpSess.PeggSessionID)
 	}
 
-	var (
-		history []llm.Message
-		baseSeq int
-	)
-	if acpSess.PeggSessionID != "" {
-		if msgs, err := s.sessions.Messages(acpSess.PeggSessionID); err == nil && len(msgs) > 0 {
-			for _, m := range msgs {
-				if m.Seq > baseSeq {
-					baseSeq = m.Seq
-				}
-			}
-			if acpSess.Agent.SystemPrompt != "" {
-				history = append(history, llm.SystemMessage(acpSess.Agent.SystemPrompt))
-			}
-			history = append(history, session.MessagesToLLM(msgs)...)
-			s.bus.Publish(session.TopicSessionResume, session.SessionResume{
-				AgentID:   acpSess.Agent.ID,
+	history, baseSeq := s.loadPromptHistory(acpSess)
+	resultOut := SessionPromptResult{StopReason: StopReasonEndTurn}
+	nextInput, nextAttachments := input, attachments
+	first := true
+
+	for {
+		if !first && promptCtx.Err() != nil {
+			resultOut.StopReason = StopReasonCancelled
+			break
+		}
+		if acpSess.Agent != nil {
+			acpSess.Agent.Attachments = nextAttachments
+		}
+
+		var lease *runpkg.Lease
+		if s.runs != nil && acpSess.PeggSessionID != "" {
+			var claimErr error
+			lease, claimErr = s.runs.Claim(promptCtx, runpkg.ClaimRequest{
 				SessionID: acpSess.PeggSessionID,
+				AgentID:   acpSess.Agent.ID,
+				AgentName: acpSess.Agent.Name,
+				Provider:  acpSess.Provider,
+				Model:     acpSess.Model,
+				BaseSeq:   baseSeq,
+			})
+			if claimErr != nil {
+				var busy *runpkg.BusyError
+				if errors.As(claimErr, &busy) {
+					return nil, &RPCError{Code: ErrCodeInvalidParams, Message: "session is already running in another client"}
+				}
+				return nil, &RPCError{Code: ErrCodeInternal, Message: claimErr.Error()}
+			}
+			if lease != nil {
+				acpSess.SetPromptRun(lease.ID())
+			}
+		}
+
+		state := &promptState{
+			sessionID:  string(req.SessionId),
+			textIDs:    make(map[string]string),
+			thoughtID:  make(map[string]string),
+			oldFiles:   make(map[string]string),
+			toolOutput: make(map[string]*strings.Builder),
+		}
+
+		eventCh := make(chan agent.StreamEvent, 256)
+		streamDone := make(chan struct{})
+		go func() {
+			defer close(streamDone)
+			for ev := range eventCh {
+				s.handleStreamEvent(state, acpSess, ev)
+			}
+		}()
+
+		stream := func(ev agent.StreamEvent) error {
+			select {
+			case eventCh <- ev:
+			case <-promptCtx.Done():
+				return promptCtx.Err()
+			}
+			return nil
+		}
+
+		var result *agent.RunResult
+		var runErr error
+		if s.runs != nil {
+			result, runErr = s.runs.Stream(promptCtx, lease, acpSess.Agent, nextInput, history, stream)
+		} else if len(history) > 0 {
+			result, runErr = acpSess.Agent.ResumeStream(promptCtx, nextInput, history, stream)
+		} else {
+			result, runErr = acpSess.Agent.RunStream(promptCtx, nextInput, stream)
+		}
+
+		close(eventCh)
+		<-streamDone
+		if acpSess.Agent != nil {
+			acpSess.Agent.Attachments = nil
+		}
+
+		if result != nil && result.Usage.TotalTokens > 0 {
+			s.notify(state.sessionID, SessionUpdate{
+				SessionUpdate: "usage_update",
+				Used:          uint64(result.Usage.TotalTokens),
+				Size:          s.contextSize(),
+				Cost:          &Cost{Amount: result.Usage.Cost, Currency: "USD"},
 			})
 		}
-	}
 
-	var lease *runpkg.Lease
-	if s.runs != nil && acpSess.PeggSessionID != "" {
-		var claimErr error
-		lease, claimErr = s.runs.Claim(promptCtx, runpkg.ClaimRequest{
-			SessionID: acpSess.PeggSessionID,
-			AgentID:   acpSess.Agent.ID,
-			AgentName: acpSess.Agent.Name,
-			Provider:  acpSess.Provider,
-			Model:     acpSess.Model,
-			BaseSeq:   baseSeq,
-		})
-		if claimErr != nil {
-			var busy *runpkg.BusyError
-			if errors.As(claimErr, &busy) {
-				return nil, &RPCError{Code: ErrCodeInvalidParams, Message: "session is already running in another client"}
+		stopReason := StopReasonEndTurn
+		if runErr != nil {
+			if promptCtx.Err() != nil {
+				stopReason = StopReasonCancelled
+			} else {
+				s.notifyNotice(state.sessionID, NoticeError, "Run failed", runErr.Error())
 			}
-			return nil, &RPCError{Code: ErrCodeInternal, Message: claimErr.Error()}
+		} else if result != nil && result.FinishReason == llm.FinishReasonLength {
+			stopReason = StopReasonMaxTokens
 		}
+
+		resultOut = SessionPromptResult{StopReason: stopReason}
 		if lease != nil {
-			acpSess.SetPromptRun(lease.ID())
+			resultOut.Meta = Meta{"com.pegg/runId": lease.ID()}
 		}
-	}
 
-	state := &promptState{
-		sessionID:  string(req.SessionId),
-		textIDs:    make(map[string]string),
-		thoughtID:  make(map[string]string),
-		oldFiles:   make(map[string]string),
-		toolOutput: make(map[string]*strings.Builder),
-	}
-
-	eventCh := make(chan agent.StreamEvent, 256)
-	streamDone := make(chan struct{})
-	go func() {
-		defer close(streamDone)
-		for ev := range eventCh {
-			s.handleStreamEvent(state, acpSess, ev)
+		if runErr != nil || promptCtx.Err() != nil || stopReason == StopReasonCancelled {
+			break
 		}
-	}()
-
-	stream := func(ev agent.StreamEvent) error {
-		select {
-		case eventCh <- ev:
-		case <-promptCtx.Done():
-			return promptCtx.Err()
+		if acpSess.PeggSessionID == "" {
+			break
 		}
-		return nil
-	}
-	var result *agent.RunResult
-	var runErr error
-	if s.runs != nil {
-		result, runErr = s.runs.Stream(promptCtx, lease, acpSess.Agent, input, history, stream)
-	} else if len(history) > 0 {
-		result, runErr = acpSess.Agent.ResumeStream(promptCtx, input, history, stream)
-	} else {
-		result, runErr = acpSess.Agent.RunStream(promptCtx, input, stream)
-	}
-
-	close(eventCh)
-	<-streamDone
-	if acpSess.Agent != nil {
-		acpSess.Agent.Attachments = nil
-	}
-
-	if result != nil && result.Usage.TotalTokens > 0 {
-		s.notify(state.sessionID, SessionUpdate{
-			SessionUpdate: "usage_update",
-			Used:          uint64(result.Usage.TotalTokens),
-			Size:          s.contextSize(),
-			Cost:          &Cost{Amount: result.Usage.Cost, Currency: "USD"},
-		})
-	}
-
-	stopReason := StopReasonEndTurn
-	if runErr != nil {
-		if promptCtx.Err() != nil {
-			stopReason = StopReasonCancelled
-		} else {
-			s.notifyNotice(state.sessionID, NoticeError, "Run failed", runErr.Error())
+		item, popErr := s.sessions.PopQueued(acpSess.PeggSessionID)
+		if popErr != nil || item == nil {
+			break
 		}
-	} else if result != nil && result.FinishReason == llm.FinishReasonLength {
-		stopReason = StopReasonMaxTokens
-	}
-
-	resultOut := SessionPromptResult{StopReason: stopReason}
-	if lease != nil {
-		resultOut.Meta = Meta{"com.pegg/runId": lease.ID()}
+		blocks := parseQueueBlocks(item.Prompt)
+		qInput, qAttachments, prepErr := s.preparePrompt(promptCtx, acpSess, blocks)
+		if prepErr != nil || (qInput == "" && len(qAttachments) == 0) {
+			s.restoreQueueItem(acpSess.PeggSessionID, item)
+			if prepErr != nil {
+				s.notifyNotice(state.sessionID, NoticeError, "Queued message failed", prepErr.Error())
+			}
+			break
+		}
+		s.notifyUserMessage(state.sessionID, qInput, qAttachments)
+		nextInput, nextAttachments = qInput, qAttachments
+		first = false
+		if result != nil && len(result.History) > 0 {
+			history = result.History
+		}
+		baseSeq = s.maxMessageSeq(acpSess.PeggSessionID)
 	}
 	return resultOut, nil
+}
+
+func (s *Server) loadPromptHistory(acpSess *ACPSession) ([]llm.Message, int) {
+	if acpSess == nil || acpSess.PeggSessionID == "" || s.sessions == nil {
+		return nil, 0
+	}
+	msgs, err := s.sessions.Messages(acpSess.PeggSessionID)
+	if err != nil || len(msgs) == 0 {
+		return nil, 0
+	}
+	baseSeq := 0
+	for _, m := range msgs {
+		if m.Seq > baseSeq {
+			baseSeq = m.Seq
+		}
+	}
+	var history []llm.Message
+	if acpSess.Agent != nil && acpSess.Agent.SystemPrompt != "" {
+		history = append(history, llm.SystemMessage(acpSess.Agent.SystemPrompt))
+	}
+	history = append(history, session.MessagesToLLM(msgs)...)
+	if acpSess.Agent != nil {
+		s.bus.Publish(session.TopicSessionResume, session.SessionResume{
+			AgentID:   acpSess.Agent.ID,
+			SessionID: acpSess.PeggSessionID,
+		})
+	}
+	return history, baseSeq
+}
+
+func (s *Server) maxMessageSeq(sessionID string) int {
+	if s.sessions == nil || sessionID == "" {
+		return 0
+	}
+	msgs, err := s.sessions.Messages(sessionID)
+	if err != nil {
+		return 0
+	}
+	max := 0
+	for _, m := range msgs {
+		if m.Seq > max {
+			max = m.Seq
+		}
+	}
+	return max
+}
+
+func (s *Server) notifyUserMessage(sessionID, text string, attachments []llm.Attachment) {
+	atts := attachmentInfos(attachments)
+	m := Meta{}
+	if len(atts) > 0 {
+		m["com.pegg/attachments"] = atts
+	}
+	s.notify(sessionID, SessionUpdate{
+		SessionUpdate: "user_message_chunk",
+		MessageID:     MessageId(uuid.NewString()),
+		Content:       &ContentBlock{Type: "text", Text: text},
+		Meta:          m,
+	})
 }
 
 func (s *Server) contextSize() uint64 {
@@ -392,6 +469,11 @@ func (s *Server) handleStreamEvent(st *promptState, acpSess *ACPSession, ev agen
 			Content:       &ContentBlock{Type: "text", Text: ev.Content},
 			Meta:          meta,
 		})
+	case agent.StreamUserMessage:
+		if strings.TrimSpace(ev.Content) == "" && len(ev.Attachments) == 0 {
+			return
+		}
+		s.notifyUserMessage(st.sessionID, ev.Content, ev.Attachments)
 	case agent.StreamToolCall:
 		if ev.ToolCall == nil {
 			return

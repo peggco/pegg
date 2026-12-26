@@ -119,6 +119,16 @@ var (
 		{"consumed_at", "DATETIME"},
 	}
 
+	queueColumns = []columnDef{
+		{"id", "TEXT PRIMARY KEY"},
+		{"session_id", "TEXT NOT NULL"},
+		{"position", "INTEGER NOT NULL"},
+		{"text", "TEXT NOT NULL DEFAULT ''"},
+		{"prompt", "TEXT NOT NULL DEFAULT '[]'"},
+		{"attachments", "TEXT NOT NULL DEFAULT '[]'"},
+		{"created_at", "DATETIME NOT NULL"},
+	}
+
 	sessionSchemas = []tableSchema{
 		{name: "sessions", columns: sessionColumns},
 		{name: "session_messages", columns: messageColumns},
@@ -126,6 +136,7 @@ var (
 		{name: "session_runs", columns: runColumns},
 		{name: "session_run_events", columns: runEventColumns},
 		{name: "session_run_commands", columns: runCommandColumns},
+		{name: "session_queue", columns: queueColumns},
 		{name: "session_events", columns: sessionEventColumns},
 	}
 
@@ -136,6 +147,7 @@ var (
 		"CREATE INDEX IF NOT EXISTS idx_session_run_events_run_seq ON session_run_events (run_id, seq)",
 		"CREATE INDEX IF NOT EXISTS idx_session_run_events_session_seq ON session_run_events (session_id, seq)",
 		"CREATE INDEX IF NOT EXISTS idx_session_run_commands_pending ON session_run_commands (run_id, consumed_at)",
+		"CREATE INDEX IF NOT EXISTS idx_session_queue_session_pos ON session_queue (session_id, position)",
 		"CREATE INDEX IF NOT EXISTS idx_session_events_seq ON session_events (seq)",
 	}
 )

@@ -50,6 +50,7 @@ terminal, or explicitly with `pegg tui`.
 | ++ctrl+p++ | Open Settings |
 | ++ctrl+g++ | Start / stop voice input (see [Voice input](#voice-input)) |
 | ++ctrl+shift+c++ | Copy the selected chat text (or input selection) |
+| ++alt+q++ | Open the queued-message actions menu (see [Queued messages](#queued-messages)) |
 | ++tab++ | Cycle session mode: build → plan → auto (saved to the session) |
 | ++esc++ | Interrupt (see below) |
 | ++shift+tab++ | Toggle focus between the input and attachments (when attachments exist) |
@@ -67,6 +68,22 @@ Pressing it once and waiting lets the run continue.
 
 When the attachment bar has focus, ++esc++ returns focus to the input. While
 viewing a subagent transcript, ++esc++ goes back to the main chat.
+
+### Queued messages
+
+Sending a message while the agent is running adds it to the session's FIFO queue
+instead of dropping it or interrupting the run. Queued messages appear in a
+**Queued (N)** panel above the composer and stay in sync live with other clients
+open on the same session.
+
+- Click a queued row to choose **Send now** (remove it from the queue and inject
+  it into the running agent at the next step boundary between tool calls) or
+  **Cancel & edit** (remove it from the queue and restore its text and
+  attachments to the composer).
+- ++alt+q++ opens the same actions menu from the keyboard.
+- When the run finishes normally, the first queued message runs automatically,
+  then the next, in order. Cancelling the run or an error leaves the remaining
+  messages queued. Reopening an idle session clears any leftover queued messages.
 
 ### Clearing the input and quitting
 

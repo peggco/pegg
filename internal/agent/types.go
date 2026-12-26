@@ -10,13 +10,14 @@ type RunResult = middleware.Result
 type StreamEventType string
 
 const (
-	StreamToken      StreamEventType = "token"
-	StreamReasoning  StreamEventType = "reasoning"
-	StreamToolCall   StreamEventType = "tool_call"
-	StreamToolOutput StreamEventType = "tool_output"
-	StreamToolResult StreamEventType = "tool_result"
-	StreamCompaction StreamEventType = "compaction"
-	StreamDone       StreamEventType = "done"
+	StreamToken       StreamEventType = "token"
+	StreamReasoning   StreamEventType = "reasoning"
+	StreamUserMessage StreamEventType = "user_message"
+	StreamToolCall    StreamEventType = "tool_call"
+	StreamToolOutput  StreamEventType = "tool_output"
+	StreamToolResult  StreamEventType = "tool_result"
+	StreamCompaction  StreamEventType = "compaction"
+	StreamDone        StreamEventType = "done"
 )
 
 type StreamEvent struct {
@@ -26,6 +27,7 @@ type StreamEvent struct {
 	Model           llm.Model
 	Content         string
 	Reasoning       string
+	Attachments     []llm.Attachment
 	ToolCall        *llm.ToolCall
 	ToolCallID      string
 	ToolName        string

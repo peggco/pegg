@@ -262,6 +262,7 @@ The server pushes spec-compliant `session/update` notifications:
 | `notice` | A user-facing notice (`severity`, `title`, `description`) |
 | `compaction_update` | Context compaction (`compactionId`, `status`, `summary`) |
 | `compaction_summary_chunk` | Streamed compaction summary (`compactionId`, `content`) |
+| `queue_update` | The session's queued prompts changed (`queue`: array of `{ id, text, attachments?, createdAt? }`) |
 
 Pegg extras on standard updates live in `_meta` with `com.pegg/` keys:
 `com.pegg/agentId`, `com.pegg/agentName`, `com.pegg/seq`, `com.pegg/baseSeq`,
@@ -328,7 +329,42 @@ Pegg-specific methods are prefixed with `_` per the ACP extensibility rules:
 | `_pegg/session/fork` | Fork a session before a message |
 | `_pegg/session/revert` | Revert a session to a message |
 | `_pegg/session/undo_revert` | Restore messages and files removed by a revert |
+| `_pegg/session/queue/add` | Queue a prompt for the session |
+| `_pegg/session/queue/remove` | Remove a queued prompt and return it (cancel-to-composer) |
+| `_pegg/session/queue/send_now` | Remove a queued prompt and inject it into the active run |
+| `_pegg/session/queue/list` | List the session's queued prompts |
 | `_pegg/ask` | Ask the user structured questions (fallback for elicitation) |
+
+### Message queue
+
+Each session has a durable FIFO message queue shared by every client (stored in
+the session store, so it survives reconnects and is visible across processes).
+
+- `_pegg/session/queue/add` — params `{ sessionId, prompt }` (`prompt` uses the same
+  content-block format as `session/prompt`). Returns `{ item, queue }`.
+- `_pegg/session/queue/remove` — params `{ sessionId, id }`. Removes the item and
+  returns `{ item: { id, text, attachments }, queue }`. Attachments include `path`,
+  `data` (base64), or `text` so a client can restore the message to its composer.
+- `_pegg/session/queue/send_now` — params `{ sessionId, id }`. Removes the item and
+  injects it as a user message into the active run at the next loop boundary (after
+  the current model call or tool batch). Fails with `-32602` when no run is active.
+- `_pegg/session/queue/list` — params `{ sessionId }`. Returns `{ queue }`.
+
+Any queue change broadcasts a `session/update` with `sessionUpdate: "queue_update"`
+to every connected session for that persisted session. `session/new`,
+`session/load`, and `session/resume` also include the current `queue` in their
+results.
+
+When a run finishes normally (not cancelled or failed), the server pops the first
+queued item and runs it in the same `session/prompt` request lifetime, repeating
+until the queue is empty; each promoted item emits a `user_message_chunk` and is
+persisted in history. Cancelling the run or an error stops auto-continue and leaves
+remaining items queued.
+
+Opening a session (`session/load`, `session/resume`) or closing it
+(`session/close`) clears any remaining queued items when the session has no active
+run, so stale prompts do not linger after a restart. A queue is kept when a run is
+still active for the session.
 
 ### Session history pagination
 

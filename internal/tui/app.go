@@ -392,6 +392,7 @@ func (a *App) build() {
 	page.SetOnVoiceToggle(a.toggleVoice)
 	page.SetOnUndoRevert(a.undoRevert)
 	page.SetOnDismissNotice(a.dismissNotice)
+	page.SetOnQueueSelect(a.openQueueMenu)
 	page.SetVoiceState("", 0)
 	page.AttachmentBar().OnChange = func() {
 		a.chatMu.Lock()
@@ -806,6 +807,11 @@ func (a *App) handleKey(ev *tcell.EventKey) bool {
 		return true
 	}
 
+	if resolveGlobal(kev) == ActionQueue {
+		a.openQueueMenu("")
+		return true
+	}
+
 	if resolveGlobal(kev) == ActionModeNext && a.modeTab(kev) {
 		a.cycleMode()
 		return true
@@ -891,6 +897,10 @@ func newSettingsOverlay(a *App) *settings.Settings {
 	s.SetOnSessionClear(func() {
 		a.stopAttach()
 		a.chatMu.Lock()
+		oldSessionID := ""
+		if a.session != nil {
+			oldSessionID = a.session.info.ID
+		}
 		a.agent = nil
 		a.agentCancel = nil
 		a.agentLease = nil
@@ -903,6 +913,8 @@ func newSettingsOverlay(a *App) *settings.Settings {
 		a.viewID = ""
 		a.refreshHomeLocked()
 		a.chatMu.Unlock()
+		a.clearIdleQueue(oldSessionID)
+		a.clearQueue()
 		a.requestRedraw()
 	})
 	s.SetPostUI(a.postUI)

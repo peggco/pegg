@@ -41,6 +41,23 @@ export interface AttachmentInfo {
   path?: string;
 }
 
+export interface QueueItem {
+  id: string;
+  text: string;
+  attachments?: AttachmentInfo[];
+  createdAt?: string;
+}
+
+export interface QueueAttachment {
+  name: string;
+  mediaType?: string;
+  type?: string;
+  size?: number;
+  path?: string;
+  data?: string;
+  text?: string;
+}
+
 export interface SlashCommand {
   name: string;
   description?: string;
@@ -94,6 +111,7 @@ export interface SessionUpdate {
   summary?: ContentBlock[];
   error?: string;
   revert?: RevertState;
+  queue?: QueueItem[];
 }
 
 export interface RevertChange {
@@ -150,6 +168,7 @@ export interface SessionInfo {
   commands?: SlashCommand[];
   historyOldestSeq?: number;
   historyHasMore?: boolean;
+  queue?: QueueItem[];
 }
 
 export interface ModelEntry {

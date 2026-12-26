@@ -55,6 +55,23 @@ type AttachmentInfo struct {
 	Path      string `json:"path,omitempty"`
 }
 
+type QueueItem struct {
+	ID          string           `json:"id"`
+	Text        string           `json:"text"`
+	Attachments []AttachmentInfo `json:"attachments,omitempty"`
+	CreatedAt   string           `json:"createdAt,omitempty"`
+}
+
+type QueueAttachment struct {
+	Name      string `json:"name"`
+	MediaType string `json:"mediaType,omitempty"`
+	Type      string `json:"type,omitempty"`
+	Size      int64  `json:"size,omitempty"`
+	Path      string `json:"path,omitempty"`
+	Data      string `json:"data,omitempty"`
+	Text      string `json:"text,omitempty"`
+}
+
 type StopReason string
 
 const (
@@ -266,6 +283,7 @@ type SessionUpdate struct {
 	Summary      []ContentBlock `json:"summary,omitempty"`
 	Error        string         `json:"error,omitempty"`
 	Revert       *RevertState   `json:"revert,omitempty"`
+	Queue        []QueueItem    `json:"queue,omitempty"`
 }
 
 type RevertChange struct {

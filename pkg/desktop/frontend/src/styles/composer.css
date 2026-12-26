@@ -649,3 +649,115 @@
 .terminal-exit.bad {
   color: #ff7b72;
 }
+
+.composer-dock .queue-strip {
+  max-width: 820px;
+  margin: 0 auto 8px;
+}
+
+.queue-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.queue-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 2px;
+  color: var(--pg-muted);
+  font-size: 11px;
+}
+
+.queue-hint {
+  border: 1px solid var(--pg-border);
+  border-radius: var(--pg-radius-sm);
+  padding: 1px 5px;
+  font-family: var(--pg-font-mono);
+  font-size: 10px;
+}
+
+.queue-item {
+  border: 1px solid var(--pg-border);
+  border-radius: var(--pg-radius-md);
+  background: var(--pg-surface);
+  box-shadow: var(--pg-shadow-sm);
+  overflow: hidden;
+}
+
+.queue-item-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--pg-text);
+  text-align: left;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.queue-item-main:hover {
+  background: var(--pg-hover);
+}
+
+.queue-index {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: var(--pg-accent);
+  color: var(--pg-accent-contrast, #fff);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.queue-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.queue-attachments {
+  flex: 0 0 auto;
+  color: var(--pg-muted);
+  font-size: 11px;
+}
+
+.queue-actions {
+  display: flex;
+  gap: 6px;
+  padding: 0 10px 8px 36px;
+}
+
+.queue-action {
+  border: 1px solid var(--pg-border);
+  border-radius: var(--pg-radius-sm);
+  background: var(--pg-surface-2);
+  color: var(--pg-text);
+  padding: 4px 10px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.queue-action:hover {
+  border-color: var(--pg-accent);
+}
+
+.queue-action:focus-visible,
+.queue-item-main:focus-visible {
+  outline: 2px solid var(--pg-accent);
+  outline-offset: 1px;
+}
+
+.queue-action.danger {
+  color: var(--pg-danger, #f48771);
+}

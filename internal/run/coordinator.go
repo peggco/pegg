@@ -293,6 +293,14 @@ func (c *Coordinator) processCommands(l *Lease) {
 					})
 				}
 			}
+		case session.RunCommandInject:
+			var payload struct {
+				Text        string           `json:"text"`
+				Attachments []llm.Attachment `json:"attachments"`
+			}
+			if err := json.Unmarshal(cmd.Payload, &payload); err == nil {
+				l.injectMessage(payload.Text, payload.Attachments)
+			}
 		}
 		if err := c.store.ConsumeRunCommand(cmd.ID); err != nil && c.log != nil {
 			c.log.Fdebug("run: consume command %d: %v", cmd.ID, err)
@@ -389,6 +397,40 @@ func (c *Coordinator) Active(sessionID string) (*session.Run, error) {
 		return nil, session.ErrRunUnsupported
 	}
 	return c.store.ActiveRun(sessionID)
+}
+
+func (c *Coordinator) localLeaseForSession(sessionID string) *Lease {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, l := range c.leases {
+		if l.SessionID() == sessionID {
+			return l
+		}
+	}
+	return nil
+}
+
+func (c *Coordinator) Inject(sessionID, text string, atts []llm.Attachment) error {
+	if c == nil {
+		return errors.New("run: coordinator unavailable")
+	}
+	if l := c.localLeaseForSession(sessionID); l != nil && l.hasInjector() {
+		l.injectMessage(text, atts)
+		return nil
+	}
+	active, err := c.Active(sessionID)
+	if err != nil || active == nil {
+		return session.ErrRunNotFound
+	}
+	if c.store == nil {
+		return session.ErrRunNotFound
+	}
+	payload, _ := json.Marshal(map[string]any{"text": text, "attachments": atts})
+	return c.store.AddRunCommand(session.RunCommand{
+		RunID:   active.ID,
+		Kind:    session.RunCommandInject,
+		Payload: payload,
+	})
 }
 
 func (c *Coordinator) Get(runID string) (*session.Run, error) {
@@ -519,8 +561,9 @@ type Lease struct {
 	once       sync.Once
 	cancelOnce sync.Once
 
-	mu  sync.Mutex
-	run session.Run
+	mu     sync.Mutex
+	run    session.Run
+	inject func(text string, atts []llm.Attachment)
 }
 
 func (l *Lease) ID() string { return l.snapshot().ID }
@@ -536,6 +579,27 @@ func (l *Lease) snapshot() session.Run {
 }
 
 func (l *Lease) AgentID() string { return l.snapshot().AgentID }
+
+func (l *Lease) SetInjector(fn func(text string, atts []llm.Attachment)) {
+	l.mu.Lock()
+	l.inject = fn
+	l.mu.Unlock()
+}
+
+func (l *Lease) hasInjector() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.inject != nil
+}
+
+func (l *Lease) injectMessage(text string, atts []llm.Attachment) {
+	l.mu.Lock()
+	fn := l.inject
+	l.mu.Unlock()
+	if fn != nil {
+		fn(text, atts)
+	}
+}
 
 func (l *Lease) Context() context.Context { return l.ctx }
 
@@ -622,6 +686,12 @@ func (c *Coordinator) Stream(ctx context.Context, lease *Lease, orch *agent.Agen
 	}
 	if handler == nil {
 		handler = func(agent.StreamEvent) error { return nil }
+	}
+	if lease != nil && orch != nil {
+		lease.SetInjector(func(text string, atts []llm.Attachment) {
+			orch.InjectUserMessage(text, atts)
+		})
+		defer lease.SetInjector(nil)
 	}
 	runCtx := lease.Context()
 	var (

@@ -153,6 +153,12 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
         case 'stop':
           await this.controller.cancel();
           return;
+        case 'queueSendNow':
+          await this.controller.queueSendNow(String(message.id ?? ''));
+          return;
+        case 'queueCancel':
+          await this.controller.cancelQueued(String(message.id ?? ''));
+          return;
         case 'forkMessage':
           await this.forkMessage(String(message.id ?? ''));
           return;

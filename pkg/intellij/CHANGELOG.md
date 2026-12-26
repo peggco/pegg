@@ -4,6 +4,14 @@
 
 ### Added
 
+- Queued messages: sending while the agent is running now adds the message to a
+  queue above the composer instead of being ignored. Click a queued message to
+  **Send now** (injected into the running agent between steps) or **Cancel &
+  edit** (returns the message and its attachments to the composer). Press **Alt+Q**
+  to open the actions for every queued message from the keyboard, use
+  **Left**/**Right** to switch between them, and **Enter** to confirm. Multiple
+  queued messages run in order as each run finishes, and the queue stays in sync
+  across clients.
 - Subagents now stream live progress, surface provider retry warnings on their
   task card and transcript, and stop when their run or session is cancelled.
   Stalled provider requests are detected for both streaming and non-streaming

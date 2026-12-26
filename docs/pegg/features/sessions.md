@@ -93,8 +93,13 @@ showing a stale transcript.
   any client is streamed too.
 - A single process-wide watcher tails the shared journal (250 ms when idle, faster
   while a run is active); individual clients do not poll independently.
-- While a run is active, sending a new prompt from another client is rejected;
-  the client stays in read-only attach mode until the run finishes.
+- While a run is active, a second `session/prompt` is still rejected, but clients
+  can add prompts to the session's durable FIFO queue (`_pegg/session/queue/*`).
+  Every client sees the queue live; a queued prompt can be sent immediately
+  (injected into the active run at the next step boundary) or cancelled back to the
+  composer. When a run finishes normally, the next queued prompt runs automatically.
+  Reopening or closing a session with no active run clears any remaining queued
+  prompts.
 - Canceling the run (TUI double-Esc, `pegg sessions cancel`, HTTP
   `POST /api/runs/{id}/cancel`, ACP `session/cancel`, or the Connect stop button)
   is delivered to the owner process and propagates to every attached client.

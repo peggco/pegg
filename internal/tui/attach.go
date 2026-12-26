@@ -21,6 +21,7 @@ func messagesUpTo(msgs []session.Message, maxSeq int) []session.Message {
 
 func (a *App) beginSessionFollow(info settings.SessionInfo) {
 	a.stopAttach()
+	a.clearIdleQueue(info.ID)
 	var (
 		snapshot []live.Event
 		since    int64
@@ -102,6 +103,7 @@ func (a *App) beginSessionFollow(info settings.SessionInfo) {
 		a.chatMu.Unlock()
 		go a.consumeFollow(info.ID, gen, snapshot, sub)
 	}
+	a.reloadQueue(info.ID)
 	a.requestRedraw()
 }
 
@@ -246,6 +248,7 @@ func (a *App) finishAttach(sessionID, runID string) {
 	}
 
 	a.chatMu.Lock()
+	reloadID := ""
 	if a.attachRunID == runID {
 		a.attachRunID = ""
 		a.attachAgentID = ""
@@ -254,6 +257,7 @@ func (a *App) finishAttach(sessionID, runID string) {
 	if a.session != nil && a.session.info.ID == sessionID {
 		oldID := a.session.info.ID
 		a.session.info.ID = sess.ID
+		reloadID = sess.ID
 		agentID := ""
 		if a.agent != nil {
 			agentID = a.agent.ID
@@ -279,6 +283,9 @@ func (a *App) finishAttach(sessionID, runID string) {
 	}
 	a.refreshHomeLocked()
 	a.chatMu.Unlock()
+	if reloadID != "" {
+		a.reloadQueue(reloadID)
+	}
 	a.requestRedraw()
 }
 
