@@ -448,5 +448,11 @@ Send `session/cancel` with the session id to abort a running prompt. The running
 agent's context is cancelled and the in-flight `session/prompt` resolves with
 `stopReason: "cancelled"`. No response is written for the cancel message itself.
 
+When the cancelled prompt qualifies for auto-revert — the agent had not produced any
+output yet (assistant text, reasoning, or tool activity), or the cancel arrived
+within 5 seconds after output started — the server removes the user message and any
+partial output from the session and returns `com.pegg/autoRevert` in the prompt
+result's `_meta` alongside `stopReason: "cancelled"`.
+
 `$/cancel_request` with a `requestId` cancels the identified in-flight request (for
 example a `session/prompt`), following the protocol-level cancellation mechanism.

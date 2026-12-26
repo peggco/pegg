@@ -4,6 +4,7 @@ import dev.pegg.intellij.acp.ACP_JSON
 import dev.pegg.intellij.acp.AttachmentInfo
 import dev.pegg.intellij.acp.ChatItem
 import dev.pegg.intellij.acp.ComposerAttachment
+import dev.pegg.intellij.acp.PromptResult
 import dev.pegg.intellij.acp.RevertChange
 import dev.pegg.intellij.acp.RevertState
 import dev.pegg.intellij.acp.SessionConfigOption
@@ -18,6 +19,7 @@ import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -578,6 +580,72 @@ class ChatStateOpsTest {
             copy(revert = RevertState(action = "restored", revertId = "snap-1"))
         })
         assertNull(state.revert)
+    }
+
+    @Test
+    fun `auto-revert truncates the last root user message and restores composer state`() {
+        var state = ChatStateOps.appendUser(ChatStateOps.initialState(), "first")
+        state = ChatStateOps.appendUser(state, "second")
+        state = ChatStateOps.applyUpdate(state, update("agent_message_chunk") {
+            copy(messageId = "a1", content = text("partial"))
+        })
+        state = ChatStateOps.applyUpdate(state, update("usage_update") { copy(used = 10, size = 100) })
+        state = ChatStateOps.applyUpdate(state, update("plan") {
+            copy(entries = listOf(dev.pegg.intellij.acp.PlanEntry("one")))
+        })
+        state.running = true
+        val attachment = ComposerAttachment("a1", "a.txt", "text/plain", text = "x")
+        val result = PromptResult(
+            meta = buildJsonObject {
+                put("com.pegg/autoRevert", buildJsonObject {
+                    put("text", "second")
+                    put("removed", 2)
+                })
+            },
+            stopReason = "cancelled",
+        )
+        val secondUser = state.items.filterIsInstance<ChatItem.User>().last()
+        val autoRevert = ChatStateOps.applyAutoRevert(state, result, secondUser.id, listOf(attachment))
+        assertEquals("second", autoRevert?.text)
+        ChatStateOps.finishRun(state, result, autoRevert)
+        assertFalse(state.running)
+        assertEquals(1, state.items.size)
+        assertEquals("first", (state.items.single() as ChatItem.User).text)
+        assertEquals(0, state.usage.used)
+        assertTrue(state.plan.isEmpty())
+        assertEquals(listOf("a1"), state.composerAttachments.map { it.id })
+        assertTrue(state.items.none { it is ChatItem.Notice })
+    }
+
+    @Test
+    fun `auto-revert falls back to meta text when the local user message is missing`() {
+        val state = ChatStateOps.initialState().apply { running = true }
+        val result = PromptResult(
+            meta = buildJsonObject {
+                put("com.pegg/autoRevert", buildJsonObject { put("text", "recovered") })
+            },
+            stopReason = "cancelled",
+        )
+        val autoRevert = ChatStateOps.applyAutoRevert(state, result, null, emptyList())
+        assertEquals("recovered", autoRevert?.text)
+        ChatStateOps.finishRun(state, result, autoRevert)
+        assertFalse(state.running)
+        assertTrue(state.items.isEmpty())
+    }
+
+    @Test
+    fun `normal cancel keeps cancelled tool status and notice`() {
+        var state = ChatStateOps.applyUpdate(ChatStateOps.initialState(), update("tool_call") {
+            copy(toolCallId = "t1", title = "bash: ls", status = "pending")
+        })
+        state.running = true
+        ChatStateOps.finishRun(state, PromptResult(stopReason = "cancelled"))
+        assertFalse(state.running)
+        val tool = state.items.filterIsInstance<ChatItem.Tool>().single()
+        assertEquals("cancelled", tool.tool.status)
+        val notice = state.items.filterIsInstance<ChatItem.Notice>().single()
+        assertEquals("Run cancelled.", notice.text)
+        assertEquals("warn", notice.level)
     }
 
     private fun ChatItem.kindName(): String = when (this) {

@@ -65,6 +65,13 @@ func (a *App) transcriptFor(id, name string) *agentTranscript {
 	return t
 }
 
+func (a *App) markRunOutputLocked() {
+	if a.agentCancel == nil || a.handlingAttached {
+		return
+	}
+	a.runOutput = true
+}
+
 func (a *App) appendItem(t *agentTranscript, it *components.ChatItem) {
 	if t == nil {
 		return
@@ -276,6 +283,9 @@ func (a *App) onAgentToken(e agent.AgentToken) {
 	if !a.acceptAgentEventLocked(e.AgentID, "") {
 		return
 	}
+	if e.Content != "" || strings.TrimSpace(e.Reasoning) != "" {
+		a.markRunOutputLocked()
+	}
 	t := a.transcriptFor(e.AgentID, e.AgentName)
 	if e.Reasoning != "" {
 		if t.thinking == nil {
@@ -302,6 +312,7 @@ func (a *App) onAgentMessage(e agent.AgentMessage) {
 	if !a.acceptAgentEventLocked(e.AgentID, "") {
 		return
 	}
+	a.markRunOutputLocked()
 	t := a.transcriptFor(e.AgentID, e.AgentName)
 	msg := e.Message
 
@@ -333,6 +344,7 @@ func (a *App) onAgentToolCall(e agent.AgentToolCall) {
 	if !a.acceptAgentEventLocked(e.AgentID, "") {
 		return
 	}
+	a.markRunOutputLocked()
 	t := a.transcriptFor(e.AgentID, e.AgentName)
 	a.addToolItem(t, e.Call, e.AgentID)
 	if e.AgentID != a.agent.ID {
@@ -435,6 +447,7 @@ func (a *App) onAgentToolOutput(e agent.AgentToolOutput) {
 	if !a.ownsAgentLocked(e.AgentID, "") {
 		return
 	}
+	a.markRunOutputLocked()
 	t := a.transcriptFor(e.AgentID, e.AgentName)
 	it, ok := t.toolByID[e.CallID]
 	if !ok {
@@ -462,6 +475,7 @@ func (a *App) onAgentToolResult(e agent.AgentToolResult) {
 	if !a.acceptAgentEventLocked(e.AgentID, "") {
 		return
 	}
+	a.markRunOutputLocked()
 	t := a.transcriptFor(e.AgentID, e.AgentName)
 	it, ok := t.toolByID[e.CallID]
 	if !ok {
@@ -585,8 +599,11 @@ func (a *App) onAgentError(e agent.AgentError) {
 	if !a.acceptAgentEventLocked(e.AgentID, "") {
 		return
 	}
+	suppressCancel := a.pendingAutoRevert && e.Err != nil && errors.Is(e.Err, context.Canceled)
 	a.noticeCenter().DismissKey("agent-retry:" + e.AgentID)
-	a.showError(e.Err.Error())
+	if !suppressCancel {
+		a.showError(e.Err.Error())
+	}
 	t := a.transcriptFor(e.AgentID, e.AgentName)
 	t.done = true
 	t.err = e.Err.Error()
@@ -596,7 +613,9 @@ func (a *App) onAgentError(e agent.AgentError) {
 		a.running = false
 		a.clearEscHint()
 		a.refreshHomeLocked()
-		a.appendItem(t, &components.ChatItem{Kind: components.ItemError, Text: e.Err.Error()})
+		if !suppressCancel {
+			a.appendItem(t, &components.ChatItem{Kind: components.ItemError, Text: e.Err.Error()})
+		}
 		if a.viewID == t.id {
 			a.chat.Invalidate()
 			a.requestRedraw()
@@ -1118,8 +1137,13 @@ func (a *App) runAgentWithAttachments(input string, attachments []llm.Attachment
 			result, runErr = rt.agent.RunStream(ctx, input, handler)
 		}
 		cancelled := ctx.Err() != nil
+		sid, baseSeq, auto := a.takeAutoRevert(cancelled)
 		a.completeAgentRun(rt, result)
 		a.finishAgentRun(rt, lease, cancel)
+		if auto {
+			a.autoRevertRun(sid, baseSeq)
+			return
+		}
 		if runErr != nil || cancelled {
 			return
 		}
@@ -1217,6 +1241,16 @@ func (a *App) prepareRuntimeRun(ctx context.Context, cancel context.CancelFunc, 
 		a.history = history
 		a.syncHistorySystemPromptLocked()
 		history = a.history
+		a.runStartedAt = time.Now()
+		a.runOutput = false
+		a.runSessionID = rt.id
+		a.runBaseSeq = 0
+		if a.deps.Sessions != nil && rt.id != "" {
+			a.runBaseSeq = a.deps.Sessions.LastMessageSeq(rt.id)
+		}
+		a.pendingAutoRevert = false
+		a.pendingAutoRevertSession = ""
+		a.pendingAutoRevertBaseSeq = 0
 	}
 	rt.history = history
 	rt.cancel = cancel
@@ -1491,22 +1525,7 @@ func (a *App) copyText(text string) {
 
 func (a *App) doRevert(sid, mid string, it *components.ChatItem) {
 	a.closeMenu()
-	if a.deps.Sessions == nil {
-		return
-	}
-	if _, _, err := a.deps.Sessions.RevertFrom(sid, mid); err != nil {
-		a.showError(i18n.Tf("chat.error.revert", err.Error()))
-		return
-	}
-	info, ok := a.sessionInfoFor(sid)
-	if !ok {
-		return
-	}
-	a.activateSession(info)
-	a.restoreToInput(it)
-	a.chatMu.Lock()
-	a.revertPrompt = it.Text
-	a.chatMu.Unlock()
+	a.revertUserMessage(sid, mid, it)
 }
 
 func (a *App) forkMessage(sid, mid string, it *components.ChatItem) {

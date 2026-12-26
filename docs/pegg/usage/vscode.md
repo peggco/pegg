@@ -142,6 +142,10 @@ every queued message from the keyboard, then use `Left`/`Right` to switch betwee
 run in order as
 each run finishes, and the queue is shared live with other clients.
 
+Stopping a run before any output, or within 5 seconds after output starts,
+automatically reverts the last message and restores its text and attachments to the
+composer.
+
 `@` mentions and `/` skills are inline, with keyboard navigation:
 
 - Up/Down — move the selection.

@@ -184,6 +184,7 @@ export interface ModelListResult {
 
 export interface PromptResult {
   stopReason: string;
+  _meta?: Record<string, unknown>;
 }
 
 export interface PermissionOption {

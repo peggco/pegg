@@ -2,6 +2,7 @@ import { api } from "../lib/bridge";
 import type {
   AcpStatus,
   Attachment,
+  AttachmentInfo,
   BinaryProgress,
   CatalogEntry,
   CatalogInstalled,
@@ -15,6 +16,7 @@ import type {
   HubSearchResult,
   HubSkill,
   PromptAttachment,
+  PromptResult,
   SelfUpdateStatus,
   SessionListItem,
   SessionUpdate,
@@ -630,6 +632,54 @@ export interface SendInput {
   attachments?: PromptAttachment[];
 }
 
+interface AutoRevertMeta {
+  messageId?: string;
+  text?: string;
+  attachments?: AttachmentInfo[];
+  removed?: number;
+  snapshotId?: string;
+}
+
+function autoRevertMeta(result: PromptResult | undefined): AutoRevertMeta | undefined {
+  const value = result?._meta?.["com.pegg/autoRevert"];
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as AutoRevertMeta)
+    : undefined;
+}
+
+function lastRootUserIndex(items: ChatItem[]): number {
+  for (let index = items.length - 1; index >= 0; index -= 1) {
+    const item = items[index];
+    if (item.kind === "user" && !item.agentId) return index;
+  }
+  return -1;
+}
+
+function autoRevertAttachments(
+  sent: PromptAttachment[],
+  meta: AutoRevertMeta,
+): Attachment[] {
+  const stamp = Date.now();
+  if (sent.length) {
+    return sent.map((att, index) => ({
+      id: `auto-revert-${stamp}-${index}`,
+      name: att.name || "attachment",
+      mediaType: att.mediaType || "application/octet-stream",
+      size: att.size ?? 0,
+      path: att.path,
+      data: att.data,
+      text: att.text,
+    }));
+  }
+  return (meta.attachments ?? []).map((att, index) => ({
+    id: `auto-revert-${stamp}-${index}`,
+    name: att.name || "attachment",
+    mediaType: att.mediaType || "application/octet-stream",
+    size: att.size ?? 0,
+    path: att.path,
+  }));
+}
+
 export async function sendPrompt(input: SendInput): Promise<void> {
   const state = store.get();
   const text = input.text;
@@ -705,6 +755,8 @@ export async function sendPrompt(input: SendInput): Promise<void> {
   );
   chat = { ...chat, title: shownTitle };
   store.setChat(() => chat);
+  const sentAttachments = input.attachments ?? [];
+  const sentUser = chat.items[chat.items.length - 1];
 
   try {
     const result = await api.SendPrompt({
@@ -712,6 +764,32 @@ export async function sendPrompt(input: SendInput): Promise<void> {
       text,
       attachments: input.attachments,
     });
+    const autoRevert = autoRevertMeta(result);
+    if (autoRevert) {
+      let localText: string | undefined;
+      store.setChat((c) => {
+        const index = lastRootUserIndex(c.items);
+        const localItem = index >= 0 ? c.items[index] : sentUser;
+        if (localItem?.kind === "user") localText = localItem.text;
+        return {
+          ...c,
+          items: index >= 0 ? c.items.slice(0, index) : c.items,
+          usage: { used: 0, size: 0 },
+          plan: [],
+          running: false,
+        };
+      });
+      window.dispatchEvent(
+        new CustomEvent("pegg:queue-restore", {
+          detail: {
+            text: localText ?? autoRevert.text,
+            attachments: autoRevertAttachments(sentAttachments, autoRevert),
+          },
+        }),
+      );
+      void loadSessions();
+      return;
+    }
     const toolStatus =
       result?.stopReason === "cancelled" ? "cancelled" : "completed";
     store.setChat((c) => ({

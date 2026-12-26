@@ -184,7 +184,9 @@ The screen appears after the agent binary is available. Choose explicitly to con
   messages run in order as
   each run finishes, and the queue stays in sync with other clients.
 - **Stop** — the send button becomes a stop button while a run is active. A
-  separate queue button appears when the composer has content.
+  separate queue button appears when the composer has content. Interrupting a run
+  before any output (or within 5 seconds after output starts) automatically reverts
+  the last message and restores its text and attachments to the composer.
 
 ## Agent questions
 

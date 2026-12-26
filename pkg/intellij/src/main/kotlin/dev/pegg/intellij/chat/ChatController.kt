@@ -15,6 +15,7 @@ import dev.pegg.intellij.acp.AskQuestion
 import dev.pegg.intellij.acp.AttachmentInfo
 import dev.pegg.intellij.acp.ChatItem
 import dev.pegg.intellij.acp.ChatState
+import dev.pegg.intellij.acp.ComposerAttachment
 import dev.pegg.intellij.acp.ContentBlock
 import dev.pegg.intellij.acp.ElicitationCreateParams
 import dev.pegg.intellij.acp.HubSkill
@@ -98,6 +99,8 @@ class ChatController(
     @Volatile private var legacyStreaming = false
     @Volatile private var loadingSession = false
     @Volatile private var loadingOlder = false
+    @Volatile private var runAttachments: List<ComposerAttachment> = emptyList()
+    @Volatile private var runUserItemId: String? = null
     private var historyBuffer: MutableList<SessionUpdate> = mutableListOf()
     private var voiceStarting = false
     private var forceFallback = false
@@ -346,7 +349,7 @@ class ChatController(
         includeActiveContext: Boolean = true,
     ) {
         ensureSession()
-        val selected = attachments ?: state.composerAttachments
+        val selected = (attachments ?: state.composerAttachments).toList()
         if (text.isBlank() && selected.isEmpty()) return
         if (state.running) {
             enqueuePrompt(text, context, selected, includeActiveContext)
@@ -358,6 +361,8 @@ class ChatController(
             ChatStateOps.appendUser(state, display, attachmentInfos(selected))
             state.running = true
             state.error = null
+            runAttachments = selected
+            runUserItemId = state.items.lastOrNull()?.id
         }
         emitState()
 
@@ -383,6 +388,8 @@ class ChatController(
             val message = e.message ?: e.javaClass.simpleName
             synchronized(stateLock) {
                 state.running = false
+                runAttachments = emptyList()
+                runUserItemId = null
                 if (Regex("Pegg server (exited|stopped)", RegexOption.IGNORE_CASE).containsMatchIn(message)) {
                     state.connected = false
                 } else {
@@ -1209,12 +1216,21 @@ class ChatController(
     }
 
     private fun finishRun(result: PromptResult) {
+        var restoredText: String? = null
         val snapshot = synchronized(stateLock) {
-            ChatStateOps.finishRun(state, result)
+            val autoRevert = ChatStateOps.applyAutoRevert(state, result, runUserItemId, runAttachments)
+            ChatStateOps.finishRun(state, result, autoRevert)
+            restoredText = autoRevert?.text
+            runAttachments = emptyList()
+            runUserItemId = null
             state.historySupported = historySupported
             ChatStateOps.snapshot(state)
         }
         emitState()
+        val text = restoredText
+        if (!text.isNullOrEmpty()) {
+            composerTextListeners.forEach { it(text) }
+        }
         emitSessions()
         runFinishedListeners.forEach { it(snapshot) }
     }

@@ -66,6 +66,13 @@ subagents. Background subagents are not tied to the run context: they keep worki
 and their task cards stay in the running state until they finish.
 Pressing it once and waiting lets the run continue.
 
+If the run has not produced any output yet (no assistant text, reasoning, or tool
+activity), cancelling automatically reverts the last user message and restores its
+text and attachments to the composer, no matter how long the run has been waiting.
+If output has already started, the same revert happens only when you interrupt
+within **5 seconds** of sending; interrupting later keeps the message and partial
+output in place.
+
 When the attachment bar has focus, ++esc++ returns focus to the input. While
 viewing a subagent transcript, ++esc++ goes back to the main chat.
 
