@@ -204,6 +204,8 @@ export const en: Record<string, string> = {
   "composer.noModels":
     "No models configured. Open Pegg settings to add a provider.",
   "composer.chooseModel": "Choose a model",
+  "composer.providers": "Providers",
+  "composer.back": "Back",
   "composer.mode": "Session mode",
   "composer.send": "Send",
   "composer.stop": "Stop",
@@ -635,6 +637,8 @@ export const tr: Record<string, string> = {
   "composer.noModels":
     "Model yapılandırılmamış. Sağlayıcı eklemek için Pegg ayarlarını açın.",
   "composer.chooseModel": "Model seç",
+  "composer.providers": "Sağlayıcılar",
+  "composer.back": "Geri",
   "composer.mode": "Oturum modu",
   "composer.send": "Gönder",
   "composer.stop": "Durdur",

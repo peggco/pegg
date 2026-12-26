@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Composer } from './Composer';
 import { api } from '../lib/bridge';
 import { editorText, focusRange } from '../lib/editor';
-import { installHubSkill, queueSendNow, sendPrompt } from '../state/actions';
+import { changeModel, installHubSkill, queueSendNow, sendPrompt } from '../state/actions';
 import { emptyChat, appendUser } from '../state/chat';
 import { store } from '../state/store';
 import type { HubSkill, SlashCommand } from '../types';
@@ -35,6 +35,7 @@ const submitPrompt = vi.mocked(sendPrompt);
 const install = vi.mocked(installHubSkill);
 const searchHub = vi.mocked(api.SearchHubSkills);
 const sendQueuedNow = vi.mocked(queueSendNow);
+const changeModelMock = vi.mocked(changeModel);
 
 Element.prototype.scrollIntoView = () => undefined;
 
@@ -51,6 +52,8 @@ function setup(commands: SlashCommand[] = [{ name: 'remotion', description: 'Mak
     workspace: '/tmp/project',
     language: 'en',
     commandsCatalog: [],
+    models: [],
+    modelsLoading: false,
     prefs: { ...store.get().prefs, sendOnEnter: true },
   });
   store.setChat(() => ({ ...emptyChat(), commands }));
@@ -336,5 +339,92 @@ describe('Composer queue shortcut', () => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     });
     expect(container.querySelectorAll('.queue-action')).toHaveLength(0);
+  });
+});
+
+describe('Composer model picker', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    searchHub.mockResolvedValue([]);
+    submitPrompt.mockResolvedValue(undefined);
+    install.mockResolvedValue({});
+    sendQueuedNow.mockResolvedValue(undefined);
+    setup();
+  });
+
+  function seedModels(entries: { provider: string; id: string; name?: string }[]) {
+    store.set({
+      models: entries.map((entry) => ({
+        provider: entry.provider,
+        model: { id: entry.id, name: entry.name },
+      })),
+      modelsLoading: false,
+    });
+  }
+
+  function modelButton(container: HTMLElement): HTMLButtonElement {
+    const buttons = Array.from(container.querySelectorAll<HTMLButtonElement>('.pill-btn'));
+    return buttons[buttons.length - 1];
+  }
+
+  function popoverItems(popover: Element): HTMLButtonElement[] {
+    return Array.from(popover.querySelectorAll<HTMLButtonElement>('.popover-item'));
+  }
+
+  it('lists providers first and returns with the back button', () => {
+    store.setChat((chat) => ({ ...chat, provider: 'openai', model: 'gpt-4o' }));
+    seedModels([
+      { provider: 'openai', id: 'gpt-4o', name: 'GPT-4o' },
+      { provider: 'anthropic', id: 'claude-sonnet', name: 'Claude Sonnet' },
+    ]);
+    const { container } = mount();
+
+    expect(container.querySelector('.pill-provider')?.textContent).toBe('/openai');
+
+    fireEvent.click(modelButton(container));
+    const popover = container.querySelector('.popover') as HTMLElement;
+    expect(popover.textContent).toContain('Providers');
+    expect(popover.textContent).toContain('openai');
+    expect(popover.textContent).toContain('anthropic');
+    expect(popover.textContent).not.toContain('GPT-4o');
+
+    const anthropic = popoverItems(popover).find((button) => button.textContent?.includes('anthropic'));
+    expect(anthropic).toBeTruthy();
+    fireEvent.click(anthropic as HTMLButtonElement);
+
+    expect(popover.querySelector('.popover-back')).not.toBeNull();
+    expect(popover.textContent).toContain('Claude Sonnet');
+    expect(popover.textContent).not.toContain('GPT-4o');
+    expect(popover.textContent).not.toContain('openai');
+
+    fireEvent.click(popover.querySelector('.popover-back') as HTMLButtonElement);
+    expect(popover.textContent).toContain('Providers');
+    expect(popover.textContent).not.toContain('Claude Sonnet');
+
+    const openai = popoverItems(popover).find((button) => button.textContent?.includes('openai'));
+    fireEvent.click(openai as HTMLButtonElement);
+    const gpt = popoverItems(popover).find((button) => button.textContent?.includes('GPT-4o'));
+    fireEvent.click(gpt as HTMLButtonElement);
+
+    expect(changeModelMock).toHaveBeenCalledWith('openai', 'gpt-4o');
+    expect(container.querySelector('.popover')).toBeNull();
+  });
+
+  it('skips the provider list and suffix when only one provider exists', () => {
+    store.setChat((chat) => ({ ...chat, provider: 'openai', model: 'gpt-4o' }));
+    seedModels([
+      { provider: 'openai', id: 'gpt-4o', name: 'GPT-4o' },
+      { provider: 'openai', id: 'gpt-4o-mini', name: 'GPT-4o mini' },
+    ]);
+    const { container } = mount();
+
+    expect(container.querySelector('.pill-provider')).toBeNull();
+
+    fireEvent.click(modelButton(container));
+    const popover = container.querySelector('.popover') as HTMLElement;
+    expect(popover.textContent).toContain('GPT-4o');
+    expect(popover.textContent).toContain('GPT-4o mini');
+    expect(popover.textContent).not.toContain('Providers');
+    expect(popover.querySelector('.popover-back')).toBeNull();
   });
 });

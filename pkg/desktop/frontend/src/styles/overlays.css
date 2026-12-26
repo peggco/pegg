@@ -295,6 +295,39 @@
   letter-spacing: 0.05em;
 }
 
+.popover-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 4px 4px;
+  font-size: 11.5px;
+  color: var(--pg-text-2);
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.popover-head span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.popover-back {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--pg-radius-sm);
+  color: var(--pg-muted);
+}
+
+.popover-back:hover {
+  background: var(--pg-hover);
+  color: var(--pg-text);
+}
+
 .popover-item {
   display: flex;
   align-items: center;

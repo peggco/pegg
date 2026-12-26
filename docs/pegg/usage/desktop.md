@@ -161,7 +161,11 @@ The screen appears after the agent binary is available. Choose explicitly to con
   you reopen a session.
 - **Voice** — the mic button uses the ACP STT configuration from the Pegg settings.
 - **Modes** — Auto, Plan, Build.
-- **Models** — the model menu is populated from `_pegg/models`.
+- **Models** — the model menu is populated from `_pegg/models`. With multiple
+  providers it first lists providers; pick one to see its models, and use the back
+  button in the menu header to return to the provider list. The composer pill shows
+  the model followed by a muted `/provider`. With a single provider the provider
+  list and suffix are skipped.
 - **Prompt history** — with an empty composer, press `↑` to recall the previous
   prompt; keep pressing `↑`/`↓` to walk the session's prompts. Editing the text
   or moving the caret exits browsing, and `↓` past the newest entry restores the
