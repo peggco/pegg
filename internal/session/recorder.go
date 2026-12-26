@@ -1039,6 +1039,7 @@ func (r *Recorder) handleAsk(e agent.AgentAsk) {
 	r.recordRunEvent(e.AgentID, AgentEventAsk, map[string]any{
 		"agent_id":   e.AgentID,
 		"agent_name": e.AgentName,
+		"request_id": e.RequestID,
 		"questions":  e.Questions,
 	})
 }

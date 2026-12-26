@@ -372,6 +372,7 @@ func (a *App) handleAttachedEvent(e session.RunEvent, mainAgentID string) {
 		a.onAgentAsk(agent.AgentAsk{
 			AgentID:   ev.AgentID,
 			AgentName: ev.AgentName,
+			RequestID: ev.RequestID,
 			Questions: ev.Questions,
 		})
 	case session.AgentEventFinished:

@@ -159,3 +159,18 @@ func (a *App) acceptAgentEventLocked(agentID, parentID string) bool {
 	}
 	return !ok || (sid != a.followSessionID && !a.followAliases[sid])
 }
+
+func (a *App) agentVisibleLocked(agentID string) bool {
+	a.ensureRuntimeMapsLocked()
+	sid, ok := a.agentSessions[agentID]
+	if !ok {
+		return false
+	}
+	if current := a.currentSessionIDLocked(); current != "" && sid == current {
+		return true
+	}
+	if a.followSessionID != "" && (sid == a.followSessionID || a.followAliases[sid]) {
+		return true
+	}
+	return false
+}
