@@ -208,6 +208,11 @@
   font-weight: 400;
 }
 
+.pill-provider {
+  color: var(--pg-muted);
+  font-weight: 400;
+}
+
 .send-btn {
   width: 34px;
   height: 34px;

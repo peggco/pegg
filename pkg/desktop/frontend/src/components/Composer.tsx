@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUp, ChevronDown, FileCode2, Image as ImageIcon, Mic, Paperclip, X } from 'lucide-react';
+import { ArrowUp, ChevronDown, ChevronLeft, FileCode2, Image as ImageIcon, Mic, Paperclip, X } from 'lucide-react';
 import { api } from '../lib/bridge';
 import {
   adjacentChip,
@@ -130,6 +130,7 @@ export function Composer({
   const [focused, setFocused] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [menu, setMenu] = useState<Menu>(null);
+  const [modelProvider, setModelProvider] = useState<string | null>(null);
   const [openQueueId, setOpenQueueId] = useState<string | null>(null);
   const [showAllQueueActions, setShowAllQueueActions] = useState(false);
   const [slashIndex, setSlashIndex] = useState(0);
@@ -432,6 +433,10 @@ export function Composer({
   }, [menu]);
 
   useEffect(() => {
+    if (menu !== 'model') setModelProvider(null);
+  }, [menu]);
+
+  useEffect(() => {
     if (queue.length === 0) setShowAllQueueActions(false);
   }, [queue.length]);
 
@@ -662,8 +667,22 @@ export function Composer({
     }
   };
 
+  const modelProviders = useMemo(() => {
+    const providers: { name: string; count: number }[] = [];
+    for (const entry of models) {
+      const existing = providers.find((item) => item.name === entry.provider);
+      if (existing) existing.count += 1;
+      else providers.push({ name: entry.provider, count: 1 });
+    }
+    return providers;
+  }, [models]);
+  const visibleModels = useMemo(
+    () => (modelProvider ? models.filter((entry) => entry.provider === modelProvider) : models),
+    [models, modelProvider],
+  );
   const currentModelLabel = model || t('composer.model');
   const modeLabel = t(MODES.find((m) => m.id === mode)?.labelKey ?? 'composer.auto');
+  const showProviderSuffix = Boolean(provider) && modelProviders.length > 1;
 
   return (
     <>
@@ -947,41 +966,85 @@ export function Composer({
           <button
             className={`pill-btn${menu === 'model' ? ' active' : ''}`}
             onClick={() => {
-              setMenu(menu === 'model' ? null : 'model');
+              if (menu === 'model') {
+                setMenu(null);
+                setModelProvider(null);
+                return;
+              }
+              setMenu('model');
+              setModelProvider(null);
               if (!models.length) void loadModels();
             }}
             title={provider ? `${provider} / ${model}` : t('composer.chooseModel')}
           >
             <span>{currentModelLabel}</span>
+            {showProviderSuffix ? <span className="pill-provider">/{provider}</span> : null}
             <ChevronDown size={12} />
           </button>
           {menu === 'model' ? (
             <div className="popover" style={{ bottom: 'calc(100% + 6px)', right: 0, minWidth: 280 }}>
-              <div className="popover-label">{modelsLoading ? '…' : t('composer.model')}</div>
-              {!modelsLoading && !models.length ? (
-                <div style={{ padding: '8px 9px', color: 'var(--pg-muted)', fontSize: 12 }}>
-                  {t('composer.noModels')}
-                </div>
-              ) : null}
-              {models.map((entry) => {
-                const id = entry.model.id;
-                const label = entry.model.name || id;
-                const active = provider === entry.provider && model === id;
-                return (
-                  <button
-                    key={`${entry.provider}-${id}`}
-                    className={`popover-item${active ? ' active' : ''}`}
-                    onClick={() => {
-                      setMenu(null);
-                      void changeModel(entry.provider, id);
-                    }}
-                  >
-                    <span>{label}</span>
-                    <span className="model-id">{entry.provider}</span>
-                    {active ? <span className="check">✓</span> : null}
-                  </button>
-                );
-              })}
+              {modelsLoading ? (
+                <div className="popover-label">…</div>
+              ) : !models.length ? (
+                <>
+                  <div className="popover-label">{t('composer.model')}</div>
+                  <div style={{ padding: '8px 9px', color: 'var(--pg-muted)', fontSize: 12 }}>
+                    {t('composer.noModels')}
+                  </div>
+                </>
+              ) : modelProviders.length > 1 && modelProvider === null ? (
+                <>
+                  <div className="popover-label">{t('composer.providers')}</div>
+                  {modelProviders.map((entry) => (
+                    <button
+                      key={entry.name}
+                      className={`popover-item${provider === entry.name ? ' active' : ''}`}
+                      onClick={() => setModelProvider(entry.name)}
+                    >
+                      <span>{entry.name}</span>
+                      <span className="model-id" style={{ marginLeft: 'auto' }}>
+                        {entry.count}
+                      </span>
+                    </button>
+                  ))}
+                </>
+              ) : (
+                <>
+                  <div className="popover-label popover-head">
+                    {modelProviders.length > 1 ? (
+                      <button
+                        type="button"
+                        className="popover-back"
+                        aria-label={t('composer.back')}
+                        title={t('composer.back')}
+                        onClick={() => setModelProvider(null)}
+                      >
+                        <ChevronLeft size={13} />
+                      </button>
+                    ) : null}
+                    <span>{modelProvider ?? t('composer.model')}</span>
+                  </div>
+                  {visibleModels.map((entry) => {
+                    const id = entry.model.id;
+                    const label = entry.model.name || id;
+                    const active = provider === entry.provider && model === id;
+                    return (
+                      <button
+                        key={`${entry.provider}-${id}`}
+                        className={`popover-item${active ? ' active' : ''}`}
+                        onClick={() => {
+                          setMenu(null);
+                          setModelProvider(null);
+                          void changeModel(entry.provider, id);
+                        }}
+                      >
+                        <span>{label}</span>
+                        {active ? <span className="check">✓</span> : null}
+                      </button>
+                    );
+                  })}
+                </>
+              )}
             </div>
           ) : null}
         </div>
