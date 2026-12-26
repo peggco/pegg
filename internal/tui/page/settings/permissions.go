@@ -116,6 +116,7 @@ func newPermissions(s *Settings) *permissionsTab {
 }
 
 func (t *permissionsTab) loadIfNeeded() {
+	t.loadToolsIfStale()
 	if !t.loaded {
 		t.loaded = true
 		t.loadJudge()
@@ -123,7 +124,6 @@ func (t *permissionsTab) loadIfNeeded() {
 		t.toolIdx = 0
 		t.scroll = 0
 	}
-	t.loadToolsIfStale()
 }
 
 func (t *permissionsTab) loadToolsIfStale() {
@@ -152,6 +152,17 @@ func (t *permissionsTab) loadJudge() {
 		t.judgeModel = t.settings.deps.Config.Permission.JudgeModel
 		t.judgeThreshold = t.settings.deps.Config.Permission.JudgeThresholdValue()
 	}
+}
+
+func (t *permissionsTab) applyConfig(cfg *config.Config) {
+	if cfg == nil {
+		return
+	}
+	if t.settings.deps.Config != nil {
+		*t.settings.deps.Config = *cfg
+		return
+	}
+	t.settings.deps.Config = cfg
 }
 
 func (t *permissionsTab) decisionEnabled() bool {
@@ -616,7 +627,7 @@ func (t *permissionsTab) saveThreshold() {
 			p.UpdateConfig(perm)
 		}
 	}
-	t.settings.deps.Config = cfg
+	t.applyConfig(cfg)
 }
 
 func (t *permissionsTab) judgeModelItems() []components.ListItem {
@@ -734,7 +745,7 @@ func (t *permissionsTab) setJudgeModel(provider, model string) {
 		return
 	}
 	t.settings.errMsg = ""
-	t.settings.deps.Config = cfg
+	t.applyConfig(cfg)
 	t.judgeProvider = provider
 	t.judgeModel = model
 	if m, ok := middlewares.Get("permission"); ok {
@@ -769,5 +780,5 @@ func (t *permissionsTab) applyLive() {
 			p.UpdateConfig(perm)
 		}
 	}
-	t.settings.deps.Config = cfg
+	t.applyConfig(cfg)
 }
