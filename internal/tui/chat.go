@@ -708,8 +708,11 @@ func (a *App) onCompactionFinished(e compaction.Event) {
 func (a *App) onAgentAsk(e agent.AgentAsk) {
 	a.chatMu.Lock()
 	if !a.acceptAgentEventLocked(e.AgentID, "") {
+		visible := a.agentVisibleLocked(e.AgentID)
 		a.chatMu.Unlock()
-		a.dismissUnseenAsk(e)
+		if !visible {
+			a.dismissUnseenAsk(e)
+		}
 		return
 	}
 	a.askQueue = append(a.askQueue, pendingAsk{agentID: e.AgentID, requestID: e.RequestID, questions: e.Questions})

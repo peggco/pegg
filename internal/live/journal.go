@@ -37,6 +37,7 @@ type AgentEvent struct {
 	Usage llm.Usage
 
 	Questions []agent.AskQuestion
+	RequestID string
 	Answers   map[string]string
 
 	Output       string
@@ -166,12 +167,14 @@ func DecodeAgentEvent(e session.RunEvent) (AgentEvent, bool) {
 	case session.AgentEventAsk:
 		var d struct {
 			AgentName string              `json:"agent_name"`
+			RequestID string              `json:"request_id"`
 			Questions []agent.AskQuestion `json:"questions"`
 		}
 		if json.Unmarshal(e.Data, &d) != nil {
 			return ev, false
 		}
 		ev.AgentName = d.AgentName
+		ev.RequestID = d.RequestID
 		ev.Questions = d.Questions
 	case session.RunEventAskResolved:
 		var d struct {
