@@ -324,32 +324,36 @@ func (c *Chat) activityRowLines(it *ChatItem, open bool, width int) Line {
 		{R: '│', S: border},
 		{R: ' ', S: base},
 	}
-	if live {
-		const rowBarCount = 3
-		for i := 0; i < rowBarCount; i++ {
-			glyph, color := activityLoaderFrame(th, c.now, i, rowBarCount)
-			style := base.Foreground(color).Bold(true)
-			line = append(line, Cell{R: glyph, S: style})
-		}
-	} else {
-		mark := '✓'
-		markStyle := muted
-		if expandable && open {
-			mark = '▾'
-			markStyle = accent
-		} else if expandable {
-			mark = '▸'
-			markStyle = muted
-		}
-		line = append(line,
-			Cell{R: mark, S: markStyle},
-			Cell{R: ' ', S: base},
-			Cell{R: ' ', S: base},
-		)
+	mark := '✓'
+	markStyle := muted
+	if expandable && open {
+		mark = '▾'
+		markStyle = accent
+	} else if expandable {
+		mark = '▸'
+		markStyle = muted
+	} else if live {
+		mark = '•'
 	}
+	if live {
+		markStyle = base.Foreground(lerpColor(th.Running, th.Accent, glowT(c.now)))
+	}
+	line = append(line,
+		Cell{R: mark, S: markStyle},
+		Cell{R: ' ', S: base},
+		Cell{R: ' ', S: base},
+	)
 	line = append(line, Cell{R: ' ', S: base})
-	for _, r := range collapseWhitespace(c.activityRowLabel(it)) {
-		line = append(line, Cell{R: r, S: labelStyle})
+	label := []rune(collapseWhitespace(c.activityRowLabel(it)))
+	for i, r := range label {
+		style := labelStyle
+		if live {
+			style = base.Foreground(blueShimmerColor(th, i, len(label), c.now))
+			if it.Kind == ItemThinking {
+				style = style.Italic(true)
+			}
+		}
+		line = append(line, Cell{R: r, S: style})
 	}
 	if line.Width() > width {
 		line = TruncateLine(line, width)

@@ -153,7 +153,7 @@ func TestChatCompactFinishedSummaryIsMutedAndOpenIsBrighter(t *testing.T) {
 	}
 }
 
-func TestChatCompactLiveRowUsesLoaderAnimation(t *testing.T) {
+func TestChatCompactLiveRowUsesShimmer(t *testing.T) {
 	styles.RegisterDefaults()
 	styles.Set("dark")
 	i18n.Set(i18n.English)
@@ -166,35 +166,40 @@ func TestChatCompactLiveRowUsesLoaderAnimation(t *testing.T) {
 	if len(c.flatItems) < 2 || c.flatItems[1].action != flatActionGroupRow {
 		t.Fatalf("live activity row missing: %+v", c.flatItems)
 	}
-	rowGlyphs := func() string {
-		row := c.flat[c.flatItems[1].Start]
-		if len(row) < 7 {
-			t.Fatalf("live row too short: %d", len(row))
+	row := c.flat[c.flatItems[1].Start]
+	if len(row) < 9 {
+		t.Fatalf("live row too short: %d", len(row))
+	}
+	if row[4].R != '▸' || row[5].R != ' ' || row[6].R != ' ' {
+		t.Fatalf("live row marker = %q, want expandable arrow", string([]rune{row[4].R, row[5].R, row[6].R}))
+	}
+	for _, cell := range row {
+		if strings.ContainsRune("·▪■▊◐◓◑◒", cell.R) {
+			t.Fatalf("live row should not use loader/spinner glyph %q", cell.R)
 		}
-		var b strings.Builder
-		for i := 4; i < 7; i++ {
-			b.WriteRune(row[i].R)
-		}
-		return b.String()
 	}
 
-	first := rowGlyphs()
-	for _, r := range first {
-		if strings.ContainsRune("◐◓◑◒", r) {
-			t.Fatalf("live row should not use a half-circle spinner: %q", first)
+	label := []rune(collapseWhitespace(c.activityRowLabel(&ChatItem{Kind: ItemTool, ToolName: "bash:echo working"})))
+	labelAt := 8 + len(label)/2
+	colors := make([]any, 0, 8)
+	for i := 0; i < 8; i++ {
+		c.now += 450 * time.Millisecond
+		c.rebuildFlat(80)
+		line := c.flat[c.flatItems[1].Start]
+		if labelAt >= len(line) {
+			t.Fatalf("live row too short for shimmer sample: %d", len(line))
 		}
-		if !strings.ContainsRune("·▪■▊", r) {
-			t.Fatalf("live row loader glyph %q is invalid (segment %q)", r, first)
+		colors = append(colors, styleFG(line[labelAt].S))
+	}
+	changed := false
+	for i := 1; i < len(colors); i++ {
+		if colors[i] != colors[0] {
+			changed = true
+			break
 		}
 	}
-	if strings.Trim(first, "▊") == "" {
-		t.Fatalf("live row should animate dot/square/block shapes, got %q", first)
-	}
-	c.now += 500 * time.Millisecond
-	c.rebuildFlat(80)
-	second := rowGlyphs()
-	if second == first {
-		t.Fatalf("live row loader waveform did not move: %q", first)
+	if !changed {
+		t.Fatalf("live row shimmer did not animate: %v", colors)
 	}
 }
 
