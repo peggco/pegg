@@ -33,6 +33,14 @@ type SessionPromptResult struct {
 	StopReason StopReason `json:"stopReason"`
 }
 
+type AutoRevertInfo struct {
+	MessageID   string           `json:"messageId,omitempty"`
+	Text        string           `json:"text,omitempty"`
+	Attachments []AttachmentInfo `json:"attachments,omitempty"`
+	Removed     int              `json:"removed,omitempty"`
+	SnapshotID  string           `json:"snapshotId,omitempty"`
+}
+
 type promptState struct {
 	sessionID  string
 	textIDs    map[string]string
@@ -44,6 +52,7 @@ type promptState struct {
 
 	taskNames map[string]string
 	started   map[string]time.Time
+	output    bool
 }
 
 func (s *Server) handleSessionPrompt(ctx context.Context, params json.RawMessage, id any) (any, error) {
@@ -92,6 +101,8 @@ func (s *Server) handleSessionPrompt(ctx context.Context, params json.RawMessage
 			resultOut.StopReason = StopReasonCancelled
 			break
 		}
+		startedAt := time.Now()
+		curInput, curAttachments := nextInput, nextAttachments
 		if acpSess.Agent != nil {
 			acpSess.Agent.Attachments = nextAttachments
 		}
@@ -185,6 +196,15 @@ func (s *Server) handleSessionPrompt(ctx context.Context, params json.RawMessage
 		if lease != nil {
 			resultOut.Meta = Meta{"com.pegg/runId": lease.ID()}
 		}
+		cancelled := promptCtx.Err() != nil || stopReason == StopReasonCancelled
+		if cancelled && session.ShouldAutoRevertInterrupt(state.output, time.Since(startedAt)) {
+			if info := s.autoRevertPrompt(acpSess, baseSeq, curInput, curAttachments); info != nil {
+				if resultOut.Meta == nil {
+					resultOut.Meta = Meta{}
+				}
+				resultOut.Meta["com.pegg/autoRevert"] = info
+			}
+		}
 
 		if runErr != nil || promptCtx.Err() != nil || stopReason == StopReasonCancelled {
 			break
@@ -214,6 +234,31 @@ func (s *Server) handleSessionPrompt(ctx context.Context, params json.RawMessage
 		baseSeq = s.maxMessageSeq(acpSess.PeggSessionID)
 	}
 	return resultOut, nil
+}
+
+func (s *Server) autoRevertPrompt(acpSess *ACPSession, baseSeq int, text string, attachments []llm.Attachment) *AutoRevertInfo {
+	if s.sessions == nil || acpSess == nil || acpSess.PeggSessionID == "" {
+		return nil
+	}
+	info := &AutoRevertInfo{Text: text, Attachments: attachmentInfos(attachments)}
+	msg, ok := s.sessions.UserMessageAfter(acpSess.PeggSessionID, baseSeq)
+	if !ok {
+		return info
+	}
+	info.MessageID = msg.ID
+	snapshotID, removed, err := s.sessions.RevertFrom(acpSess.PeggSessionID, msg.ID)
+	if err != nil {
+		if s.log != nil {
+			s.log.Fwarn("acp: auto-revert session %s message %s: %v", acpSess.PeggSessionID, msg.ID, err)
+		}
+		return info
+	}
+	info.SnapshotID = snapshotID
+	info.Removed = len(removed)
+	if s.log != nil {
+		s.log.Finfo("acp: auto-reverted session %s from message %s (%d removed)", acpSess.PeggSessionID, msg.ID, len(removed))
+	}
+	return info
 }
 
 func (s *Server) loadPromptHistory(acpSess *ACPSession) ([]llm.Message, int) {
@@ -443,6 +488,7 @@ func (s *Server) handleStreamEvent(st *promptState, acpSess *ACPSession, ev agen
 		if strings.TrimSpace(ev.Reasoning) == "" {
 			return
 		}
+		st.output = true
 		id := st.thoughtID[agentID]
 		if id == "" {
 			id = "thought-" + uuid.NewString()
@@ -458,6 +504,7 @@ func (s *Server) handleStreamEvent(st *promptState, acpSess *ACPSession, ev agen
 		if ev.Content == "" {
 			return
 		}
+		st.output = true
 		id := st.textIDs[agentID]
 		if id == "" {
 			id = uuid.NewString()
@@ -478,6 +525,7 @@ func (s *Server) handleStreamEvent(st *promptState, acpSess *ACPSession, ev agen
 		if ev.ToolCall == nil {
 			return
 		}
+		st.output = true
 		call := ev.ToolCall
 		args := parseArgs(call.Function.Arguments)
 		delete(st.textIDs, agentID)
@@ -511,6 +559,7 @@ func (s *Server) handleStreamEvent(st *promptState, acpSess *ACPSession, ev agen
 		if ev.ToolCallID == "" || ev.ToolChunk == "" {
 			return
 		}
+		st.output = true
 		buf := st.toolOutput[ev.ToolCallID]
 		if buf == nil {
 			buf = &strings.Builder{}
@@ -529,6 +578,7 @@ func (s *Server) handleStreamEvent(st *promptState, acpSess *ACPSession, ev agen
 		if ev.ToolCall == nil {
 			return
 		}
+		st.output = true
 		call := ev.ToolCall
 		args := parseArgs(call.Function.Arguments)
 		status := ToolCallCompleted

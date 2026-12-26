@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Stopping a run before any output, or within 5 seconds after output starts, now
+  automatically reverts the last message and restores its text and attachments to
+  the composer.
 - Queued messages: sending while the agent is running now adds the message to a
   queue above the composer instead of being ignored. Click a queued message to
   **Send now** (injected into the running agent between steps) or **Cancel &

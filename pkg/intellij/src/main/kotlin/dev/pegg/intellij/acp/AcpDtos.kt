@@ -413,10 +413,25 @@ data class PromptUsage(
 )
 
 @Serializable
+data class AutoRevertInfo(
+    val messageId: String? = null,
+    val text: String? = null,
+    val attachments: List<AttachmentInfo>? = null,
+    val removed: Int = 0,
+    val snapshotId: String? = null,
+)
+
+@Serializable
 data class PromptResult(
     @SerialName("_meta") val meta: JsonObject? = null,
     val stopReason: String = "end_turn",
-)
+) {
+    val autoRevert: AutoRevertInfo? get() = meta?.get("com.pegg/autoRevert")?.let { element ->
+        runCatching {
+            ACP_JSON.decodeFromJsonElement(AutoRevertInfo.serializer(), element)
+        }.getOrNull()
+    }
+}
 
 @Serializable
 data class AskQuestion(

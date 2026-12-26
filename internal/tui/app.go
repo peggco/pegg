@@ -114,6 +114,14 @@ type App struct {
 	revertSessionID string
 	revertPrompt    string
 
+	runStartedAt             time.Time
+	runOutput                bool
+	runSessionID             string
+	runBaseSeq               int
+	pendingAutoRevert        bool
+	pendingAutoRevertSession string
+	pendingAutoRevertBaseSeq int
+
 	hubMu    sync.Mutex
 	hubSeq   int
 	hubQuery string
@@ -739,6 +747,17 @@ func (a *App) handleKey(ev *tcell.EventKey) bool {
 			}
 			if a.agent != nil {
 				parentAgentID = a.agent.ID
+			}
+			if agentCancel != nil {
+				sid := a.runSessionID
+				if sid == "" {
+					sid = sessionID
+				}
+				if sid != "" && session.ShouldAutoRevertInterrupt(a.runOutput, time.Since(a.runStartedAt)) {
+					a.pendingAutoRevert = true
+					a.pendingAutoRevertSession = sid
+					a.pendingAutoRevertBaseSeq = a.runBaseSeq
+				}
 			}
 			a.chatMu.Unlock()
 			if a.bus != nil && (sessionID != "" || parentAgentID != "") {

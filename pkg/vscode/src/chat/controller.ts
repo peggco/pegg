@@ -40,6 +40,7 @@ import {
   applyHistory,
   applyUpdate,
   attachmentType,
+  ChatItem,
   ChatState,
   clearAttachments,
   ComposerAttachment,
@@ -81,6 +82,11 @@ interface QueueRestoreItem {
   id: string;
   text: string;
   attachments?: QueueAttachment[];
+}
+
+interface SentPrompt {
+  userItemId?: string;
+  attachments: ComposerAttachment[];
 }
 
 function queueAttachmentToComposer(att: QueueAttachment): ComposerAttachment {
@@ -308,11 +314,13 @@ export class ChatController extends EventEmitter {
 
     const cfg = getConfig();
     const display = text.trim();
-    this.state = appendUser(this.state, display, undefined, this.attachmentInfos(attachments));
+    const sentAttachments = [...attachments];
+    this.state = appendUser(this.state, display, undefined, this.attachmentInfos(sentAttachments));
+    const sentUserItemId = this.state.items[this.state.items.length - 1]?.id;
     this.state = { ...this.state, running: true, error: undefined };
     this.emitState();
 
-    const blocks = await this.buildBlocks(text, attachments, options);
+    const blocks = await this.buildBlocks(text, sentAttachments, options);
     this.state = clearAttachments(this.state);
 
     try {
@@ -320,7 +328,7 @@ export class ChatController extends EventEmitter {
         sessionId: this.state.acpSessionId,
         prompt: blocks,
       });
-      this.finishRun(result);
+      this.finishRun(result, { userItemId: sentUserItemId, attachments: sentAttachments });
       if (cfg.notifyOnComplete && !vscode.window.state.focused) {
         const summary = this.lastAssistantText() || 'Task completed';
         void vscode.window
@@ -1067,7 +1075,12 @@ export class ChatController extends EventEmitter {
     this.respondQuestion(pending.id, answers);
   }
 
-  private finishRun(result: PromptResult): void {
+  private finishRun(result: PromptResult, sent?: SentPrompt): void {
+    const autoRevert = result._meta?.['com.pegg/autoRevert'];
+    if (autoRevert && typeof autoRevert === 'object') {
+      this.finishAutoRevert(autoRevert as Record<string, unknown>, sent);
+      return;
+    }
     this.state = { ...this.state, running: false };
     this.state = {
       ...this.state,
@@ -1081,6 +1094,56 @@ export class ChatController extends EventEmitter {
       this.state = addNotice(this.state, 'Run cancelled.', 'warn');
     }
     this.emitState();
+    this.emit('runFinished', this.state);
+  }
+
+  private finishAutoRevert(meta: Record<string, unknown>, sent?: SentPrompt): void {
+    const metaText = typeof meta.text === 'string' ? meta.text : undefined;
+    const metaAttachments = Array.isArray(meta.attachments)
+      ? (meta.attachments as QueueAttachment[]).map(queueAttachmentToComposer)
+      : [];
+    let userItem: Extract<ChatItem, { kind: 'user' }> | undefined;
+    if (sent?.userItemId) {
+      userItem = this.state.items.find(
+        (item): item is Extract<ChatItem, { kind: 'user' }> => item.kind === 'user' && item.id === sent.userItemId,
+      );
+    }
+    if (!userItem) {
+      for (let i = this.state.items.length - 1; i >= 0; i -= 1) {
+        const item = this.state.items[i];
+        if (item.kind === 'user' && !item.agentId) {
+          userItem = item;
+          break;
+        }
+      }
+    }
+    let next = this.state;
+    const start = userItem ? next.items.findIndex((item) => item.id === userItem!.id) : -1;
+    if (start >= 0) {
+      let end = next.items.length;
+      for (let i = start + 1; i < next.items.length; i += 1) {
+        const item = next.items[i];
+        if (item.kind === 'user' && !item.agentId) {
+          end = i;
+          break;
+        }
+      }
+      next = { ...next, items: [...next.items.slice(0, start), ...next.items.slice(end)] };
+    }
+    next = {
+      ...next,
+      running: false,
+      usage: { used: 0, size: 0 },
+      plan: [],
+    };
+    const attachments =
+      sent && (!userItem || userItem.id === sent.userItemId) ? sent.attachments : metaAttachments;
+    next = appendRestoredAttachments(next, attachments);
+    this.state = next;
+    this.emitState();
+    this.emit('session', this.state);
+    const text = userItem?.text ?? metaText;
+    if (text) this.emit('composerText', text);
     this.emit('runFinished', this.state);
   }
 
@@ -1159,6 +1222,25 @@ function envRecord(env: { name: string; value: string }[] | undefined): Record<s
   const out: Record<string, string> = {};
   for (const entry of env ?? []) out[entry.name] = entry.value;
   return out;
+}
+
+function attachmentIdentity(attachment: ComposerAttachment): string {
+  if (attachment.path) return `path:${attachment.path}`;
+  return `id:${attachment.id}`;
+}
+
+function appendRestoredAttachments(state: ChatState, attachments: ComposerAttachment[]): ChatState {
+  if (!attachments.length) return state;
+  const seen = new Set(state.composerAttachments.map(attachmentIdentity));
+  const restored: ComposerAttachment[] = [];
+  for (const attachment of attachments) {
+    const key = attachmentIdentity(attachment);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    restored.push(attachment);
+  }
+  if (!restored.length) return state;
+  return { ...state, composerAttachments: [...state.composerAttachments, ...restored] };
 }
 
 function truncate(text: string, max: number): string {

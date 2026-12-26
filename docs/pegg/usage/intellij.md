@@ -118,6 +118,10 @@ every queued message from the keyboard, then use `Left`/`Right` to switch betwee
 run in order as
 each run finishes, and the queue is shared live with other clients.
 
+Stopping a run before any output, or within 5 seconds after output starts,
+automatically reverts the last message and restores its text and attachments to the
+composer.
+
 With an empty composer, Up recalls the previous prompt and repeated Up/Down walk
 the session's prompts. Editing or moving the caret ends browsing; Down past the
 newest entry restores the draft. The mention and command menus keep the arrows

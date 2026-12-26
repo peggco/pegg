@@ -590,8 +590,72 @@ object ChatStateOps {
         return null
     }
 
-    fun finishRun(state: ChatState, result: PromptResult): ChatState {
+    data class AutoRevertRestore(
+        val text: String?,
+        val attachments: List<ComposerAttachment>,
+    )
+
+    fun applyAutoRevert(
+        state: ChatState,
+        result: PromptResult,
+        sentUserItemId: String?,
+        sentAttachments: List<ComposerAttachment>,
+    ): AutoRevertRestore? {
+        val autoRevert = result.autoRevert ?: return null
+        var userItem: ChatItem.User? = null
+        if (sentUserItemId != null) {
+            userItem = state.items.firstOrNull {
+                it is ChatItem.User && it.id == sentUserItemId && it.agentId == null
+            } as? ChatItem.User
+        }
+        if (userItem == null) userItem = lastRootUser(state)
+        val target = userItem
+        if (target != null) {
+            val start = state.items.indexOfFirst { it.id == target.id }
+            if (start >= 0) {
+                var end = state.items.size
+                for (i in start + 1 until state.items.size) {
+                    val item = state.items[i]
+                    if (item is ChatItem.User && item.agentId == null) {
+                        end = i
+                        break
+                    }
+                }
+                state.items = (state.items.subList(0, start) + state.items.subList(end, state.items.size)).toMutableList()
+            }
+        }
+        state.usage = UsageState()
+        state.plan.clear()
+        val attachments = if (sentAttachments.isNotEmpty() && (target == null || sentUserItemId == null || target.id == sentUserItemId)) {
+            sentAttachments
+        } else {
+            autoRevert.attachments.orEmpty().mapIndexed { index, att ->
+                ComposerAttachment(
+                    id = "auto-revert-${System.currentTimeMillis()}-$index",
+                    name = att.name.ifBlank { "attachment" },
+                    mediaType = att.mediaType ?: "application/octet-stream",
+                    size = att.size,
+                    path = att.path,
+                )
+            }
+        }
+        return AutoRevertRestore(target?.text ?: autoRevert.text, attachments)
+    }
+
+    fun finishRun(
+        state: ChatState,
+        result: PromptResult,
+        autoRevert: AutoRevertRestore? = null,
+    ): ChatState {
         state.running = false
+        if (autoRevert != null) {
+            for (attachment in autoRevert.attachments) {
+                if (state.composerAttachments.none { sameAttachment(it, attachment) }) {
+                    addAttachment(state, attachment)
+                }
+            }
+            return state
+        }
         state.items = state.items.map { item ->
             if (item !is ChatItem.Tool) return@map item
             if (item.tool.status != "pending" && item.tool.status != "in_progress") return@map item
@@ -604,6 +668,15 @@ object ChatStateOps {
         }
         return state
     }
+
+    private fun sameAttachment(a: ComposerAttachment, b: ComposerAttachment): Boolean {
+        val aKey = a.path ?: a.id
+        val bKey = b.path ?: b.id
+        return aKey == bKey
+    }
+
+    private fun lastRootUser(state: ChatState): ChatItem.User? =
+        state.items.asReversed().firstOrNull { it is ChatItem.User && it.agentId == null } as? ChatItem.User
 
     private fun nonNull(value: JsonElement?): JsonElement? =
         if (value == null || value is JsonNull) null else value
