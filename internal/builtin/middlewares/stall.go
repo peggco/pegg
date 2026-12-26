@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	DefaultStallTimeout = 10 * time.Second
+	DefaultStallTimeout = 30 * time.Second
 	stallCancelGrace    = time.Second
 )
 

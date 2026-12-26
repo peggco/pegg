@@ -272,7 +272,7 @@ duplicated. This applies to streaming agent calls and non-streaming requests.
 | Key | Type | Default | Description |
 |---|---|---|---|
 | `enabled` | bool | `true` | Master toggle for stall detection |
-| `timeout_secs` | int | `10` | Idle window in seconds before the request is retried |
+| `timeout_secs` | int | `30` | Idle window in seconds before the request is retried |
 | `max_retries` | int | `0` | Retries after the first attempt. `0` means unlimited, matching the `retry` middleware |
 
 !!! note

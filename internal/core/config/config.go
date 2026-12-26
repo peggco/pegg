@@ -233,7 +233,7 @@ type StallConfig struct {
 	MaxRetries  int   `json:"max_retries"`
 }
 
-const DefaultStallTimeoutSecs = 10
+const DefaultStallTimeoutSecs = 30
 
 func boolPtr(v bool) *bool { return &v }
 
