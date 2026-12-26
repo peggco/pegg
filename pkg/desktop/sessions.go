@@ -458,7 +458,7 @@ func (a *App) NewSession(req NewSessionRequest) (*SessionInfo, error) {
 		}
 	}
 	if req.Provider != "" && req.Model != "" {
-		if err := a.setModel(client, info, req.Provider, req.Model, req.ReasoningEffort); err != nil {
+		if err := a.setModel(client, info, req.Provider, req.Model, req.ReasoningEffort, false); err != nil {
 			a.logf("set model: %v", err)
 		}
 	}
@@ -1006,7 +1006,7 @@ func (a *App) SetMode(sessionID, mode string) (*SessionInfo, error) {
 	return info, nil
 }
 
-func (a *App) setModel(client *acpclient.Client, info *SessionInfo, provider, model, effort string) error {
+func (a *App) setModel(client *acpclient.Client, info *SessionInfo, provider, model, effort string, clearEffort bool) error {
 	if provider == "" || model == "" {
 		return nil
 	}
@@ -1017,12 +1017,17 @@ func (a *App) setModel(client *acpclient.Client, info *SessionInfo, provider, mo
 		Provider:        provider,
 		Model:           model,
 		ReasoningEffort: effort,
+		ClearEffort:     clearEffort,
 	}); err != nil {
 		return err
 	}
 	info.Provider = provider
 	info.Model = model
-	info.ReasoningEffort = effort
+	if clearEffort {
+		info.ReasoningEffort = ""
+	} else {
+		info.ReasoningEffort = effort
+	}
 	return nil
 }
 
@@ -1035,7 +1040,7 @@ func (a *App) SetModel(sessionID, provider, model string) (*SessionInfo, error) 
 	if err != nil {
 		return nil, err
 	}
-	if err := a.setModel(client, info, provider, model, ""); err != nil {
+	if err := a.setModel(client, info, provider, model, "", false); err != nil {
 		return nil, err
 	}
 	return info, nil
@@ -1056,7 +1061,7 @@ func (a *App) SetReasoningEffort(sessionID, provider, model, effort string) (*Se
 	if model == "" {
 		model = info.Model
 	}
-	if err := a.setModel(client, info, provider, model, effort); err != nil {
+	if err := a.setModel(client, info, provider, model, effort, effort == ""); err != nil {
 		return nil, err
 	}
 	return info, nil

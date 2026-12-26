@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Composer } from './Composer';
 import { api } from '../lib/bridge';
 import { editorText, focusRange } from '../lib/editor';
-import { changeModel, installHubSkill, queueSendNow, sendPrompt } from '../state/actions';
+import { changeModel, changeReasoning, installHubSkill, queueSendNow, sendPrompt } from '../state/actions';
 import { emptyChat, appendUser } from '../state/chat';
 import { store } from '../state/store';
 import type { HubSkill, SlashCommand } from '../types';
@@ -13,6 +13,7 @@ vi.mock('../lib/bridge', () => ({
     SearchHubSkills: vi.fn(async () => []),
     SearchFiles: vi.fn(async () => []),
     ReadAttachment: vi.fn(),
+    SetReasoningEffort: vi.fn(),
   },
   hasWails: false,
 }));
@@ -23,6 +24,7 @@ vi.mock('../state/actions', () => ({
   cancelQueued: vi.fn(),
   changeMode: vi.fn(),
   changeModel: vi.fn(),
+  changeReasoning: vi.fn(),
   errorText: (err: unknown) => String(err),
   installHubSkill: vi.fn(async () => ({})),
   loadModels: vi.fn(),
@@ -36,6 +38,7 @@ const install = vi.mocked(installHubSkill);
 const searchHub = vi.mocked(api.SearchHubSkills);
 const sendQueuedNow = vi.mocked(queueSendNow);
 const changeModelMock = vi.mocked(changeModel);
+const changeReasoningMock = vi.mocked(changeReasoning);
 
 Element.prototype.scrollIntoView = () => undefined;
 
@@ -352,11 +355,14 @@ describe('Composer model picker', () => {
     setup();
   });
 
-  function seedModels(entries: { provider: string; id: string; name?: string }[]) {
+  function seedModels(
+    entries: { provider: string; id: string; name?: string; reasoningEfforts?: string[] }[],
+  ) {
     store.set({
       models: entries.map((entry) => ({
         provider: entry.provider,
         model: { id: entry.id, name: entry.name },
+        reasoningEfforts: entry.reasoningEfforts,
       })),
       modelsLoading: false,
     });
@@ -494,5 +500,46 @@ describe('Composer model picker', () => {
 
     fireEvent.keyDown(input, { key: 'Escape' });
     expect(container.querySelector('.popover')).toBeNull();
+  });
+
+  it('shows the reasoning pill only for models with effort options', () => {
+    store.setChat((chat) => ({ ...chat, provider: 'openai', model: 'gpt-4o' }));
+    seedModels([
+      {
+        provider: 'openai',
+        id: 'gpt-4o',
+        name: 'GPT-4o',
+        reasoningEfforts: ['low', 'medium', 'high'],
+      },
+      { provider: 'anthropic', id: 'claude-sonnet', name: 'Claude Sonnet' },
+    ]);
+    const { container } = mount();
+
+    const reasoningButton = Array.from(container.querySelectorAll<HTMLButtonElement>('.pill-btn')).find(
+      (button) => button.textContent?.includes('Reasoning'),
+    );
+    expect(reasoningButton).toBeTruthy();
+
+    fireEvent.click(reasoningButton as HTMLButtonElement);
+    const popover = container.querySelector('.popover') as HTMLElement;
+    const items = popoverItems(popover).map((item) => item.textContent);
+    expect(items[0]).toContain('Default');
+    expect(items).toEqual(expect.arrayContaining(['Default✓', 'low', 'medium', 'high']));
+
+    const high = popoverItems(popover).find((item) => item.textContent === 'high');
+    fireEvent.click(high as HTMLButtonElement);
+    expect(changeReasoningMock).toHaveBeenCalledWith('high');
+    expect(container.querySelector('.popover')).toBeNull();
+  });
+
+  it('hides the reasoning pill when the model has no effort options', () => {
+    store.setChat((chat) => ({ ...chat, provider: 'openai', model: 'gpt-4o' }));
+    seedModels([{ provider: 'openai', id: 'gpt-4o', name: 'GPT-4o' }]);
+    const { container } = mount();
+
+    const reasoningButton = Array.from(container.querySelectorAll<HTMLButtonElement>('.pill-btn')).find(
+      (button) => button.textContent?.includes('Reasoning'),
+    );
+    expect(reasoningButton).toBeUndefined();
   });
 });

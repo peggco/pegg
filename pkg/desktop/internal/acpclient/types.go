@@ -404,11 +404,13 @@ type SessionSetModelParams struct {
 	Provider        string `json:"provider"`
 	Model           string `json:"model"`
 	ReasoningEffort string `json:"reasoningEffort,omitempty"`
+	ClearEffort     bool   `json:"clearReasoningEffort,omitempty"`
 }
 
 type ModelEntry struct {
-	Provider string    `json:"provider"`
-	Model    ModelInfo `json:"model"`
+	Provider         string    `json:"provider"`
+	Model            ModelInfo `json:"model"`
+	ReasoningEfforts []string  `json:"reasoningEfforts,omitempty"`
 }
 
 type ModelInfo struct {

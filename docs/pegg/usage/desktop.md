@@ -169,6 +169,8 @@ The screen appears after the agent binary is available. Choose explicitly to con
   typing while the menu is open) filters models across all providers; with an
   empty query (or no matches) it lists every model alphabetically, results show
   the provider in muted text, `↑`/`↓` move the selection, and `Enter` picks it.
+- **Reasoning** — a pill beside the model picker appears when the selected model
+  declares reasoning effort options; pick an effort or **Default** to clear it.
 - **Prompt history** — with an empty composer, press `↑` to recall the previous
   prompt; keep pressing `↑`/`↓` to walk the session's prompts. Editing the text
   or moving the caret exits browsing, and `↓` past the newest entry restores the
