@@ -350,7 +350,7 @@ to choose it, click the field to place the cursor, or click outside to go back.
 - **Reasoning** — available only for models that advertise reasoning options.
 - **Chat history** — choose **Compact** or **Detailed** and save the choice as
   `chat_history_mode` in the config. **Compact** (default) groups consecutive reasoning and tool calls behind a
-  single activity summary; **Detailed** renders every reasoning block and tool card inline. while running the summary shimmers and when finished it is
+  single activity summary; **Detailed** renders every reasoning block and tool card inline. While running, the summary and any live row in the expanded list shimmer; when finished they are
   muted. Click the summary to expand a list of one-line rows, click a reasoning row or
   a tool with a detail card (bash, edit, write, ask, sent files, or errors) to open its
   full view, and click it again to collapse. Inline tools such as read/list/grep stay
