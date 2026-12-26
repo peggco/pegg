@@ -16,6 +16,7 @@ import (
 	"github.com/peggco/pegg/internal/core/config"
 	"github.com/peggco/pegg/internal/core/event"
 	"github.com/peggco/pegg/internal/core/logger"
+	"github.com/peggco/pegg/internal/decision"
 )
 
 type SessionResolver func() (provider, model string, ok bool)
@@ -383,6 +384,7 @@ func (m *Manager) resolveAndLoad(ctx context.Context, cfg config.LLMConfig) (str
 
 	models = m.enrichWithConfig(name, models)
 	models = m.mergeDeclaredModels(name, models, cfg.Models)
+	models = decision.FilterLLMModels(models)
 	m.storeEntry(name, cfg, prov, models)
 	m.saveCachedModels(name, models)
 	return name, prov, models, nil
@@ -464,6 +466,7 @@ func (m *Manager) loadCachedModels(name string) ([]Model, bool) {
 		m.log.Fwarn("llm: unmarshal cached models for %q: %v", name, err)
 		return nil, false
 	}
+	models = decision.FilterLLMModels(models)
 	if len(models) == 0 {
 		return nil, false
 	}
