@@ -2,8 +2,12 @@ package permission
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/peggco/pegg/internal/core/config"
@@ -13,17 +17,31 @@ import (
 	"github.com/peggco/pegg/internal/llm"
 )
 
-type judgeDecisionProvider struct {
-	name   string
-	decide func(ctx context.Context, req *decisionapi.Request) (*decisionapi.Response, error)
+type decisionTestCatalog struct {
+	candidates []decisionapi.Candidate
 }
 
-func (p *judgeDecisionProvider) Name() string { return p.name }
-func (p *judgeDecisionProvider) Decide(ctx context.Context, req *decisionapi.Request) (*decisionapi.Response, error) {
-	if p.decide != nil {
-		return p.decide(ctx, req)
+func (c decisionTestCatalog) DecisionModels() []decisionapi.Candidate { return c.candidates }
+
+func decisionHTTPHandler(fn func(*decisionapi.Request) (*decisionapi.Response, int)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req decisionapi.Request
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		resp, status := fn(&req)
+		if status == 0 {
+			status = http.StatusOK
+		}
+		if status >= 400 {
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte(`{"error":{"message":"decision failed"}}`))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(resp)
 	}
-	return &decisionapi.Response{Answers: map[string]decisionapi.Answer{}}, nil
 }
 
 func noulResponse(p float64) *decisionapi.Response {
@@ -35,38 +53,38 @@ func noulResponse(p float64) *decisionapi.Response {
 	}
 }
 
-func newJudgeDecisionManager(t *testing.T, name string, prov decisionapi.Provider) *decisionapi.Manager {
-	return newJudgeDecisionManagerKeyed(t, name, "", prov)
+func newJudgeDecisionManager(t *testing.T, name string, handler http.HandlerFunc) *decisionapi.Manager {
+	return newJudgeDecisionManagerKeyed(t, name, "", handler)
 }
 
-func newJudgeDecisionManagerKeyed(t *testing.T, name, apiKey string, prov decisionapi.Provider) *decisionapi.Manager {
+func newJudgeDecisionManagerKeyed(t *testing.T, name, apiKey string, handler http.HandlerFunc) *decisionapi.Manager {
 	t.Helper()
-	decisionapi.RegisterProvider(name, func(cfg config.LLMConfig) (decisionapi.Provider, error) {
-		return prov, nil
-	})
-	bus := event.New()
-	mgr := decisionapi.NewManager(bus, logger.New(logger.LevelError, discardHandler{}))
-	if err := mgr.Start(); err != nil {
-		t.Fatal(err)
+	srv := httptest.NewServer(handler)
+	t.Cleanup(srv.Close)
+	candidate := decisionapi.Candidate{
+		Provider: name,
+		Config:   config.LLMConfig{Provider: name, APIKey: apiKey},
+		Model: config.Model{
+			ID: "typesafe/jev-1.13",
+			Config: &config.ModelConfig{
+				BaseURL: srv.URL,
+			},
+		},
 	}
-	t.Cleanup(mgr.Shutdown)
-	bus.Publish(event.TopicAppMounted, &config.Config{
-		Providers: []config.LLMConfig{{Provider: name, APIKey: apiKey}},
-	})
-	return mgr
+	return decisionapi.NewManager(
+		logger.New(logger.LevelError, discardHandler{}),
+		decisionTestCatalog{candidates: []decisionapi.Candidate{candidate}},
+	)
 }
 
 func TestAskJudgeUsesDecisionModel(t *testing.T) {
 	var gotReq *decisionapi.Request
-	prov := &judgeDecisionProvider{
-		name: "dec-prov",
-		decide: func(_ context.Context, req *decisionapi.Request) (*decisionapi.Response, error) {
-			gotReq = req
-			return noulResponse(0.9), nil
-		},
-	}
+	mgr := newJudgeDecisionManager(t, "dec-prov", decisionHTTPHandler(func(req *decisionapi.Request) (*decisionapi.Response, int) {
+		gotReq = req
+		return noulResponse(0.9), 0
+	}))
 	m := &Middleware{
-		decision: newJudgeDecisionManager(t, "dec-prov", prov),
+		decision: mgr,
 		cfg:      &config.PermissionConfig{JudgeProvider: "dec-prov"},
 	}
 
@@ -81,8 +99,8 @@ func TestAskJudgeUsesDecisionModel(t *testing.T) {
 	if gotReq == nil {
 		t.Fatal("no decision request captured")
 	}
-	if gotReq.Model != "" {
-		t.Errorf("model = %q, want empty (provider default)", gotReq.Model)
+	if gotReq.Model != "typesafe/jev-1.13" {
+		t.Errorf("model = %q, want typesafe/jev-1.13", gotReq.Model)
 	}
 	q, ok := gotReq.Questions["safe_to_run"]
 	if !ok {
@@ -97,14 +115,11 @@ func TestAskJudgeUsesDecisionModel(t *testing.T) {
 }
 
 func TestAskJudgeDecisionDeniesBelowThreshold(t *testing.T) {
-	prov := &judgeDecisionProvider{
-		name: "dec-prov",
-		decide: func(_ context.Context, _ *decisionapi.Request) (*decisionapi.Response, error) {
-			return noulResponse(0.5), nil
-		},
-	}
+	mgr := newJudgeDecisionManager(t, "dec-prov", decisionHTTPHandler(func(_ *decisionapi.Request) (*decisionapi.Response, int) {
+		return noulResponse(0.5), 0
+	}))
 	m := &Middleware{
-		decision: newJudgeDecisionManager(t, "dec-prov", prov),
+		decision: mgr,
 		cfg:      &config.PermissionConfig{JudgeProvider: "dec-prov"},
 	}
 
@@ -121,16 +136,14 @@ func TestAskJudgeDecisionDeniesBelowThreshold(t *testing.T) {
 }
 
 func TestAskJudgeDecisionCustomThreshold(t *testing.T) {
-	var p float64 = 0.6
-	prov := &judgeDecisionProvider{
-		name: "dec-prov",
-		decide: func(_ context.Context, _ *decisionapi.Request) (*decisionapi.Response, error) {
-			return noulResponse(p), nil
-		},
-	}
+	var p atomic.Int64
+	p.Store(60)
+	mgr := newJudgeDecisionManager(t, "dec-prov", decisionHTTPHandler(func(_ *decisionapi.Request) (*decisionapi.Response, int) {
+		return noulResponse(float64(p.Load()) / 100), 0
+	}))
 	threshold := 0.5
 	m := &Middleware{
-		decision: newJudgeDecisionManager(t, "dec-prov", prov),
+		decision: mgr,
 		cfg: &config.PermissionConfig{
 			JudgeProvider:  "dec-prov",
 			JudgeThreshold: &threshold,
@@ -145,7 +158,7 @@ func TestAskJudgeDecisionCustomThreshold(t *testing.T) {
 		t.Fatalf("expected allow at 0.6 >= threshold 0.5, got %+v", dec)
 	}
 
-	p = 0.4
+	p.Store(40)
 	dec, err = m.askJudge(context.Background(), llm.ToolCall{Function: llm.Function{Name: "bash", Arguments: "{}"}}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -157,15 +170,12 @@ func TestAskJudgeDecisionCustomThreshold(t *testing.T) {
 
 func TestAskJudgeDecisionModelFromConfig(t *testing.T) {
 	var gotModel string
-	prov := &judgeDecisionProvider{
-		name: "dec-prov",
-		decide: func(_ context.Context, req *decisionapi.Request) (*decisionapi.Response, error) {
-			gotModel = req.Model
-			return noulResponse(0.9), nil
-		},
-	}
+	mgr := newJudgeDecisionManager(t, "dec-prov", decisionHTTPHandler(func(req *decisionapi.Request) (*decisionapi.Response, int) {
+		gotModel = req.Model
+		return noulResponse(0.9), 0
+	}))
 	m := &Middleware{
-		decision: newJudgeDecisionManager(t, "dec-prov", prov),
+		decision: mgr,
 		cfg:      &config.PermissionConfig{JudgeProvider: "dec-prov", JudgeModel: "typesafe/jev-1.13"},
 	}
 
@@ -209,19 +219,16 @@ func newJudgeLLMManager(t *testing.T, name, output string) (*llm.Manager, event.
 }
 
 func TestAskJudgeDecisionInvalidAnswerFallsBackToLLM(t *testing.T) {
-	prov := &judgeDecisionProvider{
-		name: "dec-prov",
-		decide: func(_ context.Context, _ *decisionapi.Request) (*decisionapi.Response, error) {
-			return &decisionapi.Response{Answers: map[string]decisionapi.Answer{
-				"safe_to_run": {Type: decisionapi.QuestionScore},
-			}}, nil
-		},
-	}
-	mgr, _ := newJudgeLLMManager(t, "judge-fb", `{"allow": true, "reason": "llm said ok"}`)
+	mgr := newJudgeDecisionManager(t, "dec-prov", decisionHTTPHandler(func(_ *decisionapi.Request) (*decisionapi.Response, int) {
+		return &decisionapi.Response{Answers: map[string]decisionapi.Answer{
+			"safe_to_run": {Type: decisionapi.QuestionScore},
+		}}, 0
+	}))
+	llmMgr, _ := newJudgeLLMManager(t, "judge-fb", `{"allow": true, "reason": "llm said ok"}`)
 
 	m := &Middleware{
-		llm:      mgr,
-		decision: newJudgeDecisionManager(t, "dec-prov", prov),
+		llm:      llmMgr,
+		decision: mgr,
 		cfg:      &config.PermissionConfig{JudgeProvider: "dec-prov"},
 	}
 
@@ -235,17 +242,14 @@ func TestAskJudgeDecisionInvalidAnswerFallsBackToLLM(t *testing.T) {
 }
 
 func TestAskJudgeDecisionErrorFallsBackToLLM(t *testing.T) {
-	prov := &judgeDecisionProvider{
-		name: "dec-prov",
-		decide: func(_ context.Context, _ *decisionapi.Request) (*decisionapi.Response, error) {
-			return nil, errors.New("network down")
-		},
-	}
-	mgr, _ := newJudgeLLMManager(t, "judge-fb2", `{"allow": true, "reason": "llm said ok"}`)
+	mgr := newJudgeDecisionManager(t, "dec-prov", decisionHTTPHandler(func(_ *decisionapi.Request) (*decisionapi.Response, int) {
+		return nil, http.StatusInternalServerError
+	}))
+	llmMgr, _ := newJudgeLLMManager(t, "judge-fb2", `{"allow": true, "reason": "llm said ok"}`)
 
 	m := &Middleware{
-		llm:      mgr,
-		decision: newJudgeDecisionManager(t, "dec-prov", prov),
+		llm:      llmMgr,
+		decision: mgr,
 		cfg:      &config.PermissionConfig{JudgeProvider: "dec-prov"},
 	}
 
@@ -265,8 +269,10 @@ func TestResolveDecisionJudgeUnavailable(t *testing.T) {
 	}
 
 	m = &Middleware{
-		decision: newJudgeDecisionManagerKeyed(t, "dec-prov", "sk-1", &judgeDecisionProvider{name: "dec-prov"}),
-		cfg:      &config.PermissionConfig{JudgeProvider: "dec-other"},
+		decision: newJudgeDecisionManagerKeyed(t, "dec-prov", "sk-1", decisionHTTPHandler(func(_ *decisionapi.Request) (*decisionapi.Response, int) {
+			return noulResponse(0.9), 0
+		})),
+		cfg: &config.PermissionConfig{JudgeProvider: "dec-other"},
 	}
 	if _, _, ok := m.resolveDecisionJudge(); ok {
 		t.Fatal("expected no decision judge for an unloaded provider")
@@ -274,40 +280,39 @@ func TestResolveDecisionJudgeUnavailable(t *testing.T) {
 }
 
 func TestResolveDecisionJudgeNoAPIKey(t *testing.T) {
-	m := &Middleware{decision: newJudgeDecisionManager(t, "dec-prov", &judgeDecisionProvider{name: "dec-prov"})}
+	m := &Middleware{decision: newJudgeDecisionManager(t, "dec-prov", decisionHTTPHandler(func(_ *decisionapi.Request) (*decisionapi.Response, int) {
+		return noulResponse(0.9), 0
+	}))}
 	if _, _, ok := m.resolveDecisionJudge(); ok {
 		t.Fatal("expected no default decision judge without an api key")
 	}
 }
 
 func TestResolveDecisionJudgeDefaultPreferred(t *testing.T) {
-	prov := &judgeDecisionProvider{name: "dec-prov"}
-	m := &Middleware{decision: newJudgeDecisionManagerKeyed(t, "dec-prov", "sk-1", prov)}
+	handler := decisionHTTPHandler(func(_ *decisionapi.Request) (*decisionapi.Response, int) {
+		return noulResponse(0.9), 0
+	})
+	m := &Middleware{decision: newJudgeDecisionManagerKeyed(t, "dec-prov", "sk-1", handler)}
 	got, model, ok := m.resolveDecisionJudge()
-	if !ok || got != prov || model != "" {
+	if !ok || got == nil || model != "" {
 		t.Fatalf("ok=%v prov=%v model=%q", ok, got, model)
 	}
 
 	m = &Middleware{
-		decision: newJudgeDecisionManagerKeyed(t, "dec-prov", "sk-1", prov),
+		decision: newJudgeDecisionManagerKeyed(t, "dec-prov", "sk-1", handler),
 		cfg:      &config.PermissionConfig{JudgeModel: "typesafe/jev-1.13"},
 	}
 	got, model, ok = m.resolveDecisionJudge()
-	if !ok || model != "typesafe/jev-1.13" {
+	if !ok || got == nil || model != "typesafe/jev-1.13" {
 		t.Fatalf("ok=%v model=%q", ok, model)
 	}
 }
 
 func TestAskJudgeUsesDefaultDecisionProvider(t *testing.T) {
-	prov := &judgeDecisionProvider{
-		name: "dec-prov",
-		decide: func(_ context.Context, _ *decisionapi.Request) (*decisionapi.Response, error) {
-			return noulResponse(0.95), nil
-		},
-	}
-	m := &Middleware{
-		decision: newJudgeDecisionManagerKeyed(t, "dec-prov", "sk-1", prov),
-	}
+	mgr := newJudgeDecisionManagerKeyed(t, "dec-prov", "sk-1", decisionHTTPHandler(func(_ *decisionapi.Request) (*decisionapi.Response, int) {
+		return noulResponse(0.95), 0
+	}))
+	m := &Middleware{decision: mgr}
 
 	dec, err := m.askJudge(context.Background(), llm.ToolCall{Function: llm.Function{Name: "bash", Arguments: "{}"}}, nil)
 	if err != nil {

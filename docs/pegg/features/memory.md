@@ -245,15 +245,15 @@ being returned:
 
 | Gate | Behavior |
 |---|---|
-| `auto` (default) | Use the decision model when a decision provider is available, otherwise fall back to score-based gating |
+| `auto` (default) | Use the decision model when a discovered decision model is available, otherwise fall back to score-based gating |
 | `decision` | Ask the decision model one boolean question per candidate ("is this relevant?") and keep hits at or above `threshold` |
 | `llm` | Ask the observer LLM to return the comma-separated numbers of relevant candidates (or `none`) |
 | `score` | Keep only hits whose score is at least half of the best score (free, no model calls) |
 | `off` | Return every keyword hit unfiltered |
 
 The **relevance threshold** (default `0.6`) only applies to `decision` gating (and to
-`auto` when it resolves to decision). When the configured gate cannot run — no decision
-provider, no LLM — gating degrades gracefully to the score-based filter.
+`auto` when it resolves to decision). When the configured gate cannot run — no
+discovered decision model, no LLM — gating degrades gracefully to the score-based filter.
 
 ## Configuration
 
@@ -279,7 +279,7 @@ Memory is configured under the `memory` key in `~/.peggco/pegg.json`:
 |---|---|---|---|
 | `enabled` | bool | `true` | Master switch for capture, storage, and panel injection |
 | `observer` | object | — | `{ "provider": "...", "model": "..." }` for the observer/summarizer/librarian LLM calls. Empty uses the running agent's model (recommended) |
-| `relevance` | object | — | `{ "provider": "...", "model": "..." }` for decision-model relevance gating. Empty uses the preferred decision provider |
+| `relevance` | object | — | `{ "provider": "...", "model": "..." }` for decision-model relevance gating. Empty uses the preferred discovered decision model |
 | `provider` | string | — | Legacy observer provider. Prefer `observer.provider` |
 | `model` | string | — | Legacy observer model. Prefer `observer.model` |
 | `gate` | string | `"auto"` | Relevance gate for `mem-search`: `auto`, `decision`, `llm`, `score`, or `off` |
@@ -291,14 +291,14 @@ Memory is configured under the `memory` key in `~/.peggco/pegg.json`:
 
 The observer and relevance models are independent. The observer uses an LLM model
 for observation, summarization and librarian calls; the relevance model uses a
-decision provider (e.g. JEV through `pegg-forever` or OpenRouter) for `decision` gating. If `relevance` is
-unset, the preferred decision provider is used. If the configured relevance
-provider is unavailable, gating falls back to the preferred decision provider
-rather than disabling filtering.
+discovered decision model (for example JEV through `pegg-forever` or OpenRouter)
+for `decision` gating. If `relevance` is unset, the preferred discovered decision
+model is used. If the configured relevance provider is unavailable, gating falls
+back to the preferred discovered decision model rather than disabling filtering.
 
-The legacy `provider`/`model` pair still works: a non-decision provider is used
-for the observer, and a decision provider is used for relevance gating. New
-configs should use `observer` and `relevance`.
+The legacy `provider`/`model` pair still works: a non-decision model is used for
+the observer, and a decision model is used for relevance gating. New configs
+should use `observer` and `relevance`.
 
 ## TUI settings
 
@@ -310,7 +310,7 @@ Open Settings with ++ctrl+p++ and switch to the **Memory** tab. Navigate with
 | **Enabled** | Master switch (on/off) |
 | **Observer** | LLM provider/model for memory LLM calls, or "default (agent model)". Opens a searchable picker with LLM models |
 | **Relevance gating** | Cycle `auto` → `decision` → `llm` → `score` → `off` |
-| **Relevance model** | Decision provider/model used for `decision` gating, or the preferred decision model |
+| **Relevance model** | Discovered decision model used for `decision` gating, or the preferred decision model |
 | **Relevance threshold** | `0.05`–`1.0` (only active for decision gating) |
 | **Context budget** | `500`–`100000` chars |
 | **Max results** | `1`–`10` |

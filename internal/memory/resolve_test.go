@@ -2,7 +2,12 @@ package memory
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
+	"sync"
 	"testing"
+
+	json "github.com/goccy/go-json"
 
 	"github.com/peggco/pegg/internal/core/config"
 	"github.com/peggco/pegg/internal/core/event"
@@ -53,27 +58,101 @@ func newResolveLLM(t *testing.T, providers map[string][]string) *llm.Manager {
 	return mgr
 }
 
-func newResolveDecision(t *testing.T, registered []string, loaded []string) *decisionapi.Manager {
-	t.Helper()
-	bus := event.New()
-	mgr := decisionapi.NewManager(bus, testLogger())
-	if err := mgr.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(mgr.Shutdown)
+type testDecisionCatalog struct {
+	candidates []decisionapi.Candidate
+}
 
-	for _, name := range registered {
-		name := name
-		decisionapi.RegisterProvider(name, func(cfg config.LLMConfig) (decisionapi.Provider, error) {
-			return &mockDecision{name: cfg.Provider, answers: map[string]float64{}}, nil
+func (c testDecisionCatalog) DecisionModels() []decisionapi.Candidate {
+	return c.candidates
+}
+
+type decisionRecorder struct {
+	mu   sync.Mutex
+	reqs []decisionapi.Request
+}
+
+func (r *decisionRecorder) add(req decisionapi.Request) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.reqs = append(r.reqs, req)
+}
+
+func (r *decisionRecorder) count() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.reqs)
+}
+
+func newDecisionHTTPServer(t *testing.T, provider string, respond func(*decisionapi.Request) map[string]decisionapi.Answer) (*httptest.Server, *decisionRecorder) {
+	t.Helper()
+	rec := &decisionRecorder{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req decisionapi.Request
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		rec.add(req)
+		answers := map[string]decisionapi.Answer{}
+		if respond != nil {
+			if got := respond(&req); got != nil {
+				answers = got
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(decisionapi.Response{
+			Model:    req.Model,
+			Provider: provider,
+			Answers:  answers,
 		})
+	}))
+	t.Cleanup(srv.Close)
+	return srv, rec
+}
+
+func decisionCandidate(provider, modelID, baseURL string) decisionapi.Candidate {
+	return decisionapi.Candidate{
+		Provider: provider,
+		Config:   config.LLMConfig{Provider: provider, APIKey: "k"},
+		Model: config.Model{
+			ID:     modelID,
+			Config: &config.ModelConfig{BaseURL: baseURL},
+		},
 	}
-	providers := make([]config.LLMConfig, 0, len(loaded))
+}
+
+func newResolveDecision(t *testing.T, loaded []string) (*decisionapi.Manager, map[string]*decisionRecorder) {
+	t.Helper()
+	recs := make(map[string]*decisionRecorder, len(loaded))
+	candidates := make([]decisionapi.Candidate, 0, len(loaded)*3)
 	for _, name := range loaded {
-		providers = append(providers, config.LLMConfig{Provider: name, APIKey: "k"})
+		srv, rec := newDecisionHTTPServer(t, name, nil)
+		recs[name] = rec
+		for _, id := range []string{"judge", "legacy", "typesafe/jev-1.14"} {
+			candidates = append(candidates, decisionCandidate(name, id, srv.URL))
+		}
 	}
-	bus.Publish(event.TopicAppMounted, &config.Config{Providers: providers})
-	return mgr
+	return decisionapi.NewManager(testLogger(), testDecisionCatalog{candidates: candidates}), recs
+}
+
+func assertDecisionProvider(t *testing.T, recs map[string]*decisionRecorder, prov decisionapi.Provider, model, wantProvider string) {
+	t.Helper()
+	if _, ok := recs[wantProvider]; !ok {
+		t.Fatalf("no recorder for provider %q", wantProvider)
+	}
+	if _, err := prov.Decide(context.Background(), &decisionapi.Request{Model: model}); err != nil {
+		t.Fatalf("decision call: %v", err)
+	}
+	for name, rec := range recs {
+		got := rec.count()
+		if name == wantProvider {
+			if got != 1 {
+				t.Fatalf("provider %s received %d decision requests, want 1", name, got)
+			}
+		} else if got != 0 {
+			t.Fatalf("provider %s received %d decision requests, want 0", name, got)
+		}
+	}
 }
 
 func TestObserverModelPrefersConfiguredObserver(t *testing.T) {
@@ -130,10 +209,7 @@ func TestObserverModelLegacyFallback(t *testing.T) {
 
 func TestDeciderPrefersConfiguredRelevance(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
-	decMgr := newResolveDecision(t,
-		[]string{"mem-res-dec-a", "mem-res-dec-b"},
-		[]string{"mem-res-dec-a", "mem-res-dec-b"},
-	)
+	decMgr, recs := newResolveDecision(t, []string{"mem-res-dec-a", "mem-res-dec-b"})
 	cfg := defaultCfg()
 	cfg.Relevance = &config.ModelRef{Provider: "mem-res-dec-b", Model: "judge"}
 	m := newManager(Deps{Config: cfg, Decision: decMgr}, t.TempDir())
@@ -142,37 +218,33 @@ func TestDeciderPrefersConfiguredRelevance(t *testing.T) {
 	if !ok {
 		t.Fatal("decider unavailable")
 	}
-	if prov.Name() != "mem-res-dec-b" || model != "judge" {
-		t.Fatalf("decider = %s/%s, want mem-res-dec-b/judge", prov.Name(), model)
+	if model != "judge" {
+		t.Fatalf("decider model = %q, want judge", model)
 	}
+	assertDecisionProvider(t, recs, prov, model, "mem-res-dec-b")
 }
 
 func TestDeciderLegacyFallback(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
-	decMgr := newResolveDecision(t,
-		[]string{"mem-res-dec-c"},
-		[]string{"mem-res-dec-c"},
-	)
+	decMgr, recs := newResolveDecision(t, []string{"mem-res-dec-c"})
 	cfg := defaultCfg()
 	cfg.Provider = "mem-res-dec-c"
-	cfg.Model = "legacy"
+	cfg.Model = "typesafe/jev-1.14"
 	m := newManager(Deps{Config: cfg, Decision: decMgr}, t.TempDir())
 
 	prov, model, ok := m.decider()
 	if !ok {
 		t.Fatal("decider unavailable")
 	}
-	if prov.Name() != "mem-res-dec-c" || model != "legacy" {
-		t.Fatalf("decider = %s/%s, want mem-res-dec-c/legacy", prov.Name(), model)
+	if model != "typesafe/jev-1.14" {
+		t.Fatalf("decider model = %q, want typesafe/jev-1.14", model)
 	}
+	assertDecisionProvider(t, recs, prov, model, "mem-res-dec-c")
 }
 
 func TestDeciderUnavailableRelevanceFallsBackToPreferred(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
-	decMgr := newResolveDecision(t,
-		[]string{"mem-res-dec-d", "mem-res-dec-missing"},
-		[]string{"mem-res-dec-d"},
-	)
+	decMgr, recs := newResolveDecision(t, []string{"mem-res-dec-d"})
 	cfg := defaultCfg()
 	cfg.Relevance = &config.ModelRef{Provider: "mem-res-dec-missing", Model: "judge"}
 	m := newManager(Deps{Config: cfg, Decision: decMgr}, t.TempDir())
@@ -181,18 +253,16 @@ func TestDeciderUnavailableRelevanceFallsBackToPreferred(t *testing.T) {
 	if !ok {
 		t.Fatal("decider unavailable")
 	}
-	if prov.Name() != "mem-res-dec-d" || model != "" {
-		t.Fatalf("decider = %s/%s, want mem-res-dec-d/\"\"", prov.Name(), model)
+	if model != "" {
+		t.Fatalf("decider model = %q, want empty", model)
 	}
+	assertDecisionProvider(t, recs, prov, model, "mem-res-dec-d")
 }
 
 func TestResolveObserverAndRelevanceTogether(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	llmMgr := newResolveLLM(t, map[string][]string{"mem-res-e": {"e1", "e2"}})
-	decMgr := newResolveDecision(t,
-		[]string{"mem-res-dec-e"},
-		[]string{"mem-res-dec-e"},
-	)
+	decMgr, recs := newResolveDecision(t, []string{"mem-res-dec-e"})
 	cfg := defaultCfg()
 	cfg.Provider = "mem-res-legacy"
 	cfg.Model = "legacy-model"
@@ -212,7 +282,8 @@ func TestResolveObserverAndRelevanceTogether(t *testing.T) {
 	if !ok {
 		t.Fatal("decider unavailable")
 	}
-	if dprov.Name() != "mem-res-dec-e" || dmodel != "judge" {
-		t.Fatalf("decider = %s/%s, want mem-res-dec-e/judge", dprov.Name(), dmodel)
+	if dmodel != "judge" {
+		t.Fatalf("decider model = %q, want judge", dmodel)
 	}
+	assertDecisionProvider(t, recs, dprov, dmodel, "mem-res-dec-e")
 }

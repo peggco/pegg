@@ -12,11 +12,10 @@ import (
 	"github.com/peggco/pegg/internal/core/config"
 	"github.com/peggco/pegg/internal/core/event"
 	"github.com/peggco/pegg/internal/core/logger"
+	"github.com/peggco/pegg/internal/decision"
 	"github.com/peggco/pegg/internal/llm"
 	"github.com/peggco/pegg/internal/router"
 	"github.com/peggco/pegg/internal/tui/components"
-
-	_ "github.com/peggco/pegg/internal/decision/providers"
 )
 
 type permDiscardHandler struct{}
@@ -58,12 +57,43 @@ func newPermLLM(t *testing.T, provider, model string) *llm.Manager {
 	return mgr
 }
 
-func permSettings(t *testing.T, cfg *config.Config, mgr *llm.Manager) *Settings {
+func permSettings(t *testing.T, cfg *config.Config, mgr *llm.Manager, dec ...*decision.Manager) *Settings {
 	t.Helper()
-	s := New(Deps{Config: cfg, LLM: mgr})
+	deps := Deps{Config: cfg, LLM: mgr}
+	if len(dec) > 0 {
+		deps.Decision = dec[0]
+	}
+	s := New(deps)
 	s.tab = tabPermissions
 	s.HandleKey(tcell.NewEventKey(tcell.KeyDown, 0, 0))
 	return s
+}
+
+type permDecisionCatalog struct {
+	candidates []decision.Candidate
+}
+
+func (c permDecisionCatalog) DecisionModels() []decision.Candidate { return c.candidates }
+
+func permDecisionCandidate(provider, apiKey, modelID string) decision.Candidate {
+	return decision.Candidate{
+		Provider: provider,
+		Config:   config.LLMConfig{Provider: provider, APIKey: apiKey},
+		Model: config.Model{
+			ID: modelID,
+			Config: &config.ModelConfig{
+				BaseURL: "https://decision.example.test",
+			},
+		},
+	}
+}
+
+func newPermDecision(t *testing.T, candidates ...decision.Candidate) *decision.Manager {
+	t.Helper()
+	return decision.NewManager(
+		logger.New(logger.LevelError, permDiscardHandler{}),
+		permDecisionCatalog{candidates: candidates},
+	)
 }
 
 func TestSettingsModelDisplayShowsSmartRouterWhenSelected(t *testing.T) {
@@ -178,7 +208,8 @@ func TestPermissionsThresholdAdjustAndClamp(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	s := permSettings(t, cfg, nil)
+	dec := newPermDecision(t, permDecisionCandidate("openrouter", "sk-or-test", "typesafe/jev-1.13"))
+	s := permSettings(t, cfg, nil, dec)
 	pt := s.permissions
 	pt.loadIfNeeded()
 
@@ -231,7 +262,8 @@ func TestPermissionsThresholdDisabledForLLMJudge(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	s := permSettings(t, cfg, nil)
+	dec := newPermDecision(t, permDecisionCandidate("openrouter", "sk-or-test", "typesafe/jev-1.13"))
+	s := permSettings(t, cfg, nil, dec)
 	pt := s.permissions
 	pt.loadIfNeeded()
 
@@ -286,8 +318,12 @@ func TestPermissionsPickerListsDecisionsAndLLMs(t *testing.T) {
 		{Provider: "llm-prov", APIKey: "sk-llm"},
 	}
 	mgr := newPermLLM(t, "llm-prov", "chat-model")
+	dec := newPermDecision(t,
+		permDecisionCandidate("openrouter", "sk-or-test", "typesafe/jev-1.13"),
+		permDecisionCandidate("keyless-prov", "", "typesafe/jev-1.14"),
+	)
 
-	s := permSettings(t, cfg, mgr)
+	s := permSettings(t, cfg, mgr, dec)
 	pt := s.permissions
 	pt.loadIfNeeded()
 
@@ -301,7 +337,7 @@ func TestPermissionsPickerListsDecisionsAndLLMs(t *testing.T) {
 	for _, it := range items {
 		labels = append(labels, it.Label)
 	}
-	if len(labels) < 4 {
+	if len(labels) != 4 {
 		t.Fatalf("expected decisions + LLMs + headers, got %v", labels)
 	}
 	if labels[0] != "Decisions" {
@@ -309,6 +345,9 @@ func TestPermissionsPickerListsDecisionsAndLLMs(t *testing.T) {
 	}
 	if items[1].Label != "typesafe/jev-1.13" || items[1].Detail != "openrouter · decision" {
 		t.Errorf("decision item = %+v", items[1])
+	}
+	if items[1].Marked {
+		t.Errorf("unconfigured decision item must not be marked: %+v", items[1])
 	}
 	foundLLM := false
 	for _, it := range items {
@@ -329,7 +368,8 @@ func TestPermissionsSelectDecisionSavesConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	s := permSettings(t, cfg, nil)
+	dec := newPermDecision(t, permDecisionCandidate("openrouter", "sk-or-test", "typesafe/jev-1.13"))
+	s := permSettings(t, cfg, nil, dec)
 	s.HandleKey(tcell.NewEventKey(tcell.KeyDown, 0, 0))
 	s.HandleKey(tcell.NewEventKey(tcell.KeyEnter, 0, 0))
 	if s.sub == nil {
@@ -447,6 +487,41 @@ func TestPermissionsApplyLivePreservesDefaultAndForeignRules(t *testing.T) {
 	}
 	if got.Permission.Rules["third_party_tool"] != "allow" {
 		t.Fatalf("rule for unregistered tool lost: %+v", got.Permission.Rules)
+	}
+}
+
+func TestPermissionsPickerMarksDefaultDecisionModel(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	cfg := config.DefaultConfig()
+	cfg.Permission.JudgeProvider = "openrouter"
+	cfg.Permission.JudgeModel = ""
+	dec := newPermDecision(t,
+		permDecisionCandidate("openrouter", "sk-or-test", "vendor/other"),
+		permDecisionCandidate("openrouter", "sk-or-test", "typesafe/jev-1.13"),
+	)
+
+	s := permSettings(t, cfg, nil, dec)
+	pt := s.permissions
+	pt.loadIfNeeded()
+	pt.openJudgeModels()
+	modal, ok := s.sub.(*listModal)
+	if !ok {
+		t.Fatalf("sub = %T, want *listModal", s.sub)
+	}
+	marked := map[string]bool{}
+	for _, it := range modal.list.Items() {
+		if it.Disabled {
+			continue
+		}
+		if pick, ok := it.Data.(judgePick); ok && pick.provider == "openrouter" {
+			marked[pick.model] = it.Marked
+		}
+	}
+	if !marked["typesafe/jev-1.13"] {
+		t.Fatalf("default decision model must be marked: %+v", marked)
+	}
+	if marked["vendor/other"] {
+		t.Fatalf("non-default decision model must not be marked: %+v", marked)
 	}
 }
 

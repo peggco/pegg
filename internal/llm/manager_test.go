@@ -426,6 +426,9 @@ func TestManagerLoadFromCacheSkipsRequest(t *testing.T) {
 	if err := c.Set("cached-prov", data); err != nil {
 		t.Fatal(err)
 	}
+	if err := c.Set("decision:cached-prov", []byte("[]")); err != nil {
+		t.Fatal(err)
+	}
 
 	rec := &recordingProvider{name: "cached-prov", models: []Model{{ID: "fresh-1"}}}
 	RegisterProvider("cached-prov", func(config.LLMConfig) (Provider, error) {
@@ -519,6 +522,9 @@ func TestManagerProviderRemovedClearsCache(t *testing.T) {
 
 	if _, err := c.Get("cache-rm-a"); err != cache.ErrNotFound {
 		t.Fatalf("cache not cleared: %v", err)
+	}
+	if _, err := c.Get("decision:cache-rm-a"); err != cache.ErrNotFound {
+		t.Fatalf("decision cache not cleared: %v", err)
 	}
 }
 

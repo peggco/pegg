@@ -26,7 +26,6 @@ import (
 	"github.com/peggco/pegg/internal/session"
 	"github.com/peggco/pegg/internal/vfs"
 
-	_ "github.com/peggco/pegg/internal/decision/providers"
 	_ "github.com/peggco/pegg/internal/llm/drivers"
 	_ "github.com/peggco/pegg/internal/llm/providers"
 	_ "github.com/peggco/pegg/internal/stt/drivers"
@@ -128,10 +127,7 @@ func (e *Engine) init() error {
 		return fmt.Errorf("sdk: start llm manager: %w", err)
 	}
 
-	e.decisions = decision.NewManager(e.bus, e.log)
-	if err := e.decisions.Start(); err != nil {
-		return fmt.Errorf("sdk: start decision manager: %w", err)
-	}
+	e.decisions = decision.NewManager(e.log, e.llm)
 
 	e.router = router.New(router.Deps{Config: cfg, LLM: e.llm, Decision: e.decisions}, e.log)
 
@@ -262,9 +258,6 @@ func (e *Engine) cleanup() {
 	}
 	if e.llm != nil {
 		e.llm.Shutdown()
-	}
-	if e.decisions != nil {
-		e.decisions.Shutdown()
 	}
 	if e.sessions != nil {
 		_ = e.sessions.Close()

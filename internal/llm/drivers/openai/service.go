@@ -247,13 +247,20 @@ func (s *Service) ListModels(ctx context.Context) ([]llm.Model, error) {
 
 	models := make([]llm.Model, len(resp.Data))
 	for i, m := range resp.Data {
+		cfg := m.Config
+		if baseURL := m.baseURL(); baseURL != "" {
+			if cfg == nil {
+				cfg = &llm.ModelConfig{}
+			}
+			cfg.BaseURL = baseURL
+		}
 		models[i] = llm.Model{
 			ID:      m.ID,
 			Name:    m.Name,
 			Object:  m.Object,
 			Created: m.Created,
 			OwnedBy: m.OwnedBy,
-			Config:  m.Config,
+			Config:  cfg,
 		}
 	}
 	return models, nil

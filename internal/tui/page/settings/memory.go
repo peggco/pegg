@@ -75,14 +75,14 @@ func (t *memoryTab) loadIfNeeded() {
 		if m.Observer != nil {
 			t.provider = m.Observer.Provider
 			t.model = m.Observer.Model
-		} else if m.Provider != "" && !decision.HasProvider(m.Provider) {
+		} else if m.Provider != "" && !t.isDecisionModelLegacy(m.Provider, m.Model) {
 			t.provider = m.Provider
 			t.model = m.Model
 		}
 		if m.Relevance != nil {
 			t.relProvider = m.Relevance.Provider
 			t.relModel = m.Relevance.Model
-		} else if m.Provider != "" && decision.HasProvider(m.Provider) {
+		} else if m.Provider != "" && t.isDecisionModelLegacy(m.Provider, m.Model) {
 			t.relProvider = m.Provider
 			t.relModel = m.Model
 		}
@@ -111,18 +111,20 @@ func (t *memoryTab) loadStats() {
 }
 
 func (t *memoryTab) decisionAvailable() bool {
-	if t.settings.deps.Config == nil {
+	if t.settings.deps.Decision == nil {
 		return false
 	}
-	if t.relProvider != "" && decision.HasProvider(t.relProvider) {
+	if t.relProvider != "" && t.settings.deps.Decision.HasProvider(t.relProvider) {
 		return true
 	}
-	for _, p := range t.settings.deps.Config.Providers {
-		if decision.HasProvider(p.Provider) {
-			return true
-		}
+	return len(t.settings.deps.Decision.Models()) > 0
+}
+
+func (t *memoryTab) isDecisionModelLegacy(provider, model string) bool {
+	if decision.IsDecisionModel(model, "") {
+		return true
 	}
-	return false
+	return model == "" && provider != "" && t.settings.deps.Decision != nil && t.settings.deps.Decision.HasProvider(provider)
 }
 
 func (t *memoryTab) gateUsesThreshold() bool {
@@ -605,29 +607,32 @@ func (t *memoryTab) openRelevanceModels() {
 
 	var items []components.ListItem
 	var decisionItems []components.ListItem
-	if t.settings.deps.Config != nil {
-		for _, p := range t.settings.deps.Config.Providers {
-			if p.APIKey == "" || !decision.HasProvider(p.Provider) {
-				continue
-			}
-			model := decision.DefaultModel(p.Provider)
-			if model == "" {
-				model = "default"
-			}
-			marked := t.relProvider == p.Provider &&
-				(t.relModel == model || t.relModel == "")
+	if t.settings.deps.Decision != nil {
+		for _, info := range t.settings.deps.Decision.Models() {
+			model := info.ID
+			marked := t.relProvider == info.Provider &&
+				(t.relModel == model || (t.relModel == "" && model == t.settings.deps.Decision.DefaultModel(info.Provider)))
 			decisionItems = append(decisionItems, components.ListItem{
 				Label:  model,
-				Detail: i18n.Tf("common.decisionDetail", p.Provider),
+				Detail: i18n.Tf("common.decisionDetail", info.Provider),
 				Marked: marked,
-				Data:   memoryPick{provider: p.Provider, model: model},
+				Data:   memoryPick{provider: info.Provider, model: model},
 			})
-			if t.relProvider == p.Provider && t.relModel != "" && t.relModel != model {
+		}
+		if t.relProvider != "" && t.relModel != "" {
+			found := false
+			for _, item := range decisionItems {
+				if pick, ok := item.Data.(memoryPick); ok && pick.provider == t.relProvider && pick.model == t.relModel {
+					found = true
+					break
+				}
+			}
+			if !found {
 				decisionItems = append(decisionItems, components.ListItem{
 					Label:  t.relModel,
-					Detail: i18n.Tf("common.decisionDetail", p.Provider),
+					Detail: i18n.Tf("common.decisionDetail", t.relProvider),
 					Marked: true,
-					Data:   memoryPick{provider: p.Provider, model: t.relModel},
+					Data:   memoryPick{provider: t.relProvider, model: t.relModel},
 				})
 			}
 		}

@@ -3,8 +3,12 @@ package router
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+
+	json "github.com/goccy/go-json"
 
 	"github.com/peggco/pegg/internal/agent"
 	"github.com/peggco/pegg/internal/core/config"
@@ -52,13 +56,18 @@ type mockDecisionProvider struct {
 	reqs   []*decisionapi.Request
 }
 
-func (p *mockDecisionProvider) Name() string { return p.name }
-func (p *mockDecisionProvider) Decide(_ context.Context, req *decisionapi.Request) (*decisionapi.Response, error) {
-	if p.err != nil {
-		return nil, p.err
+func (p *mockDecisionProvider) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	var req decisionapi.Request
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
 	}
-	p.gotReq = req
-	p.reqs = append(p.reqs, req)
+	if p.err != nil {
+		http.Error(w, p.err.Error(), http.StatusInternalServerError)
+		return
+	}
+	p.gotReq = &req
+	p.reqs = append(p.reqs, &req)
 	conf := p.conf
 	answers := map[string]decisionapi.Answer{
 		"best_model": {Type: decisionapi.QuestionChoice, Choice: p.choice, Confidence: &conf},
@@ -66,9 +75,30 @@ func (p *mockDecisionProvider) Decide(_ context.Context, req *decisionapi.Reques
 	if _, ok := req.Questions["task_difficulty"]; ok {
 		answers["task_difficulty"] = decisionapi.Answer{Type: decisionapi.QuestionScore, Score: &p.score}
 	}
-	return &decisionapi.Response{
-		Answers: answers,
-	}, nil
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(&decisionapi.Response{Answers: answers})
+}
+
+type testDecisionCatalog struct {
+	candidates []decisionapi.Candidate
+}
+
+func (c testDecisionCatalog) DecisionModels() []decisionapi.Candidate {
+	return c.candidates
+}
+
+func choiceCriteria(t *testing.T, req *decisionapi.Request) map[string]string {
+	t.Helper()
+	raw, ok := req.Questions["best_model"].Criteria.(map[string]any)
+	if !ok {
+		t.Fatalf("criteria type = %T, want object", req.Questions["best_model"].Criteria)
+	}
+	out := make(map[string]string, len(raw))
+	for k, v := range raw {
+		s, _ := v.(string)
+		out[k] = s
+	}
+	return out
 }
 
 func visionModel(id string) llm.Model {
@@ -122,21 +152,20 @@ func routerCfg(providers map[string][]llm.Model, agents map[string]config.Router
 	return cfg
 }
 
-func newRouterDecision(t *testing.T, name string, prov decisionapi.Provider) *decisionapi.Manager {
+func newRouterDecision(t *testing.T, name string, prov *mockDecisionProvider) *decisionapi.Manager {
 	t.Helper()
-	decisionapi.RegisterProvider(name, func(cfg config.LLMConfig) (decisionapi.Provider, error) {
-		return prov, nil
+	srv := httptest.NewServer(prov)
+	t.Cleanup(srv.Close)
+	return decisionapi.NewManager(logger.New(logger.LevelError, discardHandler{}), testDecisionCatalog{
+		candidates: []decisionapi.Candidate{{
+			Provider: name,
+			Config:   config.LLMConfig{Provider: name, APIKey: "sk"},
+			Model: config.Model{
+				ID:     "typesafe/jev-1.14",
+				Config: &config.ModelConfig{BaseURL: srv.URL},
+			},
+		}},
 	})
-	bus := event.New()
-	mgr := decisionapi.NewManager(bus, logger.New(logger.LevelError, discardHandler{}))
-	if err := mgr.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(mgr.Shutdown)
-	bus.Publish(event.TopicAppMounted, &config.Config{
-		Providers: []config.LLMConfig{{Provider: name, APIKey: "sk"}},
-	})
-	return mgr
 }
 
 func baseCfg() *config.Config {
@@ -189,7 +218,7 @@ func TestRouterDecisionStateHasNoModelList(t *testing.T) {
 	if strings.Contains(dec.gotReq.State, "prov-a/a-1") || strings.Contains(dec.gotReq.State, "Available models") {
 		t.Fatalf("state must not list models:\n%s", dec.gotReq.State)
 	}
-	criteria := dec.gotReq.Questions["best_model"].Criteria.(map[string]string)
+	criteria := choiceCriteria(t, dec.gotReq)
 	if _, ok := criteria["prov-a/vision-1"]; !ok {
 		t.Fatalf("options must carry model info: %v", criteria)
 	}
@@ -215,7 +244,7 @@ func TestRouterSelectFiltersByImage(t *testing.T) {
 	if prov.Name() != "prov-a" || mdl.ID != "vision-1" {
 		t.Fatalf("got %s/%s", prov.Name(), mdl.ID)
 	}
-	criteria := dec.gotReq.Questions["best_model"].Criteria.(map[string]string)
+	criteria := choiceCriteria(t, dec.gotReq)
 	if _, ok := criteria["prov-a/text-2"]; ok {
 		t.Error("non-vision model must be excluded when images are attached")
 	}
@@ -610,7 +639,7 @@ func TestRouterCandidateOrderPrefersConfigured(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	criteria := dec.gotReq.Questions["best_model"].Criteria.(map[string]string)
+	criteria := choiceCriteria(t, dec.gotReq)
 	keys := make([]string, 0, len(criteria))
 	for k := range criteria {
 		keys = append(keys, k)

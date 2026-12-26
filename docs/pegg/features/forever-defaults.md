@@ -165,7 +165,7 @@ that is not configured on the machine is skipped instead of being written.
 |---|---|---|
 | `agents.<name>.provider` / `.model` / `.fallback_provider` / `.fallback` | `agent_defaults.<name>` | Supported names: `orchestrator`, `explorer`, `developer`. `provider` and `fallback_provider` default to the login provider |
 | `smart_router.enabled` | `smart_router.enabled` | |
-| `smart_router.provider` / `decision_model` | `smart_router.provider` / `smart_router.model` | Use `pegg-forever` (or another decision provider) for decision models |
+| `smart_router.provider` / `decision_model` | `smart_router.provider` / `smart_router.model` | Use `pegg-forever` (or another provider exposing a discovered decision model) for decision models |
 | `smart_router.agents.*` | `smart_router.agents.*` | `default` is an ordered preference list |
 | `stt.provider` / `model` / `streaming_model` | `stt.*` and `stt.providers[]` | The provider entry shares the login credentials |
 | `judge.provider` / `model` / `threshold` | `permission.judge_*` | |
