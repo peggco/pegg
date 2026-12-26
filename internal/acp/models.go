@@ -19,8 +19,9 @@ type modelListResult struct {
 }
 
 type modelEntry struct {
-	Provider string    `json:"provider"`
-	Model    llm.Model `json:"model"`
+	Provider         string    `json:"provider"`
+	Model            llm.Model `json:"model"`
+	ReasoningEfforts []string  `json:"reasoningEfforts,omitempty"`
 }
 
 type sessionSetModelParams struct {
@@ -29,6 +30,7 @@ type sessionSetModelParams struct {
 	Model           string    `json:"model,omitempty"`
 	ModelId         string    `json:"modelId,omitempty"`
 	ReasoningEffort string    `json:"reasoningEffort,omitempty"`
+	ClearEffort     bool      `json:"clearReasoningEffort,omitempty"`
 }
 
 func (s *Server) handleListModels(ctx context.Context, params json.RawMessage) (any, error) {
@@ -75,10 +77,17 @@ func (s *Server) handleListModels(ctx context.Context, params json.RawMessage) (
 			continue
 		}
 		for _, mdl := range models {
-			out = append(out, modelEntry{Provider: name, Model: mdl})
+			out = append(out, modelEntry{Provider: name, Model: mdl, ReasoningEfforts: reasoningEffortsOf(mdl)})
 		}
 	}
 	return modelListResult{Models: out, Preferred: preferredModelEntry(cfg, s.llmMgr, out)}, nil
+}
+
+func reasoningEffortsOf(mdl llm.Model) []string {
+	if mdl.Config == nil {
+		return nil
+	}
+	return mdl.Config.ReasoningEfforts()
 }
 
 func preferredModelEntry(cfg *config.Config, mgr *llm.Manager, out []modelEntry) *modelEntry {
@@ -104,7 +113,7 @@ func preferredModelEntry(cfg *config.Config, mgr *llm.Manager, out []modelEntry)
 		if entry := find(res.Provider, res.Model.ID); entry != nil {
 			return entry
 		}
-		return &modelEntry{Provider: res.Provider, Model: res.Model}
+		return &modelEntry{Provider: res.Provider, Model: res.Model, ReasoningEfforts: reasoningEffortsOf(res.Model)}
 	}
 	if def, ok := cfg.AgentDefaults["orchestrator"]; ok {
 		if entry := try(def.Provider, def.Model); entry != nil {
@@ -149,7 +158,9 @@ func (s *Server) handleSessionSetModel(ctx context.Context, params json.RawMessa
 	}
 	if acpSess.Agent != nil {
 		acpSess.Agent.SetModelProvider(mdl, prov)
-		if req.ReasoningEffort != "" {
+		if req.ClearEffort {
+			acpSess.Agent.ReasoningEffort = ""
+		} else if req.ReasoningEffort != "" {
 			acpSess.Agent.ReasoningEffort = req.ReasoningEffort
 		}
 	}

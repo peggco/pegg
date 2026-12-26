@@ -33,6 +33,7 @@ import {
   cancelQueued,
   changeMode,
   changeModel,
+  changeReasoning,
   errorText,
   installHubSkill,
   loadModels,
@@ -45,7 +46,7 @@ import { useT } from '../lib/i18n';
 import { ActiveWork } from './ActiveWork';
 import type { Attachment, HubSkill, ModelEntry, PromptAttachment } from '../types';
 
-type Menu = 'mode' | 'model' | null;
+type Menu = 'mode' | 'model' | 'reasoning' | null;
 
 const MAX_EDITOR_HEIGHT = 220;
 
@@ -110,6 +111,7 @@ export function Composer({
   const mode = useStore((s) => s.chat.mode);
   const provider = useStore((s) => s.chat.provider);
   const model = useStore((s) => s.chat.model);
+  const reasoningEffort = useStore((s) => s.chat.reasoningEffort);
   const commands = useStore((s) => s.chat.commands);
   const catalog = useStore((s) => s.commandsCatalog);
   const models = useStore((s) => s.models);
@@ -733,6 +735,14 @@ export function Composer({
     return [...models].sort((a, b) => label(a).localeCompare(label(b)));
   }, [models]);
   const searchList = modelSearch.trim() ? searchResults : allModelsSorted;
+  const currentModelEntry = useMemo(
+    () => models.find((entry) => entry.provider === provider && entry.model.id === model),
+    [models, provider, model],
+  );
+  const reasoningOptions = useMemo(
+    () => currentModelEntry?.reasoningEfforts ?? [],
+    [currentModelEntry],
+  );
 
   const openModelSearch = () => {
     setModelSearchOpen(true);
@@ -1052,6 +1062,49 @@ export function Composer({
               }}
             />
             {compactNumber(usage.used)}
+          </div>
+        ) : null}
+
+        {reasoningOptions.length > 0 ? (
+          <div style={{ position: 'relative' }}>
+            <button
+              className={`pill-btn${menu === 'reasoning' ? ' active' : ''}`}
+              onClick={() => setMenu(menu === 'reasoning' ? null : 'reasoning')}
+              title={t('composer.reasoning')}
+            >
+              <span>{reasoningEffort || t('composer.reasoning')}</span>
+              <ChevronDown size={12} />
+            </button>
+            {menu === 'reasoning' ? (
+              <div className="popover" style={{ bottom: 'calc(100% + 6px)', right: 0, minWidth: 220 }}>
+                <div className="popover-head upper">
+                  <span className="popover-title">{t('composer.reasoning')}</span>
+                </div>
+                <button
+                  className={`popover-item${!reasoningEffort ? ' active' : ''}`}
+                  onClick={() => {
+                    setMenu(null);
+                    void changeReasoning('');
+                  }}
+                >
+                  <span>{t('composer.reasoningDefault')}</span>
+                  {!reasoningEffort ? <span className="check">✓</span> : null}
+                </button>
+                {reasoningOptions.map((option) => (
+                  <button
+                    key={option}
+                    className={`popover-item${reasoningEffort === option ? ' active' : ''}`}
+                    onClick={() => {
+                      setMenu(null);
+                      void changeReasoning(option);
+                    }}
+                  >
+                    <span>{option}</span>
+                    {reasoningEffort === option ? <span className="check">✓</span> : null}
+                  </button>
+                ))}
+              </div>
+            ) : null}
           </div>
         ) : null}
 

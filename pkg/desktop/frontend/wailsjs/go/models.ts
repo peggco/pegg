@@ -39,6 +39,7 @@ export namespace acpclient {
 	export class ModelEntry {
 	    provider: string;
 	    model: ModelInfo;
+	    reasoningEfforts?: string[];
 	
 	    static createFrom(source: any = {}) {
 	        return new ModelEntry(source);
@@ -48,6 +49,7 @@ export namespace acpclient {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.provider = source["provider"];
 	        this.model = this.convertValues(source["model"], ModelInfo);
+	        this.reasoningEfforts = source["reasoningEfforts"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

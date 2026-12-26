@@ -174,6 +174,7 @@ export interface SessionInfo {
 export interface ModelEntry {
   provider: string;
   model: { id: string; name?: string; owned_by?: string };
+  reasoningEfforts?: string[];
 }
 
 export interface ModelListResult {
