@@ -74,6 +74,8 @@ func (c *ModelConfig) ReasoningEfforts() []string {
 }
 
 type ModelConfig struct {
+	BaseURL string `json:"base_url,omitempty"`
+
 	MaxTokens       int `json:"max_tokens,omitempty"`
 	MaxInputTokens  int `json:"max_input_tokens,omitempty"`
 	MaxOutputTokens int `json:"max_output_tokens,omitempty"`

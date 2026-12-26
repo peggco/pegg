@@ -12,7 +12,6 @@ import (
 	"github.com/peggco/pegg/internal/agent/tools"
 	"github.com/peggco/pegg/internal/builtin/middlewares/permission"
 	"github.com/peggco/pegg/internal/core/config"
-	"github.com/peggco/pegg/internal/decision"
 	"github.com/peggco/pegg/internal/tui/components"
 	"github.com/peggco/pegg/internal/tui/i18n"
 	"github.com/peggco/pegg/internal/tui/layout"
@@ -156,7 +155,7 @@ func (t *permissionsTab) loadJudge() {
 }
 
 func (t *permissionsTab) decisionEnabled() bool {
-	return t.judgeProvider != "" && decision.HasProvider(t.judgeProvider)
+	return t.judgeProvider != "" && t.settings.deps.Decision != nil && t.settings.deps.Decision.HasProvider(t.judgeProvider)
 }
 
 func (t *permissionsTab) HandleKey(ev *tcell.EventKey) bool {
@@ -623,29 +622,32 @@ func (t *permissionsTab) saveThreshold() {
 func (t *permissionsTab) judgeModelItems() []components.ListItem {
 	var items []components.ListItem
 	var decisionItems []components.ListItem
-	if t.settings.deps.Config != nil {
-		for _, p := range t.settings.deps.Config.Providers {
-			if p.APIKey == "" || !decision.HasProvider(p.Provider) {
-				continue
-			}
-			model := decision.DefaultModel(p.Provider)
-			if model == "" {
-				model = "default"
-			}
-			marked := t.judgeProvider == p.Provider &&
-				(t.judgeModel == model || (t.judgeModel == "" && model == decision.DefaultModel(p.Provider)))
+	if t.settings.deps.Decision != nil {
+		for _, info := range t.settings.deps.Decision.Models() {
+			model := info.ID
+			marked := t.judgeProvider == info.Provider &&
+				(t.judgeModel == model || (t.judgeModel == "" && model == t.settings.deps.Decision.DefaultModel(info.Provider)))
 			decisionItems = append(decisionItems, components.ListItem{
 				Label:  model,
-				Detail: i18n.Tf("common.decisionDetail", p.Provider),
+				Detail: i18n.Tf("common.decisionDetail", info.Provider),
 				Marked: marked,
-				Data:   judgePick{provider: p.Provider, model: model},
+				Data:   judgePick{provider: info.Provider, model: model},
 			})
-			if t.judgeProvider == p.Provider && t.judgeModel != "" && t.judgeModel != model {
+		}
+		if t.judgeProvider != "" && t.judgeModel != "" {
+			found := false
+			for _, item := range decisionItems {
+				if pick, ok := item.Data.(judgePick); ok && pick.provider == t.judgeProvider && pick.model == t.judgeModel {
+					found = true
+					break
+				}
+			}
+			if !found {
 				decisionItems = append(decisionItems, components.ListItem{
 					Label:  t.judgeModel,
-					Detail: i18n.Tf("common.decisionDetail", p.Provider),
+					Detail: i18n.Tf("common.decisionDetail", t.judgeProvider),
 					Marked: true,
-					Data:   judgePick{provider: p.Provider, model: t.judgeModel},
+					Data:   judgePick{provider: t.judgeProvider, model: t.judgeModel},
 				})
 			}
 		}

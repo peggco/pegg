@@ -423,16 +423,17 @@ In the tool list, ++left++/++right++ cycles the permission
 mode for the selected tool. ++up++ from presets returns to the tab bar.
 
 Press ++enter++ on the **Judge model** row to pick which model judges tool calls.
-The picker lists **decision models** first (JEV via OpenRouter, marked with the
-provider and a `decision` suffix), then every available LLM model across your
-configured providers. Selecting one writes `judge_provider` / `judge_model` to
-`~/.peggco/pegg.json`; choosing a decision model also enables the decision judge
-by default. See [Permissions](../features/permissions.md#the-judge-flow).
+The picker lists **decision models** first (discovered from configured providers'
+`/models`, marked with the provider and a `decision` suffix), then every
+available LLM model across your configured providers. Selecting one writes
+`judge_provider` / `judge_model` to `~/.peggco/pegg.json`; choosing a decision
+model also enables the decision judge by default. See
+[Permissions](../features/permissions.md#the-judge-flow).
 
 The **Threshold** row adjusts the decision judge's minimum yes-probability
 (`judge_threshold`): ++left++/++right++ step it by `0.05`, clamped between `0.05`
 and `1.0`, and the value is saved immediately. The row is disabled (and labeled
-*decision only*) when the judge provider is not decision-capable.
+*decision only*) when the judge provider does not expose a decision model.
 
 ### Memory tab
 
@@ -443,7 +444,7 @@ Press ++down++ to enter the rows, ++up++/++down++ to navigate, and ++enter++ or
 | Row | Description |
 |---|---|
 | **Enabled** | Master switch for memory capture and panel injection (on/off) |
-| **Observer** | Provider/model for memory LLM calls, or *default (agent model)*. ++enter++ opens a searchable picker with decision providers and LLM models |
+| **Observer** | Provider/model for memory LLM calls, or *default (agent model)*. ++enter++ opens a searchable picker with LLM models |
 | **Relevance gating** | Cycle `auto` → `decision` → `llm` → `score` → `off` with ++left++/++right++ |
 | **Relevance threshold** | `0.05`–`1.0`, stepped by `0.05`. Only active for `decision` gating (labeled *decision only* otherwise) |
 | **Context budget** | `500`–`100000` chars, stepped by `500` |

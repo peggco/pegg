@@ -30,7 +30,7 @@ func (m *Manager) observerModel() (llm.Provider, llm.Model, error) {
 			}
 		}
 	}
-	if cfg != nil && cfg.Provider != "" && cfg.Model != "" && !decisionapi.HasProvider(cfg.Provider) {
+	if cfg != nil && cfg.Provider != "" && cfg.Model != "" && !m.legacyDecision(cfg.Provider, cfg.Model) {
 		prov, err := m.deps.LLM.Provider(cfg.Provider)
 		if err == nil {
 			res := m.deps.LLM.Select(llm.SelectRequest{
@@ -70,7 +70,7 @@ func (m *Manager) decider() (decisionapi.Provider, string, bool) {
 		}
 		return prov, "", true
 	}
-	if cfg != nil && cfg.Provider != "" && decisionapi.HasProvider(cfg.Provider) {
+	if cfg != nil && cfg.Provider != "" && m.legacyDecision(cfg.Provider, cfg.Model) {
 		prov, err := m.deps.Decision.Provider(cfg.Provider)
 		if err != nil {
 			return nil, "", false
@@ -82,6 +82,13 @@ func (m *Manager) decider() (decisionapi.Provider, string, bool) {
 		return nil, "", false
 	}
 	return prov, "", true
+}
+
+func (m *Manager) legacyDecision(provider, model string) bool {
+	if decisionapi.IsDecisionModel(model, "") {
+		return true
+	}
+	return model == "" && provider != "" && m.deps.Decision != nil && m.deps.Decision.HasProvider(provider)
 }
 
 func defaultCfg() *config.MemoryConfig {

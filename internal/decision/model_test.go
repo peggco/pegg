@@ -47,3 +47,23 @@ func TestFilterLLMModels(t *testing.T) {
 		t.Fatalf("FilterLLMModels(nil) = %+v, want empty", empty)
 	}
 }
+
+func TestFilterDecisionModels(t *testing.T) {
+	models := []config.Model{
+		{ID: "gpt-4o", Name: "GPT-4o"},
+		{ID: "typesafe/jev-1.14", Name: "JEV"},
+		{ID: "claude-sonnet-4", Name: "Claude Sonnet 4"},
+		{ID: "vendor/decision-mini", Name: "Decision Mini"},
+		{ID: "clef-1", Name: "Clef"},
+	}
+	got := FilterDecisionModels(models)
+	if len(got) != 3 || got[0].ID != "typesafe/jev-1.14" || got[1].ID != "vendor/decision-mini" || got[2].ID != "clef-1" {
+		t.Fatalf("FilterDecisionModels = %+v, want jev, decision-mini, clef-1 in order", got)
+	}
+	if empty := FilterDecisionModels(nil); len(empty) != 0 {
+		t.Fatalf("FilterDecisionModels(nil) = %+v, want empty", empty)
+	}
+	if empty := FilterDecisionModels([]config.Model{}); len(empty) != 0 {
+		t.Fatalf("FilterDecisionModels(empty) = %+v, want empty", empty)
+	}
+}

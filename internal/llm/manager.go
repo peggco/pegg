@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -22,11 +23,12 @@ import (
 type SessionResolver func() (provider, model string, ok bool)
 
 type entry struct {
-	cfg      config.LLMConfig
-	provider Provider
-	models   []Model
-	err      error
-	system   bool
+	cfg            config.LLMConfig
+	provider       Provider
+	models         []Model
+	decisionModels []Model
+	err            error
+	system         bool
 }
 
 type Manager struct {
@@ -237,9 +239,13 @@ func (m *Manager) enrichWithConfig(provider string, models []Model) []Model {
 	}
 	for i := range models {
 		if cfg, err := lookupModelConfig(prices, provider, models[i].ID); err == nil {
-			models[i].Config = cfg
-			if len(cfg.ReasoningOptions) > 0 {
-				m.log.Fdebug("llm: model %q has %d reasoning options", models[i].ID, len(cfg.ReasoningOptions))
+			next := *cfg
+			if existing := models[i].Config; existing != nil && existing.BaseURL != "" {
+				next.BaseURL = existing.BaseURL
+			}
+			models[i].Config = &next
+			if len(next.ReasoningOptions) > 0 {
+				m.log.Fdebug("llm: model %q has %d reasoning options", models[i].ID, len(next.ReasoningOptions))
 			}
 		} else {
 			m.log.Fdebug("llm: enrichWithConfig: model %q not found in prices (provider=%q): %v", models[i].ID, provider, err)
@@ -326,6 +332,7 @@ func (m *Manager) handleProviderRemoved(name string) {
 
 	if m.cacheStore != nil {
 		_ = m.cacheStore.Delete(name)
+		_ = m.cacheStore.Delete(m.decisionCacheKey(name))
 	}
 	m.log.Fdebug("llm: provider %q removed", name)
 }
@@ -362,12 +369,15 @@ func (m *Manager) resolveAndLoad(ctx context.Context, cfg config.LLMConfig) (str
 		skipCache = s.SkipModelCache()
 	}
 
-	var models []Model
+	var all []Model
 	cached := false
 	if !skipCache {
-		if c, ok := m.loadCachedModels(name); ok {
-			models = c
-			cached = true
+		if llmCached, llmOK := m.loadCachedModels(name); llmOK {
+			if decisionCached, decisionOK := m.loadCachedDecisionModels(name); decisionOK {
+				all = append(all, llmCached...)
+				all = append(all, decisionCached...)
+				cached = true
+			}
 		}
 	}
 	if !cached {
@@ -378,15 +388,17 @@ func (m *Manager) resolveAndLoad(ctx context.Context, cfg config.LLMConfig) (str
 			}
 			m.log.Fwarn("llm: provider %q: model list unavailable, using the models declared in the config: %v", name, err)
 		} else {
-			models = fetched
+			all = fetched
 		}
 	}
 
-	models = m.enrichWithConfig(name, models)
-	models = m.mergeDeclaredModels(name, models, cfg.Models)
-	models = decision.FilterLLMModels(models)
-	m.storeEntry(name, cfg, prov, models)
+	all = m.enrichWithConfig(name, all)
+	all = m.mergeDeclaredModels(name, all, cfg.Models)
+	models := decision.FilterLLMModels(all)
+	decisionModels := decision.FilterDecisionModels(all)
+	m.storeEntry(name, cfg, prov, models, decisionModels)
 	m.saveCachedModels(name, models)
+	m.saveCachedDecisionModels(name, decisionModels)
 	return name, prov, models, nil
 }
 
@@ -413,6 +425,8 @@ func (m *Manager) mergeDeclaredModels(provider string, discovered []Model, decla
 		if i, ok := index[d.ID]; ok {
 			if d.Config == nil {
 				d.Config = out[i].Config
+			} else if d.Config.BaseURL == "" && out[i].Config != nil {
+				d.Config.BaseURL = out[i].Config.BaseURL
 			}
 			if d.Name == "" {
 				d.Name = out[i].Name
@@ -433,15 +447,55 @@ func (m *Manager) mergeDeclaredModels(provider string, discovered []Model, decla
 	return out
 }
 
-func (m *Manager) storeEntry(name string, cfg config.LLMConfig, prov Provider, models []Model) {
+func (m *Manager) storeEntry(name string, cfg config.LLMConfig, prov Provider, models, decisionModels []Model) {
 	m.mu.Lock()
-	m.entries[name] = &entry{cfg: cfg, provider: prov, models: models}
+	m.entries[name] = &entry{cfg: cfg, provider: prov, models: models, decisionModels: decisionModels}
 	m.mu.Unlock()
 }
 
-func (m *Manager) saveCachedModels(name string, models []Model) {
-	if m.cacheStore == nil || len(models) == 0 {
+func (m *Manager) decisionCacheKey(name string) string {
+	return "decision:" + name
+}
+
+func (m *Manager) saveCachedDecisionModels(name string, models []Model) {
+	if m.cacheStore == nil {
 		return
+	}
+	if models == nil {
+		models = []Model{}
+	}
+	data, err := json.Marshal(models)
+	if err != nil {
+		m.log.Ferror("llm: marshal decision models for cache %q: %v", name, err)
+		return
+	}
+	if err := m.cacheStore.Set(m.decisionCacheKey(name), data); err != nil {
+		m.log.Ferror("llm: cache decision models for provider %q: %v", name, err)
+	}
+}
+
+func (m *Manager) loadCachedDecisionModels(name string) ([]Model, bool) {
+	if m.cacheStore == nil {
+		return nil, false
+	}
+	data, err := m.cacheStore.Get(m.decisionCacheKey(name))
+	if err != nil {
+		return nil, false
+	}
+	var models []Model
+	if err := json.Unmarshal(data, &models); err != nil {
+		m.log.Fwarn("llm: unmarshal cached decision models for %q: %v", name, err)
+		return nil, false
+	}
+	return decision.FilterDecisionModels(models), true
+}
+
+func (m *Manager) saveCachedModels(name string, models []Model) {
+	if m.cacheStore == nil {
+		return
+	}
+	if models == nil {
+		models = []Model{}
 	}
 	data, err := json.Marshal(models)
 	if err != nil {
@@ -467,9 +521,6 @@ func (m *Manager) loadCachedModels(name string) ([]Model, bool) {
 		return nil, false
 	}
 	models = decision.FilterLLMModels(models)
-	if len(models) == 0 {
-		return nil, false
-	}
 	return models, true
 }
 
@@ -624,6 +675,35 @@ func (m *Manager) ModelsNow(name string) ([]Model, bool) {
 		return models, true
 	}
 	return nil, false
+}
+
+func (m *Manager) DecisionModels() []decision.Candidate {
+	if m.syncStarted.Load() {
+		m.WaitUntilReady()
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	names := make([]string, 0, len(m.entries))
+	for name, e := range m.entries {
+		if e == nil || e.system || e.err != nil || len(e.decisionModels) == 0 {
+			continue
+		}
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	out := make([]decision.Candidate, 0)
+	for _, name := range names {
+		e := m.entries[name]
+		for _, model := range e.decisionModels {
+			out = append(out, decision.Candidate{
+				Provider: name,
+				Config:   e.cfg,
+				Model:    model,
+			})
+		}
+	}
+	return out
 }
 
 func providerName(cfg config.LLMConfig) string {

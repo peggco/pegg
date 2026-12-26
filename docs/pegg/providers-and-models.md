@@ -281,19 +281,31 @@ it and fetches from the network.
 
 Alongside chat models, Pegg can use **decision models** — models that answer
 typed questions (yes/no, choice, or an ordered score) about a piece of state
-instead of generating text. The supported decision model is **JEV**
-(`typesafe/jev-1.14`) from TypeSafe, served by both Pegg Forever
-(`https://forever.pegg.dev/v1/chat/decisions`) and OpenRouter
-(`https://openrouter.ai/api/alpha/decisions`).
+instead of generating text. There is no separate decision provider: decision
+models are discovered from the same `/models` responses as chat models and are
+identified by `jev`, `clef`, or `decision` in their id or name. They are hidden
+from the regular LLM model lists.
 
-Decision models reuse the regular provider configuration: the `pegg-forever` or
-`openrouter` provider entry and its API key are shared, so one login covers both
-chat and decisions. There is no separate model list to fetch — the model ID is
-passed per request.
+Decision calls use the model metadata's `base_url` when the endpoint provides
+one (for example OpenCode's `api.systemone.base_url`). When the metadata has no
+base URL, Pegg falls back to the known decision endpoints for the provider that
+discovered the model: `openrouter`
+(`https://openrouter.ai/api/alpha/decisions`), `pegg-forever`
+(`https://forever.pegg.dev/v1/chat/decisions`), `typesafe`
+(`https://api.typesafe.ai/v1/systemone`), and `opencode`/`opencode-go`
+(`https://opencode.ai/inference/systemone/v1/systemone`). Decision models from
+providers without either a metadata base URL or a fallback endpoint are not used
+for decisions.
+
+The provider entry that discovered the decision model supplies the API key,
+headers, and timeout. Provider selection fields (`judge_provider`,
+`smart_router.provider`, `memory.relevance.provider`) remain available as a
+preference when multiple configured providers expose decision models; otherwise
+the first available decision model with an API key is used.
 
 Pegg uses decision models for the **permission judge**, the **smart router**,
-and **memory relevance gating**. When a decision-capable provider has an API
-key, the judge uses JEV by default (even without `judge_provider` set), and
+and **memory relevance gating**. When a discovered decision model has an API
+key, the judge uses it by default (even without `judge_provider` set), and
 falls back to the judge LLM on any error. Configure the behavior with
 `judge_provider`, `judge_model`, and `judge_threshold` — see
 [Permissions](features/permissions.md#the-judge-flow) and
@@ -314,8 +326,8 @@ falls back to the judge LLM on any error. Configure the behavior with
 
 The **smart router** is a system model that picks the best model for each agent
 and task at run time, instead of using one model for everything. It is backed by a
-decision model — JEV by default, or your preferred LLM if no decision provider has
-an API key — and falls back to the preferred model when nothing is available.
+decision model — JEV by default, or your preferred LLM if no discovered decision
+model has an API key — and falls back to the preferred model when nothing is available.
 
 Enable it in config (`smart_router.enabled`), then pick **Smart Router** in the
 TUI at Settings → General → Model (listed above the regular models) or pass
@@ -365,6 +377,7 @@ each model this includes:
 | `reasoning_options[].type`, `.values` | The effort levels offered for the model (`effort` values, `max_tokens` bounds) |
 | `modalities.input` | Whether image/audio/video attachments are allowed |
 | `tool_call`, `structured_output`, `temperature` | Capability checks |
+| `base_url` | Decision endpoint for decision models (also read from `/models` top-level `base_url`, `api.<recommended_api>.base_url`, and `api.systemone.base_url`) |
 
 Lookup tries `provider/model` first, then the bare model ID, then a substring
 fallback. Unknown models still work; they simply have no metadata.

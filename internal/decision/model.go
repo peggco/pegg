@@ -29,3 +29,16 @@ func FilterLLMModels(models []config.Model) []config.Model {
 	}
 	return out
 }
+
+func FilterDecisionModels(models []config.Model) []config.Model {
+	if len(models) == 0 {
+		return nil
+	}
+	out := make([]config.Model, 0, len(models))
+	for _, model := range models {
+		if IsDecisionModel(model.ID, model.Name) {
+			out = append(out, model)
+		}
+	}
+	return out
+}

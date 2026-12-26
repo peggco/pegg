@@ -212,8 +212,8 @@ Controls when tools may run. See [Permissions](features/permissions.md).
 |---|---|---|---|
 | `default` | string | `"semi-ask"` | Mode when no rule matches: `allow`, `semi-ask`, `ask`, `semi-judge`, `judge` |
 | `rules` | object | — | Per-tool mode overrides, for example `{"bash": "ask", "write": "allow"}` |
-| `judge_provider` | string | — | Provider used by the judge. Decision-capable providers (`openrouter`, `pegg-forever`) use a [decision model](features/permissions.md#the-judge-flow); other providers use the judge LLM. Unset → a decision model is used automatically when any decision-capable provider has an API key |
-| `judge_model` | string | — | Model used by the judge. For decision providers, the decision model ID (for example `typesafe/jev-1.14`); otherwise the judge LLM model |
+| `judge_provider` | string | — | Provider used by the judge. Providers that expose a discovered [decision model](features/permissions.md#the-judge-flow) use that model; other providers use the judge LLM. Unset → a decision model is used automatically when any configured provider exposes one with an API key |
+| `judge_model` | string | — | Model used by the judge. For discovered decision models, the decision model ID (for example `typesafe/jev-1.14`); otherwise the judge LLM model |
 | `judge_threshold` | number | `0.6` | Minimum yes-probability for the decision judge to allow a call |
 
 ### `compaction`
@@ -295,8 +295,8 @@ for a single run.
 | Key | Type | Default | Description |
 |---|---|---|---|
 | `enabled` | bool | `false` | Master toggle. When on, the orchestrator and every subagent are routed |
-| `provider` | string | — | Decision provider used for routing (`openrouter` or `pegg-forever`). Unset → any decision-capable provider with an API key |
-| `model` | string | — | Decision model used for routing (default `typesafe/jev-1.14`) |
+| `provider` | string | — | Preferred provider for routing among providers exposing discovered decision models (for example `openrouter`, `pegg-forever`, `typesafe`, `opencode`). Unset → any discovered decision model with an API key |
+| `model` | string | — | Decision model used for routing (default prefers `typesafe/jev-1.14`, otherwise the first discovered decision model) |
 | `agents` | object | — | Per-agent model preferences, keyed by agent name (`orchestrator`, `explorer`, `developer`, ...) |
 
 Each agent entry accepts:
@@ -330,8 +330,8 @@ Each agent entry accepts:
 With [Team AI](features/team-ai.md), `pegg team` sets `provider` to the team
 provider (`pegg-team <team>`) and `model` to the team's decision model. The team
 gateway serves the decision model through the normal chat path, so the router
-falls back to the LLM selection path when no separate decision provider is
-available.
+falls back to the LLM selection path when no discovered decision model has an
+API key.
 
 ### `agent_defaults`
 
@@ -444,7 +444,7 @@ the full guide.
 | `provider` | string | — | Legacy observer provider. Prefer `observer.provider` |
 | `model` | string | — | Legacy observer model. Prefer `observer.model` |
 | `observer` | object | — | `{ "provider": "...", "model": "..." }` for the observer/summarizer/librarian LLM calls. Unset → the running agent's model |
-| `relevance` | object | — | `{ "provider": "...", "model": "..." }` for decision-model relevance gating. Unset → the preferred decision provider |
+| `relevance` | object | — | `{ "provider": "...", "model": "..." }` for decision-model relevance gating. Unset → the preferred discovered decision model |
 | `gate` | string | `"auto"` | Relevance gate for `mem-search`: `auto`, `decision`, `llm`, `score`, or `off` |
 | `threshold` | number | `0.6` | Minimum decision-model relevance for `decision` gating |
 | `context_budget` | int | `8000` | Max chars of the injected memory panel |

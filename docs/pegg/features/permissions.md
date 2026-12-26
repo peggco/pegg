@@ -134,12 +134,12 @@ allow/deny verdict. Two judge engines are available:
 Which engine runs is resolved in this order:
 
 1. **Explicit config** — `judge_provider` is set:
-   - a decision-capable provider (`openrouter` or `pegg-forever`) → decision model, using
-     `judge_model` if given, otherwise the default (`typesafe/jev-1.14`);
+   - a provider that exposes a discovered decision model (for example `openrouter`,
+     `pegg-forever`, `typesafe`, `opencode`) → decision model, using
+     `judge_model` if given, otherwise the default discovered model;
    - any other provider → judge LLM with `judge_model`.
-2. **Default decision** — no `judge_provider`: if any configured provider with an
-   API key supports decisions (an OpenRouter key is enough), the decision model is
-   used automatically.
+2. **Default decision** — no `judge_provider`: if any configured provider exposes
+   a decision model and has an API key, the decision model is used automatically.
 3. **Fallback** — otherwise the judge LLM runs on the preferred (agent's) model.
 
 If the decision model errors or returns no answer, Pegg falls back to the judge

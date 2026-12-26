@@ -19,7 +19,6 @@ import (
 	corehook "github.com/peggco/pegg/internal/core/hook"
 	"github.com/peggco/pegg/internal/core/logger"
 	"github.com/peggco/pegg/internal/decision"
-	_ "github.com/peggco/pegg/internal/decision/providers"
 	"github.com/peggco/pegg/internal/live"
 	"github.com/peggco/pegg/internal/llm"
 	_ "github.com/peggco/pegg/internal/llm/drivers"
@@ -97,11 +96,7 @@ func Run(args []string) error {
 	}
 	defer mgr.Shutdown()
 
-	decMgr := decision.NewManager(bus, log)
-	if err := decMgr.Start(); err != nil {
-		return fmt.Errorf("bootstrap: init decision manager: %w", err)
-	}
-	defer decMgr.Shutdown()
+	decMgr := decision.NewManager(log, mgr)
 
 	_ = router.New(router.Deps{Config: cfg, LLM: mgr, Decision: decMgr}, log)
 

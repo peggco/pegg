@@ -17,6 +17,5 @@ func (e *ProviderError) Temporary() bool {
 }
 
 type Provider interface {
-	Name() string
 	Decide(ctx context.Context, req *Request) (*Response, error)
 }

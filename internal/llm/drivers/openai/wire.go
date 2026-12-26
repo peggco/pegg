@@ -126,10 +126,38 @@ type chatModelsResponse struct {
 }
 
 type chatModel struct {
-	ID      string           `json:"id"`
-	Name    string           `json:"name,omitempty"`
-	Object  string           `json:"object,omitempty"`
-	Created int64            `json:"created,omitempty"`
-	OwnedBy string           `json:"owned_by,omitempty"`
-	Config  *llm.ModelConfig `json:"config,omitempty"`
+	ID             string                  `json:"id"`
+	Name           string                  `json:"name,omitempty"`
+	Object         string                  `json:"object,omitempty"`
+	Created        int64                   `json:"created,omitempty"`
+	OwnedBy        string                  `json:"owned_by,omitempty"`
+	Config         *llm.ModelConfig        `json:"config,omitempty"`
+	BaseURL        string                  `json:"base_url,omitempty"`
+	RecommendedAPI string                  `json:"recommended_api,omitempty"`
+	API            map[string]chatModelAPI `json:"api,omitempty"`
+}
+
+type chatModelAPI struct {
+	BaseURL string `json:"base_url,omitempty"`
+}
+
+func (m chatModel) baseURL() string {
+	if m.Config != nil && m.Config.BaseURL != "" {
+		return m.Config.BaseURL
+	}
+	if m.BaseURL != "" {
+		return m.BaseURL
+	}
+	if m.RecommendedAPI != "" {
+		if api, ok := m.API[m.RecommendedAPI]; ok && api.BaseURL != "" {
+			return api.BaseURL
+		}
+	}
+	if api, ok := m.API["systemone"]; ok && api.BaseURL != "" {
+		return api.BaseURL
+	}
+	if api, ok := m.API["decisions"]; ok && api.BaseURL != "" {
+		return api.BaseURL
+	}
+	return ""
 }

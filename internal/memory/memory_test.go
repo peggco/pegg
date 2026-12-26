@@ -182,36 +182,22 @@ func TestManagerCaptureFlushAndPanel(t *testing.T) {
 	}
 }
 
-type mockDecision struct {
-	name    string
-	answers map[string]float64
-}
-
-func (d *mockDecision) Name() string { return d.name }
-
-func (d *mockDecision) Decide(_ context.Context, req *decisionapi.Request) (*decisionapi.Response, error) {
-	answers := make(map[string]decisionapi.Answer, len(req.Questions))
-	for id := range req.Questions {
-		p := d.answers[id]
-		answers[id] = decisionapi.Answer{Type: decisionapi.QuestionNoul, Noul: &p}
-	}
-	return &decisionapi.Response{Model: req.Model, Provider: d.name, Answers: answers}, nil
-}
-
 func TestManagerGateHitsWithDecision(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	bus := event.New()
-	decMgr := decisionapi.NewManager(bus, testLogger())
-	if err := decMgr.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(decMgr.Shutdown)
-
-	decisionapi.RegisterProvider("memtest-dec", func(cfg config.LLMConfig) (decisionapi.Provider, error) {
-		return &mockDecision{name: cfg.Provider, answers: map[string]float64{"rel_0": 0.9, "rel_1": 0.1}}, nil
+	weights := map[string]float64{"rel_0": 0.9, "rel_1": 0.1}
+	srv, _ := newDecisionHTTPServer(t, "memtest-dec", func(req *decisionapi.Request) map[string]decisionapi.Answer {
+		answers := make(map[string]decisionapi.Answer, len(req.Questions))
+		for id := range req.Questions {
+			p := weights[id]
+			answers[id] = decisionapi.Answer{Type: decisionapi.QuestionNoul, Noul: &p}
+		}
+		return answers
 	})
-	bus.Publish(event.TopicAppMounted, &config.Config{
-		Providers: []config.LLMConfig{{Provider: "memtest-dec", APIKey: "k"}},
+	decMgr := decisionapi.NewManager(testLogger(), testDecisionCatalog{
+		candidates: []decisionapi.Candidate{
+			decisionCandidate("memtest-dec", "typesafe/jev-1.14", srv.URL),
+		},
 	})
 
 	cfg := defaultCfg()

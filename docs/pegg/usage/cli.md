@@ -203,7 +203,7 @@ provider with the default base URL `https://forever.pegg.dev/v1`.
 | `--defaults-url` | Override the recommended defaults endpoint |
 
 The same credentials are also registered for speech-to-text under
-`stt.providers`, and the decision-model provider reuses the `pegg-forever` entry,
+`stt.providers`, and discovered decision models reuse the `pegg-forever` entry,
 so no separate login is needed for STT or decisions.
 
 After the provider is saved, Pegg fetches the recommended defaults document

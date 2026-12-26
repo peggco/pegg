@@ -406,8 +406,8 @@ flowchart TB
 ```
 
 The **decision layer** (`internal/decision`) is a small interface — `noul`, `choice`,
-and `score` questions — with providers such as OpenRouter's JEV. It is reused by the
-router, the permission judge, and memory relevance gating.
+and `score` questions — using decision models discovered from the regular `/models`
+responses. It is reused by the router, the permission judge, and memory relevance gating.
 
 ## Sessions and run coordination
 
@@ -534,7 +534,7 @@ internal/
 ├── cli/                  cobra command tree and all subcommands
 ├── connect/              relay daemon (WebSocket) for the web client
 ├── core/                 event bus, hooks, config, bootstrap, cache, logger
-├── decision/             decision-model interface and providers
+├── decision/             decision-model discovery, filtering, and HTTP client
 ├── live/                 run-event hub and fan-out
 ├── llm/                  provider manager, drivers, 300+ provider catalog
 ├── lsp/                  language-server manager and diagnostics
