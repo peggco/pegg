@@ -427,4 +427,72 @@ describe('Composer model picker', () => {
     expect(popover.textContent).not.toContain('Providers');
     expect(popover.querySelector('.popover-back')).toBeNull();
   });
+
+  it('searches models across providers from the header button', async () => {
+    store.setChat((chat) => ({ ...chat, provider: 'openai', model: 'gpt-4o' }));
+    seedModels([
+      { provider: 'openai', id: 'gpt-4o', name: 'GPT-4o' },
+      { provider: 'anthropic', id: 'claude-sonnet', name: 'Claude Sonnet' },
+    ]);
+    const { container } = mount();
+
+    fireEvent.click(modelButton(container));
+    const popover = container.querySelector('.popover') as HTMLElement;
+    fireEvent.click(popover.querySelector('.popover-search-btn') as HTMLButtonElement);
+
+    const input = popover.querySelector('.popover-search input') as HTMLInputElement;
+    expect(input).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(input));
+
+    let items = popoverItems(popover);
+    expect(items.map((item) => item.textContent)).toEqual(['Claude Sonnetanthropic', 'GPT-4oopenai']);
+
+    fireEvent.change(input, { target: { value: 'claude' } });
+    items = popoverItems(popover);
+    expect(items).toHaveLength(1);
+    expect(items[0].textContent).toContain('Claude Sonnet');
+    expect(items[0].querySelector('.model-id')?.textContent).toBe('anthropic');
+
+    fireEvent.change(input, { target: { value: 'gpt' } });
+    items = popoverItems(popover);
+    expect(items).toHaveLength(1);
+    expect(items[0].querySelector('.model-id')?.textContent).toBe('openai');
+
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(changeModelMock).toHaveBeenCalledWith('openai', 'gpt-4o');
+    expect(container.querySelector('.popover')).toBeNull();
+  });
+
+  it('opens search by typing and clears it with escape', async () => {
+    store.setChat((chat) => ({ ...chat, provider: 'openai', model: 'gpt-4o' }));
+    seedModels([
+      { provider: 'openai', id: 'gpt-4o', name: 'GPT-4o' },
+      { provider: 'anthropic', id: 'claude-sonnet', name: 'Claude Sonnet' },
+    ]);
+    const { container } = mount();
+
+    fireEvent.click(modelButton(container));
+    const popover = container.querySelector('.popover') as HTMLElement;
+    expect(popover.textContent).toContain('Providers');
+
+    act(() => {
+      fireEvent.keyDown(window, { key: 'c' });
+    });
+    const input = popover.querySelector('.popover-search input') as HTMLInputElement;
+    expect(input).toBeTruthy();
+    expect(input.value).toBe('c');
+    await waitFor(() => expect(document.activeElement).toBe(input));
+    expect(popoverItems(popover).map((item) => item.textContent)).toEqual(['Claude Sonnetanthropic']);
+
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(input.value).toBe('');
+    expect(popover.querySelector('.popover-search')).not.toBeNull();
+    expect(popoverItems(popover).map((item) => item.textContent)).toEqual([
+      'Claude Sonnetanthropic',
+      'GPT-4oopenai',
+    ]);
+
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(container.querySelector('.popover')).toBeNull();
+  });
 });
