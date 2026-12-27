@@ -502,6 +502,47 @@ describe('Composer model picker', () => {
     expect(container.querySelector('.popover')).toBeNull();
   });
 
+  it('closes mode, reasoning, and model popovers when the editor is clicked', () => {
+    store.setChat((chat) => ({ ...chat, provider: 'openai', model: 'gpt-4o' }));
+    seedModels([
+      {
+        provider: 'openai',
+        id: 'gpt-4o',
+        name: 'GPT-4o',
+        reasoningEfforts: ['low', 'high'],
+      },
+    ]);
+    const { container, editor } = mount();
+    const pills = Array.from(container.querySelectorAll<HTMLButtonElement>('.pill-btn'));
+    expect(pills).toHaveLength(3);
+
+    for (const pill of pills) {
+      fireEvent.click(pill);
+      expect(container.querySelector('.popover')).not.toBeNull();
+      fireEvent.mouseDown(editor);
+      expect(container.querySelector('.popover')).toBeNull();
+    }
+  });
+
+  it('keeps a popover open when clicking inside it and closes on editor typing', () => {
+    store.setChat((chat) => ({ ...chat, provider: 'openai', model: 'gpt-4o' }));
+    seedModels([
+      { provider: 'openai', id: 'gpt-4o', name: 'GPT-4o' },
+      { provider: 'anthropic', id: 'claude-sonnet', name: 'Claude Sonnet' },
+    ]);
+    const { container, editor } = mount();
+
+    fireEvent.click(modelButton(container));
+    const popover = container.querySelector('.popover') as HTMLElement;
+    fireEvent.mouseDown(popover);
+    expect(container.querySelector('.popover')).not.toBeNull();
+
+    fireEvent.mouseDown(editor);
+    expect(container.querySelector('.popover')).toBeNull();
+    fireEvent.keyDown(editor, { key: 'a' });
+    expect(container.querySelector('.popover-search')).toBeNull();
+  });
+
   it('shows the reasoning pill only for models with effort options', () => {
     store.setChat((chat) => ({ ...chat, provider: 'openai', model: 'gpt-4o' }));
     seedModels([
