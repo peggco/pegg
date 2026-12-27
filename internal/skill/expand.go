@@ -1,7 +1,7 @@
 package skill
 
 import (
-	"encoding/json"
+	json "github.com/goccy/go-json"
 	"regexp"
 	"strings"
 

@@ -1,6 +1,6 @@
 package acpclient
 
-import "encoding/json"
+import "github.com/goccy/go-json"
 
 type Meta map[string]any
 

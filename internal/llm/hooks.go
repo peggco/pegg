@@ -1,6 +1,6 @@
 package llm
 
-import "encoding/json"
+import "github.com/goccy/go-json"
 
 const (
 	HookRequest       = "llm.request"

@@ -2,8 +2,8 @@ package acpclient
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
+	json "github.com/goccy/go-json"
 	"io"
 	"os"
 	"os/exec"

@@ -2,8 +2,8 @@ package credentials
 
 import (
 	"bytes"
-	"encoding/json"
 	"fmt"
+	json "github.com/goccy/go-json"
 	"os"
 	"path/filepath"
 )

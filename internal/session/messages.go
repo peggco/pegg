@@ -1,7 +1,7 @@
 package session
 
 import (
-	"encoding/json"
+	json "github.com/goccy/go-json"
 	"strings"
 
 	"github.com/peggco/pegg/internal/llm"

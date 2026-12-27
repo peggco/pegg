@@ -2,7 +2,7 @@ package sdk
 
 import (
 	"context"
-	"encoding/json"
+	json "github.com/goccy/go-json"
 
 	"github.com/peggco/pegg/internal/live"
 	"github.com/peggco/pegg/internal/session"

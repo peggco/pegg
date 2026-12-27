@@ -4,7 +4,7 @@ package main
 
 import (
 	"context"
-	"encoding/json"
+	json "github.com/goccy/go-json"
 	"errors"
 	"fmt"
 	"path/filepath"
