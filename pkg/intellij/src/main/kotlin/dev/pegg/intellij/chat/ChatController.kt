@@ -75,11 +75,66 @@ import java.util.concurrent.TimeUnit
 
 private const val HISTORY_PAGE_SIZE = 100
 
+internal data class ChatControllerSeams(
+    val root: () -> String?,
+    val trusted: () -> Boolean,
+    val settings: () -> PeggSettings.State,
+    val storedSessionId: () -> String?,
+    val saveStoredSession: (String?, String?) -> Unit,
+    val ensureBinary: suspend () -> String,
+    val prepareBinary: suspend (suspend () -> String) -> String,
+    val invalidateBinary: () -> Unit,
+    val activeContext: () -> String,
+    val applicationActive: () -> Boolean,
+    val notifyCompletion: (String) -> Unit,
+)
+
 class ChatController(
     private val project: Project,
     private val binaryManager: BinaryManager,
     private val scope: CoroutineScope,
 ) {
+    internal constructor(
+        project: Project,
+        binaryManager: BinaryManager,
+        scope: CoroutineScope,
+        seams: ChatControllerSeams,
+    ) : this(project, binaryManager, scope) {
+        this.seams = seams
+    }
+
+    internal var seams: ChatControllerSeams = ChatControllerSeams(
+        root = { ContextBuilder.projectRoot(project)?.path },
+        trusted = {
+            runCatching { com.intellij.ide.trustedProjects.TrustedProjects.isProjectTrusted(project) }
+                .getOrDefault(false)
+        },
+        settings = { PeggSettings.getInstance().state },
+        storedSessionId = { PeggProjectState.getInstance(project).state.peggSessionId },
+        saveStoredSession = { acpId, peggId -> PeggProjectState.getInstance(project).save(acpId, peggId) },
+        ensureBinary = { binaryManager.ensure() },
+        prepareBinary = { block ->
+            val preparing = NotificationGroupManager.getInstance()
+                .getNotificationGroup("Pegg")
+                .createNotification("Pegg", "Preparing the Pegg binary…", NotificationType.INFORMATION)
+            val showPreparing = java.util.concurrent.atomic.AtomicBoolean(true)
+            scope.launch {
+                kotlinx.coroutines.delay(1500)
+                if (showPreparing.get()) Notifications.Bus.notify(preparing, project)
+            }
+            try {
+                block()
+            } finally {
+                showPreparing.set(false)
+                preparing.expire()
+            }
+        },
+        invalidateBinary = { binaryManager.invalidate() },
+        activeContext = { runCatching { ContextBuilder.activeContext(project) }.getOrDefault("") },
+        applicationActive = { ApplicationManager.getApplication().isActive },
+        notifyCompletion = { text -> notifyComplete(text) },
+    )
+
     @Volatile
     var state: ChatState = ChatState()
         private set
@@ -138,18 +193,17 @@ class ChatController(
         ensureStarted()
         sessionMutex.withLock {
             if (state.acpSessionId != null) return
-            val stored = state.peggSessionId
-                ?: PeggProjectState.getInstance(project).state.peggSessionId
+            val stored = state.peggSessionId ?: seams.storedSessionId()
             if (stored != null) {
                 val resumed = runCatching { resumeSessionInternal(stored) }
                     .onFailure { PeggLog.warn("Could not restore the stored session: ${it.message}") }
                     .isSuccess
                 if (!resumed) {
-                    PeggProjectState.getInstance(project).save(null, null)
+                    seams.saveStoredSession(null, null)
                     synchronized(stateLock) {
                         state = ChatState(
                             connected = true,
-                            mode = PeggSettings.getInstance().state.defaultMode,
+                            mode = seams.settings().defaultMode,
                         )
                     }
                     emitState()
@@ -162,8 +216,7 @@ class ChatController(
         ensureStarted()
         sessionMutex.withLock {
             if (state.acpSessionId != null) return
-            val peggId = state.peggSessionId
-                ?: PeggProjectState.getInstance(project).state.peggSessionId
+            val peggId = state.peggSessionId ?: seams.storedSessionId()
             if (peggId != null) {
                 val resumed = runCatching { resumeSessionInternal(peggId) }
                     .onFailure { PeggLog.warn("Could not resume session after restart: ${it.message}") }
@@ -186,7 +239,7 @@ class ChatController(
 
     private suspend fun newSessionInternal() {
         val root = projectRoot() ?: throw IllegalStateException("Open a folder to use Pegg.")
-        val settings = PeggSettings.getInstance().state
+        val settings = seams.settings()
         val previous = state
         synchronized(stateLock) {
             state = ChatState(mode = settings.defaultMode, connected = true)
@@ -355,7 +408,7 @@ class ChatController(
             enqueuePrompt(text, context, selected, includeActiveContext)
             return
         }
-        val settings = PeggSettings.getInstance().state
+        val settings = seams.settings()
         val display = text.trim()
         synchronized(stateLock) {
             ChatStateOps.appendUser(state, display, attachmentInfos(selected))
@@ -381,8 +434,8 @@ class ChatController(
                 24 * 60 * 60 * 1000L,
             )
             finishRun(result)
-            if (settings.notifyOnComplete && !ApplicationManager.getApplication().isActive) {
-                notifyComplete(lastAssistantText())
+            if (settings.notifyOnComplete && !seams.applicationActive()) {
+                seams.notifyCompletion(lastAssistantText())
             }
         } catch (e: Throwable) {
             val message = e.message ?: e.javaClass.simpleName
@@ -410,11 +463,7 @@ class ChatController(
         val blocks = mutableListOf<ContentBlock>()
         val promptParts = mutableListOf<String>()
         if (text.isNotBlank()) promptParts.add(text)
-        val activeContext = context ?: if (includeActiveContext) {
-            runCatching { ContextBuilder.activeContext(project) }.getOrDefault("")
-        } else {
-            ""
-        }
+        val activeContext = context ?: if (includeActiveContext) seams.activeContext() else ""
         if (activeContext.isNotBlank()) promptParts.add(activeContext)
         if (promptParts.isNotEmpty()) blocks.add(ContentBlock("text", text = promptParts.joinToString("\n\n")))
         for (attachment in selected) {
@@ -664,7 +713,7 @@ class ChatController(
 
     suspend fun restart() {
         rejectPending("Server restarting")
-        binaryManager.invalidate()
+        seams.invalidateBinary()
         runCatching { client?.close() }
         client = null
         started = false
@@ -751,23 +800,10 @@ class ChatController(
     private suspend fun startClient() {
         val root = projectRoot() ?: throw IllegalStateException("Open a folder to use Pegg.")
         if (!isTrusted()) throw IllegalStateException("Pegg requires a trusted project.")
-        val preparing = NotificationGroupManager.getInstance()
-            .getNotificationGroup("Pegg")
-            .createNotification("Pegg", "Preparing the Pegg binary…", NotificationType.INFORMATION)
-        val showPreparing = java.util.concurrent.atomic.AtomicBoolean(true)
-        scope.launch {
-            kotlinx.coroutines.delay(1500)
-            if (showPreparing.get()) Notifications.Bus.notify(preparing, project)
-        }
-        val binary = try {
-            binaryManager.ensure()
-        } finally {
-            showPreparing.set(false)
-            preparing.expire()
-        }
+        val binary = seams.prepareBinary { seams.ensureBinary() }
         val env = LinkedHashMap<String, String>()
         runCatching { env["PATH"] = searchDirs().joinToString(File.pathSeparator) }
-        env.putAll(PeggSettings.getInstance().state.env)
+        env.putAll(seams.settings().env)
         val version = BuildInfo.VERSION
         val acp = AcpClient(
             cwd = File(root),
@@ -1312,13 +1348,12 @@ class ChatController(
 
     private fun saveSession() {
         val current = state
-        PeggProjectState.getInstance(project).save(current.acpSessionId, current.peggSessionId)
+        seams.saveStoredSession(current.acpSessionId, current.peggSessionId)
     }
 
-    private fun projectRoot(): String? = ContextBuilder.projectRoot(project)?.path
+    private fun projectRoot(): String? = seams.root()
 
-    private fun isTrusted(): Boolean =
-        runCatching { com.intellij.ide.trustedProjects.TrustedProjects.isProjectTrusted(project) }.getOrDefault(false)
+    private fun isTrusted(): Boolean = seams.trusted()
 
     private suspend inline fun <reified T> request(method: String, params: JsonElement? = null, timeoutMs: Long): T {
         val result = client?.request(method, params, timeoutMs)

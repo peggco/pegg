@@ -28,6 +28,9 @@ make build
 # Run tests
 make test
 
+# Run full end-to-end suite (real binary + local mock LLM; see internal/e2e/README.md)
+make e2e
+
 # Run single test
 go test -v ./internal/agent/... -run TestAgentCreation
 
@@ -66,7 +69,7 @@ npm ci
 
 - **Formatting**: `gofmt` (enforced by `make fmt`)
 - **Linting**: `golangci-lint` (enforced by `make lint`)
-- **Testing**: `go test -v ./...`
+- **Testing**: `go test -v ./...` for unit/integration; `make e2e` for the deterministic system suite (TUI, desktop, VS Code, IntelliJ, SDK, CLI/ACP/HTTP)
 - **Naming**: Standard Go conventions (PascalCase for exports, camelCase for locals)
 - **Architecture**: Event-driven with hooks; agents communicate via event bus
 - **Error Handling**: Domain-driven typed errors (e.g., `ErrProviderRateLimit`)

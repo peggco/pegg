@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -62,7 +63,11 @@ type apiModelEntry struct {
 }
 
 func FetchPrices(ctx context.Context) (map[string]ModelConfig, error) {
-	return fetchPricesFrom(ctx, ModelsDataURL)
+	url := ModelsDataURL
+	if override := strings.TrimSpace(os.Getenv("PEGG_MODELS_DATA_URL")); override != "" {
+		url = override
+	}
+	return fetchPricesFrom(ctx, url)
 }
 
 func fetchPricesFrom(ctx context.Context, url string) (map[string]ModelConfig, error) {

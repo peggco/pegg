@@ -4,6 +4,9 @@
 
 ### Added
 
+- Added deterministic `e2eTest` Gradle test task against the real Pegg binary
+  and local mock LLM, covering the ACP client/controller prompt, tool,
+  permission, cancel, and session flows.
 - Stopping a run before any output, or within 5 seconds after output starts, now
   automatically reverts the last message and restores its text and attachments to
   the composer.

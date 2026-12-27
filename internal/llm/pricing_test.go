@@ -127,6 +127,26 @@ func TestFetchPricesFrom(t *testing.T) {
 	}
 }
 
+func TestFetchPricesHonorsEnvOverride(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/custom-models.json" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte(`{"openai":{"id":"openai","models":{"m1":{"id":"m1","limit":{"context":42}}}}}`))
+	}))
+	defer srv.Close()
+
+	t.Setenv("PEGG_MODELS_DATA_URL", srv.URL+"/custom-models.json")
+	prices, err := FetchPrices(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if prices["m1"].MaxTokens != 42 {
+		t.Fatalf("m1 = %+v, want max tokens 42", prices["m1"])
+	}
+}
+
 func TestFetchPricesFromBadJSON(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"openai": {`))

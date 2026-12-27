@@ -93,6 +93,7 @@ type App struct {
 	clientAt string
 	initRes  *acpclient.InitializeResult
 	closing  bool
+	emitFn   func(name string, data any) // test seam; defaults to wailsruntime.EventsEmit
 
 	sessionsMu sync.Mutex
 	sessions   map[string]*SessionInfo
@@ -219,7 +220,7 @@ func (a *App) logf(format string, args ...any) {
 }
 
 func (a *App) emit(name string, data any) {
-	if a.ctx == nil {
+	if a.ctx == nil && a.emitFn == nil {
 		return
 	}
 	if corehook.HasFilter(HookEmit) {
@@ -229,6 +230,13 @@ func (a *App) emit(name string, data any) {
 				data = json.RawMessage(hooked.Data)
 			}
 		}
+	}
+	if a.emitFn != nil {
+		a.emitFn(name, data)
+		return
+	}
+	if a.ctx == nil {
+		return
 	}
 	wailsruntime.EventsEmit(a.ctx, name, data)
 }
