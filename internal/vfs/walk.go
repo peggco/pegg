@@ -205,9 +205,6 @@ func (v *VFS) globWalk(physDir, vrel string, segs []string, anchored bool, add f
 	}
 
 	if segs[0] == "**" {
-		if err := v.globWalk(physDir, vrel, segs[1:], anchored, add); err != nil {
-			return err
-		}
 		if len(segs) == 1 {
 			entries, err := os.ReadDir(physDir)
 			if err != nil {
@@ -218,17 +215,35 @@ func (v *VFS) globWalk(physDir, vrel string, segs []string, anchored bool, add f
 				if v.ignored(childRel, e.IsDir()) {
 					continue
 				}
+				add(childRel)
 				if e.IsDir() {
-					add(childRel)
 					if err := v.globWalk(filepath.Join(physDir, e.Name()), childRel, segs, anchored, add); err != nil {
 						return err
 					}
-				} else {
-					add(childRel)
 				}
 			}
 			return nil
 		}
+		if err := v.globWalk(physDir, vrel, segs[1:], anchored, add); err != nil {
+			return err
+		}
+		entries, err := os.ReadDir(physDir)
+		if err != nil {
+			return nil
+		}
+		for _, e := range entries {
+			if !e.IsDir() {
+				continue
+			}
+			childRel := joinVirtual(vrel, e.Name())
+			if v.ignored(childRel, true) {
+				continue
+			}
+			if err := v.globWalk(filepath.Join(physDir, e.Name()), childRel, segs, anchored, add); err != nil {
+				return err
+			}
+		}
+		return nil
 	}
 
 	entries, err := os.ReadDir(physDir)
@@ -240,20 +255,6 @@ func (v *VFS) globWalk(physDir, vrel string, segs []string, anchored bool, add f
 		if v.ignored(childRel, e.IsDir()) {
 			continue
 		}
-		childPhys := filepath.Join(physDir, e.Name())
-
-		if segs[0] == "**" {
-			if e.IsDir() {
-				if err := v.globWalk(childPhys, childRel, segs, anchored, add); err != nil {
-					return err
-				}
-				if err := v.globWalk(childPhys, childRel, segs[1:], anchored, add); err != nil {
-					return err
-				}
-			}
-			continue
-		}
-
 		if !globMatch(segs[0], e.Name()) {
 			continue
 		}
@@ -262,13 +263,13 @@ func (v *VFS) globWalk(physDir, vrel string, segs []string, anchored bool, add f
 			continue
 		}
 		if e.IsDir() {
-			if err := v.globWalk(childPhys, childRel, segs[1:], anchored, add); err != nil {
+			if err := v.globWalk(filepath.Join(physDir, e.Name()), childRel, segs[1:], anchored, add); err != nil {
 				return err
 			}
 		}
 	}
 
-	if !anchored && len(segs) == 1 && segs[0] != "**" {
+	if !anchored && len(segs) == 1 {
 		for _, e := range entries {
 			if !e.IsDir() {
 				continue
@@ -302,6 +303,46 @@ type GrepResult struct {
 
 var errGrepLimit = errors.New("vfs: grep result limit reached")
 
+type grepMatcher struct {
+	re  *regexp.Regexp
+	lit []byte
+}
+
+func newGrepMatcher(pattern string) (*grepMatcher, error) {
+	if literalGrepPattern(pattern) {
+		return &grepMatcher{lit: []byte(pattern)}, nil
+	}
+	re, err := regexp.Compile(pattern)
+	if err != nil {
+		return nil, err
+	}
+	return &grepMatcher{re: re}, nil
+}
+
+func literalGrepPattern(pattern string) bool {
+	for i := 0; i < len(pattern); i++ {
+		switch pattern[i] {
+		case '\\', '.', '+', '*', '?', '(', ')', '|', '[', ']', '{', '}', '^', '$':
+			return false
+		}
+	}
+	return true
+}
+
+func (m *grepMatcher) match(data []byte) bool {
+	if m.re != nil {
+		return m.re.Match(data)
+	}
+	return bytes.Contains(data, m.lit)
+}
+
+func (m *grepMatcher) matchLine(line []byte) bool {
+	if m.re != nil {
+		return m.re.Match(line)
+	}
+	return bytes.Contains(line, m.lit)
+}
+
 func (v *VFS) Grep(pattern, path string, include []string, mode GrepMode, headLimit int) ([]GrepResult, error) {
 	return v.GrepCtx(context.Background(), pattern, path, include, mode, headLimit)
 }
@@ -316,7 +357,7 @@ func (v *VFS) GrepCtx(ctx context.Context, pattern, path string, include []strin
 		return nil, ErrInvalidGrepMode
 	}
 
-	re, err := regexp.Compile(pattern)
+	re, err := newGrepMatcher(pattern)
 	if err != nil {
 		return nil, err
 	}
@@ -341,7 +382,7 @@ func (v *VFS) GrepCtx(ctx context.Context, pattern, path string, include []strin
 	return out, nil
 }
 
-func (v *VFS) grepWalk(physDir, vrel string, re *regexp.Regexp, inc *includeMatcher, mode GrepMode, headLimit int, out *[]GrepResult, seen map[string]bool) error {
+func (v *VFS) grepWalk(physDir, vrel string, re *grepMatcher, inc *includeMatcher, mode GrepMode, headLimit int, out *[]GrepResult, seen map[string]bool) error {
 	entries, err := os.ReadDir(physDir)
 	if err != nil {
 		return nil
@@ -367,7 +408,7 @@ func (v *VFS) grepWalk(physDir, vrel string, re *regexp.Regexp, inc *includeMatc
 
 		switch mode {
 		case GrepModeFilesWithMatches:
-			if re.Match(data) && !seen[childRel] {
+			if re.match(data) && !seen[childRel] {
 				seen[childRel] = true
 				*out = append(*out, GrepResult{Path: childRel})
 			}
@@ -376,10 +417,14 @@ func (v *VFS) grepWalk(physDir, vrel string, re *regexp.Regexp, inc *includeMatc
 				*out = append(*out, GrepResult{Path: childRel, Count: n})
 			}
 		default:
-			for i, line := range strings.Split(string(data), "\n") {
-				if re.MatchString(line) {
-					*out = append(*out, GrepResult{Path: childRel, Line: i + 1, Text: line})
+			scanLines(data, func(line int, text []byte) bool {
+				if re.matchLine(text) {
+					*out = append(*out, GrepResult{Path: childRel, Line: line, Text: string(text)})
 				}
+				return headLimit <= 0 || len(*out) < headLimit
+			})
+			if headLimit > 0 && len(*out) >= headLimit {
+				return errGrepLimit
 			}
 		}
 
@@ -390,14 +435,37 @@ func (v *VFS) grepWalk(physDir, vrel string, re *regexp.Regexp, inc *includeMatc
 	return nil
 }
 
-func countLines(data []byte, re *regexp.Regexp) int {
+func countLines(data []byte, re *grepMatcher) int {
 	n := 0
-	for _, line := range strings.Split(string(data), "\n") {
-		if re.MatchString(line) {
+	scanLines(data, func(_ int, text []byte) bool {
+		if re.matchLine(text) {
 			n++
 		}
-	}
+		return true
+	})
 	return n
+}
+
+func scanLines(data []byte, fn func(line int, text []byte) bool) {
+	line := 1
+	pos := 0
+	for {
+		idx := bytes.IndexByte(data[pos:], '\n')
+		var text []byte
+		if idx < 0 {
+			text = data[pos:]
+		} else {
+			text = data[pos : pos+idx]
+		}
+		if !fn(line, text) {
+			return
+		}
+		if idx < 0 {
+			return
+		}
+		pos += idx + 1
+		line++
+	}
 }
 
 type includeMatcher struct {
@@ -420,8 +488,9 @@ func (m *includeMatcher) match(vpath string) bool {
 	if len(m.pats) == 0 {
 		return true
 	}
+	segs := strings.Split(vpath, "/")
 	for _, p := range m.pats {
-		if matches(p, vpath, false) {
+		if matchesSegs(p, segs, false) {
 			return true
 		}
 	}

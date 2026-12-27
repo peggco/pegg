@@ -94,29 +94,17 @@ func (ig *Ignorer) Ignored(rel string, isDir bool) bool {
 		return false
 	}
 
-	matched := false
-	ignored := false
-	for _, dir := range ancestorDirs(rel, isDir) {
-		for _, p := range ig.patternsFor(dir) {
-			if !matches(p, strings.TrimPrefix(rel, dirPrefix(dir)), isDir) {
-				continue
-			}
-			matched = true
-			ignored = !p.negated
+	var stackSegs [16]string
+	segs := stackSegs[:0]
+	start := 0
+	for i := 0; i < len(rel); i++ {
+		if rel[i] == '/' {
+			segs = append(segs, rel[start:i])
+			start = i + 1
 		}
 	}
-	return matched && ignored
-}
+	segs = append(segs, rel[start:])
 
-func dirPrefix(dir string) string {
-	if dir == "" {
-		return ""
-	}
-	return dir + "/"
-}
-
-func ancestorDirs(rel string, isDir bool) []string {
-	segs := strings.Split(rel, "/")
 	limit := len(segs)
 	if isDir {
 		limit--
@@ -124,12 +112,32 @@ func ancestorDirs(rel string, isDir bool) []string {
 	if limit < 0 {
 		limit = 0
 	}
-	dirs := make([]string, 0, limit+1)
-	dirs = append(dirs, "")
-	for i := 0; i < limit; i++ {
-		dirs = append(dirs, strings.Join(segs[:i+1], "/"))
+
+	matched := false
+	ignored := false
+	apply := func(dir string, sub []string) {
+		for _, p := range ig.patternsFor(dir) {
+			if !matchesSegs(p, sub, isDir) {
+				continue
+			}
+			matched = true
+			ignored = !p.negated
+		}
 	}
-	return dirs
+
+	apply("", segs)
+	dirEnd := 0
+	for i := 0; i < limit; i++ {
+		if !isDir && i >= len(segs)-1 {
+			break
+		}
+		dirEnd += len(segs[i])
+		if i+1 < len(segs) {
+			apply(rel[:dirEnd], segs[i+1:])
+			dirEnd++
+		}
+	}
+	return matched && ignored
 }
 
 func (ig *Ignorer) patternsFor(dir string) []pattern {
@@ -206,7 +214,10 @@ func parsePattern(line string) (pattern, bool) {
 }
 
 func matches(p pattern, rel string, isDir bool) bool {
-	segs := strings.Split(rel, "/")
+	return matchesSegs(p, strings.Split(rel, "/"), isDir)
+}
+
+func matchesSegs(p pattern, segs []string, isDir bool) bool {
 	if !p.dirOnly {
 		return matchPath(p, segs)
 	}

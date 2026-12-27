@@ -9,6 +9,7 @@ import (
 type TransformContext struct {
 	Path    string
 	Content string
+	Ctx     context.Context
 }
 
 type FileDelete struct {
@@ -90,6 +91,13 @@ func (v *VFS) OnBeforeRead(fn func(path, content string) string) {
 func (v *VFS) OnAfterWrite(fn func(path, content string) string) {
 	v.hooks.afterWrite.Add(func(tc TransformContext) TransformContext {
 		tc.Content = fn(tc.Path, tc.Content)
+		return tc
+	})
+}
+
+func (v *VFS) OnAfterWriteContext(fn func(ctx context.Context, path, content string) string) {
+	v.hooks.afterWrite.Add(func(tc TransformContext) TransformContext {
+		tc.Content = fn(tc.Ctx, tc.Path, tc.Content)
 		return tc
 	})
 }
