@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/peggco/pegg/internal/agent"
 	agentmw "github.com/peggco/pegg/internal/agent/middleware"
@@ -263,12 +265,131 @@ func toolSig(tc llm.ToolCall) string {
 }
 
 func normalizeText(s string) string {
-	s = strings.TrimSpace(s)
-	s = strings.Join(strings.Fields(s), " ")
-	if len(s) > maxCompareLen {
-		s = s[:maxCompareLen]
+	start := 0
+	ascii := true
+	for start < len(s) {
+		c := s[start]
+		if c >= utf8.RuneSelf {
+			ascii = false
+			break
+		}
+		if !asciiSpaceByte(c) {
+			break
+		}
+		start++
 	}
-	return s
+	if start == len(s) {
+		return ""
+	}
+	end := len(s)
+	if ascii {
+		for end > start {
+			c := s[end-1]
+			if c >= utf8.RuneSelf {
+				ascii = false
+				break
+			}
+			if !asciiSpaceByte(c) {
+				break
+			}
+			end--
+		}
+	}
+	if ascii {
+		trimmed := s[start:end]
+		collapse := false
+		for i := 0; i < len(trimmed); i++ {
+			c := trimmed[i]
+			if c >= utf8.RuneSelf {
+				ascii = false
+				break
+			}
+			if c == ' ' {
+				if i+1 < len(trimmed) && trimmed[i+1] == ' ' {
+					collapse = true
+					break
+				}
+			} else if c == '\t' || c == '\n' || c == '\v' || c == '\f' || c == '\r' {
+				collapse = true
+				break
+			}
+		}
+		if ascii {
+			if !collapse {
+				if len(trimmed) > maxCompareLen {
+					return trimmed[:maxCompareLen]
+				}
+				return trimmed
+			}
+			return collapseASCIITextLimited(s)
+		}
+	}
+	return normalizeTextRunes(s)
+}
+
+func collapseASCIITextLimited(s string) string {
+	var b strings.Builder
+	started := false
+	pending := false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if asciiSpaceByte(c) {
+			if started {
+				pending = true
+			}
+			continue
+		}
+		if pending {
+			pending = false
+			b.WriteByte(' ')
+			if b.Len() >= maxCompareLen {
+				break
+			}
+		}
+		started = true
+		b.WriteByte(c)
+		if b.Len() >= maxCompareLen {
+			break
+		}
+	}
+	res := b.String()
+	if len(res) > maxCompareLen {
+		res = res[:maxCompareLen]
+	}
+	return res
+}
+
+func normalizeTextRunes(s string) string {
+	var b strings.Builder
+	started := false
+	pending := false
+	for i := 0; i < len(s); {
+		r, w := utf8.DecodeRuneInString(s[i:])
+		i += w
+		if unicode.IsSpace(r) {
+			if started {
+				pending = true
+			}
+			continue
+		}
+		if pending {
+			pending = false
+			b.WriteByte(' ')
+			if b.Len() >= maxCompareLen {
+				break
+			}
+		}
+		started = true
+		b.WriteRune(r)
+		if b.Len() >= maxCompareLen {
+			break
+		}
+	}
+	res := b.String()
+	if len(res) > maxCompareLen {
+		res = res[:maxCompareLen]
+	}
+	return res
 }
 
 func (l *loopDetector) OnError(ctx context.Context, _ error) error {
