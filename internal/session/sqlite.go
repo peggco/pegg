@@ -55,7 +55,7 @@ func newSQLiteStoreAt(dbPath string) (*SQLiteStore, error) {
 
 func sqliteDSN(path string) string {
 	return "file:" + filepath.ToSlash(path) +
-		"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)"
+		"?_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=busy_timeout(5000)"
 }
 
 func newSQLiteStore(db *sql.DB) (*SQLiteStore, error) {

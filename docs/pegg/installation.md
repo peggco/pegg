@@ -216,6 +216,12 @@ Run `pegg files` to print the resolved paths and whether each exists.
 
 On Windows, `~` resolves to `%USERPROFILE%`.
 
+The SQLite databases (`logs.db`, `cache.db`, `sessions.db`) run in WAL mode with
+`synchronous(NORMAL)`: commits skip a per-write fsync, which makes session writes
+and message reverts dramatically faster on real disks. Application crashes do not
+lose committed data; on an OS crash or power loss, the most recent commits since
+the last checkpoint may be lost, though the database stays consistent.
+
 ## Uninstall
 
 === "macOS / Linux"
