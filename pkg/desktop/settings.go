@@ -13,6 +13,7 @@ import (
 
 	agenttools "github.com/peggco/pegg/internal/agent/tools"
 	"github.com/peggco/pegg/internal/core/config"
+	"github.com/peggco/pegg/internal/decision"
 	"github.com/peggco/pegg/internal/llm"
 	"github.com/peggco/pegg/internal/llm/subscription"
 	"github.com/peggco/pegg/internal/mcp"
@@ -112,18 +113,22 @@ type PermissionsSettings struct {
 	Defaults       map[string]string `json:"defaults"`
 }
 
+type MemoryModelRef struct {
+	Provider string `json:"provider"`
+	Model    string `json:"model"`
+}
+
 type MemorySettings struct {
-	Enabled       bool     `json:"enabled"`
-	Provider      string   `json:"provider"`
-	Model         string   `json:"model"`
-	Gate          string   `json:"gate"`
-	Gates         []string `json:"gates"`
-	Threshold     float64  `json:"threshold"`
-	ContextBudget int      `json:"contextBudget"`
-	MaxResults    int      `json:"maxResults"`
-	Consolidate   bool     `json:"consolidate"`
-	Entries       int      `json:"entries"`
-	LastEntry     string   `json:"lastEntry"`
+	Enabled       bool            `json:"enabled"`
+	Observer      *MemoryModelRef `json:"observer,omitempty"`
+	Relevance     *MemoryModelRef `json:"relevance,omitempty"`
+	Gate          string          `json:"gate"`
+	Threshold     float64         `json:"threshold"`
+	ContextBudget int             `json:"contextBudget"`
+	MaxResults    int             `json:"maxResults"`
+	Consolidate   bool            `json:"consolidate"`
+	Entries       int             `json:"entries"`
+	LastEntry     string          `json:"lastEntry"`
 }
 
 type MCPServerSetting struct {
@@ -279,9 +284,6 @@ func normalizeSnapshot(snap *SettingsSnapshot) {
 	}
 	if snap.Permissions.Defaults == nil {
 		snap.Permissions.Defaults = map[string]string{}
-	}
-	if snap.Memory.Gates == nil {
-		snap.Memory.Gates = []string{}
 	}
 	if snap.MCP == nil {
 		snap.MCP = []MCPServerSetting{}
@@ -482,21 +484,29 @@ func buildMemorySettings(cfg *config.Config, projectRoot string) MemorySettings 
 	out := MemorySettings{
 		Enabled:       true,
 		Gate:          config.GateAuto,
-		Gates:         config.GateModes(),
 		Threshold:     config.DefaultMemoryThreshold,
 		ContextBudget: config.DefaultMemoryBudget,
 		MaxResults:    config.DefaultMemoryMaxResults,
 		Consolidate:   true,
 	}
 	if cfg.Memory != nil {
-		out.Enabled = cfg.Memory.Enabled
-		out.Provider = cfg.Memory.Provider
-		out.Model = cfg.Memory.Model
-		out.Gate = cfg.Memory.GateValue()
-		out.Threshold = cfg.Memory.ThresholdValue()
-		out.ContextBudget = cfg.Memory.BudgetValue()
-		out.MaxResults = cfg.Memory.MaxResultsValue()
-		out.Consolidate = cfg.Memory.ConsolidateValue()
+		m := cfg.Memory
+		out.Enabled = m.Enabled
+		out.Gate = m.GateValue()
+		out.Threshold = m.ThresholdValue()
+		out.ContextBudget = m.BudgetValue()
+		out.MaxResults = m.MaxResultsValue()
+		out.Consolidate = m.ConsolidateValue()
+		if m.Observer != nil {
+			out.Observer = &MemoryModelRef{Provider: m.Observer.Provider, Model: m.Observer.Model}
+		} else if m.Provider != "" && !legacyMemoryDecision(m.Provider, m.Model) {
+			out.Observer = &MemoryModelRef{Provider: m.Provider, Model: m.Model}
+		}
+		if m.Relevance != nil {
+			out.Relevance = &MemoryModelRef{Provider: m.Relevance.Provider, Model: m.Relevance.Model}
+		} else if m.Provider != "" && legacyMemoryDecision(m.Provider, m.Model) {
+			out.Relevance = &MemoryModelRef{Provider: m.Provider, Model: m.Model}
+		}
 	}
 	count, lastDate, lastFile := memorystore.ReadStats(projectRoot)
 	out.Entries = count
@@ -504,6 +514,20 @@ func buildMemorySettings(cfg *config.Config, projectRoot string) MemorySettings 
 		out.LastEntry = lastDate + " · " + lastFile
 	}
 	return out
+}
+
+func legacyMemoryDecision(provider, model string) bool {
+	if decision.IsDecisionModel(model, "") {
+		return true
+	}
+	if model != "" {
+		return false
+	}
+	switch strings.ToLower(provider) {
+	case "openrouter", "pegg-forever":
+		return true
+	}
+	return false
 }
 
 func buildMCPSettings(cfg *config.Config) []MCPServerSetting {
@@ -865,17 +889,53 @@ func (a *App) SaveMemorySettings(m MemorySettings) error {
 	if maxResults < 1 {
 		maxResults = config.DefaultMemoryMaxResults
 	}
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	if cfg == nil {
+		cfg = config.DefaultConfig()
+	}
+	mem := cfg.Memory
+	if mem == nil {
+		mem = config.DefaultConfig().Memory
+	}
+	gate := m.Gate
+	switch gate {
+	case config.GateAuto, config.GateDecision, config.GateLLM, config.GateScore, config.GateOff:
+	default:
+		gate = config.GateAuto
+	}
+	observer := toConfigModelRef(m.Observer)
+	relevance := toConfigModelRef(m.Relevance)
+	if gate == config.GateScore || gate == config.GateOff {
+		relevance = nil
+	}
+	mem.Enabled = m.Enabled
+	mem.Observer = observer
+	mem.Relevance = relevance
+	mem.Provider = ""
+	mem.Model = ""
+	mem.Gate = gate
+	mem.Threshold = &threshold
+	mem.ContextBudget = budget
+	mem.MaxResults = maxResults
 	consolidate := m.Consolidate
-	return config.UpsertMemory(&config.MemoryConfig{
-		Enabled:       m.Enabled,
-		Provider:      strings.TrimSpace(m.Provider),
-		Model:         strings.TrimSpace(m.Model),
-		Gate:          m.Gate,
-		Threshold:     &threshold,
-		ContextBudget: budget,
-		MaxResults:    maxResults,
-		Consolidate:   &consolidate,
-	})
+	mem.Consolidate = &consolidate
+	cfg.Memory = mem
+	return config.Save(cfg)
+}
+
+func toConfigModelRef(ref *MemoryModelRef) *config.ModelRef {
+	if ref == nil {
+		return nil
+	}
+	provider := strings.TrimSpace(ref.Provider)
+	model := strings.TrimSpace(ref.Model)
+	if provider == "" && model == "" {
+		return nil
+	}
+	return &config.ModelRef{Provider: provider, Model: model}
 }
 
 func (a *App) TogglePluginSettings(name string) (bool, error) {

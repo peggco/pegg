@@ -473,12 +473,16 @@ export interface PermissionsSettings {
   defaults: Record<string, string>;
 }
 
-export interface MemorySettings {
-  enabled: boolean;
+export interface MemoryModelRef {
   provider: string;
   model: string;
+}
+
+export interface MemorySettings {
+  enabled: boolean;
+  observer?: MemoryModelRef;
+  relevance?: MemoryModelRef;
   gate: string;
-  gates: string[];
   threshold: number;
   contextBudget: number;
   maxResults: number;
