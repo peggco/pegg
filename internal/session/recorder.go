@@ -55,6 +55,7 @@ type Recorder struct {
 	awaiting      map[string]int
 
 	evMu      sync.Mutex
+	flushMu   sync.Mutex
 	events    []RunEvent
 	flushStop chan struct{}
 	flushDone chan struct{}
@@ -63,7 +64,10 @@ type Recorder struct {
 	titleStopped atomic.Bool
 }
 
-const chunksPerCommit = 10
+const (
+	chunksPerCommit     = 10
+	maxPendingRunEvents = 100000
+)
 
 type pendingMessage struct {
 	content   string
@@ -1125,6 +1129,9 @@ func (r *Recorder) flushEvents() {
 	if r.runs == nil {
 		return
 	}
+	r.flushMu.Lock()
+	defer r.flushMu.Unlock()
+
 	r.evMu.Lock()
 	if len(r.events) == 0 {
 		r.evMu.Unlock()
@@ -1133,7 +1140,25 @@ func (r *Recorder) flushEvents() {
 	events := r.events
 	r.events = nil
 	r.evMu.Unlock()
-	if err := r.runs.AppendRunEvents(events); err != nil && r.log != nil {
+
+	err := r.runs.AppendRunEvents(events)
+	if err == nil {
+		return
+	}
+	if r.log != nil {
 		r.log.Fdebug("session recorder: append run events: %v", err)
 	}
+	r.evMu.Lock()
+	retained := make([]RunEvent, 0, len(events)+len(r.events))
+	retained = append(retained, events...)
+	retained = append(retained, r.events...)
+	if len(retained) > maxPendingRunEvents {
+		drop := len(retained) - maxPendingRunEvents
+		retained = retained[drop:]
+		if r.log != nil {
+			r.log.Fdebug("session recorder: dropped %d oldest pending run events after flush failure", drop)
+		}
+	}
+	r.events = retained
+	r.evMu.Unlock()
 }

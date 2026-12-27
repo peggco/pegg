@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	json "github.com/goccy/go-json"
@@ -12,6 +13,12 @@ import (
 	"github.com/peggco/pegg/internal/llm"
 	"github.com/peggco/pegg/internal/utils/http"
 )
+
+var callIDCounter atomic.Uint64
+
+func nextCallID() string {
+	return fmt.Sprintf("call_%d", callIDCounter.Add(1))
+}
 
 type Service struct {
 	httpClient *http.Client
@@ -282,7 +289,7 @@ func (s *Service) toLLMResponse(model string, resp geminiResponse) *llm.Response
 		if part.FunctionCall != nil {
 			args, _ := json.Marshal(part.FunctionCall.Args)
 			toolCalls = append(toolCalls, llm.ToolCall{
-				ID:   fmt.Sprintf("call_%d", len(toolCalls)),
+				ID:   nextCallID(),
 				Type: "function",
 				Function: llm.Function{
 					Name:      part.FunctionCall.Name,
@@ -345,7 +352,7 @@ func (s *Service) toStreamChunk(resp geminiResponse) *llm.StreamChunk {
 		if part.FunctionCall != nil {
 			args, _ := json.Marshal(part.FunctionCall.Args)
 			chunk.ToolCalls = append(chunk.ToolCalls, llm.ToolCall{
-				ID:   fmt.Sprintf("call_%d", len(chunk.ToolCalls)),
+				ID:   nextCallID(),
 				Type: "function",
 				Function: llm.Function{
 					Name:      part.FunctionCall.Name,

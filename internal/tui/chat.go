@@ -29,15 +29,23 @@ import (
 const maxToolPartial = 64 * 1024
 
 type agentTranscript struct {
-	id        string
-	name      string
-	items     []*components.ChatItem
-	thinking  *components.ChatItem
-	assistant *components.ChatItem
-	toolByID  map[string]*components.ChatItem
-	started   bool
-	done      bool
-	err       string
+	id           string
+	name         string
+	items        []*components.ChatItem
+	thinking     *components.ChatItem
+	assistant    *components.ChatItem
+	toolByID     map[string]*components.ChatItem
+	pendingTools []*pendingToolCall
+	started      bool
+	done         bool
+	err          string
+}
+
+type pendingToolCall struct {
+	id   string
+	name string
+	args string
+	item *components.ChatItem
 }
 
 func newTranscript(id, name string) *agentTranscript {
@@ -66,7 +74,7 @@ func (a *App) transcriptFor(id, name string) *agentTranscript {
 }
 
 func (a *App) markRunOutputLocked() {
-	if a.agentCancel == nil || a.handlingAttached {
+	if a.agentCancel == nil {
 		return
 	}
 	a.runOutput = true
@@ -174,10 +182,13 @@ func (a *App) unsubscribeChat(bus event.Bus) {
 	}
 }
 
-func (a *App) onAgentInput(e agent.AgentInput) {
+func (a *App) onAgentInput(e agent.AgentInput, attached ...bool) {
+	if a.dropDirectAgentEvent(attached...) {
+		return
+	}
 	a.chatMu.Lock()
 	defer a.chatMu.Unlock()
-	if !a.acceptAgentEventLocked(e.AgentID, "") {
+	if !a.acceptAgentEventLocked(e.AgentID, "", attached...) {
 		return
 	}
 	t := a.transcriptFor(e.AgentID, e.AgentName)
@@ -204,12 +215,31 @@ func (a *App) onAgentInput(e agent.AgentInput) {
 	}
 }
 
-func (a *App) onAgentStarted(e agent.AgentStarted) {
+func (a *App) onAgentStarted(e agent.AgentStarted, attached ...bool) {
+	if a.dropDirectAgentEvent(attached...) {
+		return
+	}
 	defer a.refreshViewHooks()
 	a.chatMu.Lock()
 	defer a.chatMu.Unlock()
-	if !a.acceptAgentEventLocked(e.AgentID, e.ParentAgentID) {
+	if !a.acceptAgentEventLocked(e.AgentID, e.ParentAgentID, attached...) {
 		return
+	}
+	if isAttached(attached) {
+		a.ensureRuntimeMapsLocked()
+		sid := ""
+		if e.ParentAgentID != "" {
+			sid = a.agentSessions[e.ParentAgentID]
+		}
+		if sid == "" && a.session != nil {
+			sid = a.session.info.ID
+		}
+		if sid == "" {
+			sid = a.followSessionID
+		}
+		if sid != "" {
+			a.agentSessions[e.AgentID] = sid
+		}
 	}
 	t := a.transcriptFor(e.AgentID, e.AgentName)
 	t.started = true
@@ -277,10 +307,13 @@ func (a *App) linkTaskItemLocked(e agent.AgentStarted) bool {
 	return false
 }
 
-func (a *App) onAgentToken(e agent.AgentToken) {
+func (a *App) onAgentToken(e agent.AgentToken, attached ...bool) {
+	if a.dropDirectAgentEvent(attached...) {
+		return
+	}
 	a.chatMu.Lock()
 	defer a.chatMu.Unlock()
-	if !a.acceptAgentEventLocked(e.AgentID, "") {
+	if !a.acceptAgentEventLocked(e.AgentID, "", attached...) {
 		return
 	}
 	if e.Content != "" || strings.TrimSpace(e.Reasoning) != "" {
@@ -306,15 +339,22 @@ func (a *App) onAgentToken(e agent.AgentToken) {
 	}
 }
 
-func (a *App) onAgentMessage(e agent.AgentMessage) {
+func (a *App) onAgentMessage(e agent.AgentMessage, attached ...bool) {
+	if a.dropDirectAgentEvent(attached...) {
+		return
+	}
+	msg := e.Message
+	text := messageContent(msg)
+	if text != "" {
+		text = applyMessageHook(e.AgentID, e.AgentName, string(msg.Role), text)
+	}
 	a.chatMu.Lock()
 	defer a.chatMu.Unlock()
-	if !a.acceptAgentEventLocked(e.AgentID, "") {
+	if !a.acceptAgentEventLocked(e.AgentID, "", attached...) {
 		return
 	}
 	a.markRunOutputLocked()
 	t := a.transcriptFor(e.AgentID, e.AgentName)
-	msg := e.Message
 
 	t.thinking = nil
 
@@ -327,8 +367,7 @@ func (a *App) onAgentMessage(e agent.AgentMessage) {
 		return
 	}
 
-	if text := messageContent(msg); text != "" {
-		text = applyMessageHook(e.AgentID, e.AgentName, string(msg.Role), text)
+	if text != "" {
 		it := &components.ChatItem{Kind: components.ItemAssistant, ID: e.AgentID, Text: text}
 		a.appendItem(t, it)
 	}
@@ -338,10 +377,13 @@ func (a *App) onAgentMessage(e agent.AgentMessage) {
 	}
 }
 
-func (a *App) onAgentToolCall(e agent.AgentToolCall) {
+func (a *App) onAgentToolCall(e agent.AgentToolCall, attached ...bool) {
+	if a.dropDirectAgentEvent(attached...) {
+		return
+	}
 	a.chatMu.Lock()
 	defer a.chatMu.Unlock()
-	if !a.acceptAgentEventLocked(e.AgentID, "") {
+	if !a.acceptAgentEventLocked(e.AgentID, "", attached...) {
 		return
 	}
 	a.markRunOutputLocked()
@@ -449,8 +491,8 @@ func (a *App) onAgentToolOutput(e agent.AgentToolOutput) {
 	}
 	a.markRunOutputLocked()
 	t := a.transcriptFor(e.AgentID, e.AgentName)
-	it, ok := t.toolByID[e.CallID]
-	if !ok {
+	it := a.toolItemForOutputLocked(t, e.CallID, e.ToolName)
+	if it == nil {
 		return
 	}
 	it.ToolPartial += e.Chunk
@@ -469,16 +511,207 @@ func (a *App) onAgentToolOutput(e agent.AgentToolOutput) {
 	}
 }
 
-func (a *App) onAgentToolResult(e agent.AgentToolResult) {
+func toolItemMatchesName(it *components.ChatItem, name string) bool {
+	if it == nil {
+		return false
+	}
+	if name == "" {
+		return true
+	}
+	return it.ToolName == name || strings.HasPrefix(it.ToolName, name+":")
+}
+
+func (t *agentTranscript) prunePendingTools() {
+	if t == nil || len(t.pendingTools) == 0 {
+		return
+	}
+	kept := t.pendingTools[:0]
+	for _, p := range t.pendingTools {
+		if p == nil || p.item == nil {
+			continue
+		}
+		if p.item.ToolDone || p.item.ToolErr != "" {
+			continue
+		}
+		kept = append(kept, p)
+	}
+	t.pendingTools = kept
+}
+
+func (t *agentTranscript) removePendingTool(entry *pendingToolCall) {
+	for i, p := range t.pendingTools {
+		if p == entry {
+			t.pendingTools = append(t.pendingTools[:i], t.pendingTools[i+1:]...)
+			return
+		}
+	}
+}
+
+func (t *agentTranscript) findPendingTool(callID, toolName string) *pendingToolCall {
+	if t == nil {
+		return nil
+	}
+	t.prunePendingTools()
+	if callID != "" {
+		for _, p := range t.pendingTools {
+			if p.id == callID {
+				return p
+			}
+		}
+	}
+	if toolName != "" {
+		for _, p := range t.pendingTools {
+			if p.name == toolName {
+				return p
+			}
+		}
+	}
+	if callID == "" {
+		for _, p := range t.pendingTools {
+			if p.id == "" {
+				return p
+			}
+		}
+	}
+	return nil
+}
+
+func (a *App) toolItemForOutputLocked(t *agentTranscript, callID, toolName string) *components.ChatItem {
+	if t == nil {
+		return nil
+	}
+	if t.toolByID == nil {
+		t.toolByID = make(map[string]*components.ChatItem)
+	}
+	if entry := t.findPendingTool(callID, toolName); entry != nil {
+		return entry.item
+	}
+	if it, ok := t.toolByID[callID]; ok && it != nil {
+		return it
+	}
+	if callID == "" {
+		if it, ok := t.toolByID[""]; ok && it != nil {
+			return it
+		}
+	}
+	return nil
+}
+
+func (t *agentTranscript) findPendingToolByID(callID string) *pendingToolCall {
+	if t == nil || callID == "" {
+		return nil
+	}
+	t.prunePendingTools()
+	for _, p := range t.pendingTools {
+		if p.id == callID {
+			return p
+		}
+	}
+	return nil
+}
+
+func (t *agentTranscript) findPendingToolByName(toolName string) *pendingToolCall {
+	if t == nil {
+		return nil
+	}
+	t.prunePendingTools()
+	if toolName != "" {
+		for _, p := range t.pendingTools {
+			if p.name == toolName {
+				return p
+			}
+		}
+	}
+	return nil
+}
+
+func (a *App) resolveToolResultItemLocked(t *agentTranscript, e agent.AgentToolResult) (*components.ChatItem, bool) {
+	if t == nil {
+		return nil, false
+	}
+	if t.toolByID == nil {
+		t.toolByID = make(map[string]*components.ChatItem)
+	}
+	finishPending := func(entry *pendingToolCall) *components.ChatItem {
+		t.removePendingTool(entry)
+		it := entry.item
+		if e.CallID != "" {
+			t.toolByID[e.CallID] = it
+			for _, p := range t.pendingTools {
+				if p.id == e.CallID {
+					t.toolByID[e.CallID] = p.item
+					break
+				}
+			}
+		}
+		return it
+	}
+	if e.CallID != "" {
+		if entry := t.findPendingToolByID(e.CallID); entry != nil {
+			return finishPending(entry), false
+		}
+		if it, ok := t.toolByID[e.CallID]; ok && it != nil {
+			if it.ToolDone || it.ToolErr != "" {
+				return nil, true
+			}
+			return it, false
+		}
+		for i := len(t.items) - 1; i >= 0; i-- {
+			cand := t.items[i]
+			if cand == nil || cand.Kind != components.ItemTool || cand.ID != e.CallID {
+				continue
+			}
+			if cand.ToolDone || cand.ToolErr != "" {
+				return nil, true
+			}
+			return cand, false
+		}
+		if entry := t.findPendingToolByName(e.ToolName); entry != nil {
+			return finishPending(entry), false
+		}
+		return nil, false
+	}
+	if entry := t.findPendingToolByName(e.ToolName); entry != nil {
+		return finishPending(entry), false
+	}
+	t.prunePendingTools()
+	for _, p := range t.pendingTools {
+		if p.id == "" {
+			return finishPending(p), false
+		}
+	}
+	for i := len(t.items) - 1; i >= 0; i-- {
+		cand := t.items[i]
+		if cand == nil || cand.Kind != components.ItemTool || cand.ID != "" {
+			continue
+		}
+		if !toolItemMatchesName(cand, e.ToolName) {
+			continue
+		}
+		if cand.ToolDone || cand.ToolErr != "" {
+			return nil, true
+		}
+		return cand, false
+	}
+	return nil, false
+}
+
+func (a *App) onAgentToolResult(e agent.AgentToolResult, attached ...bool) {
+	if a.dropDirectAgentEvent(attached...) {
+		return
+	}
 	a.chatMu.Lock()
 	defer a.chatMu.Unlock()
-	if !a.acceptAgentEventLocked(e.AgentID, "") {
+	if !a.acceptAgentEventLocked(e.AgentID, "", attached...) {
 		return
 	}
 	a.markRunOutputLocked()
 	t := a.transcriptFor(e.AgentID, e.AgentName)
-	it, ok := t.toolByID[e.CallID]
-	if !ok {
+	it, duplicate := a.resolveToolResultItemLocked(t, e)
+	if duplicate {
+		return
+	}
+	if it == nil {
 		it = &components.ChatItem{
 			Kind:     components.ItemTool,
 			ID:       e.CallID,
@@ -537,23 +770,28 @@ func (a *App) onAgentToolResult(e agent.AgentToolResult) {
 	}
 }
 
-func (a *App) onAgentFinished(e agent.AgentFinished) {
+func (a *App) onAgentFinished(e agent.AgentFinished, attached ...bool) {
+	if a.dropDirectAgentEvent(attached...) {
+		return
+	}
 	defer a.refreshViewHooks()
 	a.chatMu.Lock()
 	defer a.chatMu.Unlock()
-	if !a.acceptAgentEventLocked(e.AgentID, "") {
+	if !a.acceptAgentEventLocked(e.AgentID, "", attached...) {
 		return
 	}
 	t := a.transcriptFor(e.AgentID, e.AgentName)
 	t.done = true
 	t.thinking = nil
 	t.assistant = nil
+	a.finalizeTranscriptToolsLocked(t, "")
 	if e.FinishReason == llm.FinishReasonLength {
 		a.appendItem(t, &components.ChatItem{Kind: components.ItemNotice, Text: i18n.T("chat.truncated")})
 	}
 	if e.AgentID == a.agent.ID {
 		a.running = false
 		a.clearEscHint()
+		a.reconcileSubTranscriptsLocked()
 		a.refreshHomeLocked()
 		a.appendItem(t, &components.ChatItem{Kind: components.ItemFinished, ID: e.AgentID})
 		if a.viewID == t.id {
@@ -592,29 +830,43 @@ func (a *App) onAgentFinished(e agent.AgentFinished) {
 	}
 }
 
-func (a *App) onAgentError(e agent.AgentError) {
+func (a *App) onAgentError(e agent.AgentError, attached ...bool) {
+	if a.dropDirectAgentEvent(attached...) {
+		return
+	}
 	defer a.refreshViewHooks()
+	errText := ""
+	if e.Err != nil {
+		errText = e.Err.Error()
+	}
+	noticeText := applyNoticeHook("error", errText, "error")
 	a.chatMu.Lock()
 	defer a.chatMu.Unlock()
-	if !a.acceptAgentEventLocked(e.AgentID, "") {
+	if !a.acceptAgentEventLocked(e.AgentID, "", attached...) {
 		return
 	}
 	suppressCancel := a.pendingAutoRevert && e.Err != nil && errors.Is(e.Err, context.Canceled)
 	a.noticeCenter().DismissKey("agent-retry:" + e.AgentID)
 	if !suppressCancel {
-		a.showError(e.Err.Error())
+		a.noticeCenter().Push(components.NoticeError, noticeText, "")
 	}
 	t := a.transcriptFor(e.AgentID, e.AgentName)
 	t.done = true
-	t.err = e.Err.Error()
+	t.err = errText
 	t.thinking = nil
 	t.assistant = nil
+	reason := errText
+	if e.Err != nil && errors.Is(e.Err, context.Canceled) {
+		reason = "canceled"
+	}
+	a.finalizeTranscriptToolsLocked(t, reason)
 	if e.AgentID == a.agent.ID {
 		a.running = false
 		a.clearEscHint()
+		a.reconcileSubTranscriptsLocked()
 		a.refreshHomeLocked()
 		if !suppressCancel {
-			a.appendItem(t, &components.ChatItem{Kind: components.ItemError, Text: e.Err.Error()})
+			a.appendItem(t, &components.ChatItem{Kind: components.ItemError, Text: errText})
 		}
 		if a.viewID == t.id {
 			a.chat.Invalidate()
@@ -624,7 +876,7 @@ func (a *App) onAgentError(e agent.AgentError) {
 	}
 	if linked := a.taskByAgent[e.AgentID]; linked != nil {
 		linked.item.ToolTaskStatus = "error"
-		linked.item.ToolErr = e.Err.Error()
+		linked.item.ToolErr = errText
 		linked.item.ToolOutput = ""
 		linked.item.ToolDone = true
 		linked.item.Activity = ""
@@ -637,42 +889,72 @@ func (a *App) onAgentError(e agent.AgentError) {
 	} else if sub := a.subItemByID[e.AgentID]; sub != nil {
 		sub.SubagentStatus = "error"
 		sub.SubagentActivity = ""
-		sub.SubagentOutput = e.Err.Error()
+		sub.SubagentOutput = errText
 		if a.viewID == a.agent.ID {
 			a.chat.InvalidateItemPtr(sub)
 		}
 	}
 	a.refreshActiveWorkLocked()
-	a.appendItem(t, &components.ChatItem{Kind: components.ItemError, Text: e.Err.Error()})
+	a.appendItem(t, &components.ChatItem{Kind: components.ItemError, Text: errText})
 	if a.viewID == t.id {
 		a.chat.Invalidate()
 		a.requestRedraw()
 	}
 }
 
-func (a *App) onErrorMessage(e agent.ErrorMessage) {
+func (a *App) onErrorMessage(e agent.ErrorMessage, attached ...bool) {
 	if e.Message == "" {
 		return
 	}
+	if a.dropDirectAgentEvent(attached...) {
+		return
+	}
+	key := "agent-retry:" + e.AgentID
 	a.chatMu.Lock()
-	defer a.chatMu.Unlock()
 	if a.agent == nil {
+		a.chatMu.Unlock()
 		return
 	}
 	if e.AgentID != a.agent.ID {
 		if _, ok := a.agentSessions[e.AgentID]; !ok {
+			a.chatMu.Unlock()
 			return
 		}
 	}
-	if !a.acceptAgentEventLocked(e.AgentID, "") {
+	if !a.acceptAgentEventLocked(e.AgentID, "", attached...) {
+		a.chatMu.Unlock()
 		return
 	}
-	key := "agent-retry:" + e.AgentID
 	display := e.Message
-	if linked := a.taskByAgent[e.AgentID]; linked != nil {
+	if linked := a.taskByAgent[e.AgentID]; linked != nil && linked.item != nil {
 		if linked.item.ToolTaskName != "" {
 			display = linked.item.ToolTaskName + ": " + e.Message
 		}
+	} else if sub := a.subItemByID[e.AgentID]; sub != nil {
+		if sub.SubagentName != "" {
+			display = sub.SubagentName + ": " + e.Message
+		}
+	}
+	a.chatMu.Unlock()
+
+	display = applyNoticeHook("error", display, "error")
+
+	a.chatMu.Lock()
+	if a.agent == nil {
+		a.chatMu.Unlock()
+		return
+	}
+	if e.AgentID != a.agent.ID {
+		if _, ok := a.agentSessions[e.AgentID]; !ok {
+			a.chatMu.Unlock()
+			return
+		}
+	}
+	if !a.acceptAgentEventLocked(e.AgentID, "", attached...) {
+		a.chatMu.Unlock()
+		return
+	}
+	if linked := a.taskByAgent[e.AgentID]; linked != nil && linked.item != nil {
 		if linked.item.ToolTaskStatus == "running" {
 			linked.item.Activity = e.Message
 			if a.viewID == linked.transcriptID {
@@ -680,9 +962,6 @@ func (a *App) onErrorMessage(e agent.ErrorMessage) {
 			}
 		}
 	} else if sub := a.subItemByID[e.AgentID]; sub != nil {
-		if sub.SubagentName != "" {
-			display = sub.SubagentName + ": " + e.Message
-		}
 		if sub.SubagentStatus == "running" {
 			sub.SubagentActivity = e.Message
 			if a.viewID == a.agent.ID {
@@ -690,29 +969,37 @@ func (a *App) onErrorMessage(e agent.ErrorMessage) {
 			}
 		}
 	}
-	a.showErrorKey(key, display)
 	t := a.transcriptFor(e.AgentID, e.AgentName)
 	text := i18n.Tf("chat.agentWarning", e.Message)
+	found := false
 	for _, it := range t.items {
 		if it.Kind == components.ItemNotice && it.ID == key {
 			it.Text = text
+			found = true
 			if a.viewID == t.id {
 				a.chat.InvalidateItemPtr(it)
 				a.requestRedraw()
 			}
-			return
+			break
 		}
 	}
-	a.appendItem(t, &components.ChatItem{Kind: components.ItemNotice, ID: key, Text: text})
-	if a.viewID == t.id {
-		a.requestRedraw()
+	if !found {
+		a.appendItem(t, &components.ChatItem{Kind: components.ItemNotice, ID: key, Text: text})
+		if a.viewID == t.id {
+			a.requestRedraw()
+		}
 	}
+	a.chatMu.Unlock()
+	a.noticeCenter().Push(components.NoticeError, display, key)
 }
 
-func (a *App) onCompactionFinished(e compaction.Event) {
+func (a *App) onCompactionFinished(e compaction.Event, attached ...bool) {
+	if a.dropDirectAgentEvent(attached...) {
+		return
+	}
 	a.chatMu.Lock()
 	defer a.chatMu.Unlock()
-	if !a.acceptAgentEventLocked(e.AgentID, "") {
+	if !a.acceptAgentEventLocked(e.AgentID, "", attached...) {
 		return
 	}
 	t := a.transcriptFor(e.AgentID, e.AgentName)
@@ -724,9 +1011,12 @@ func (a *App) onCompactionFinished(e compaction.Event) {
 	}
 }
 
-func (a *App) onAgentAsk(e agent.AgentAsk) {
+func (a *App) onAgentAsk(e agent.AgentAsk, attached ...bool) {
+	if a.dropDirectAgentEvent(attached...) {
+		return
+	}
 	a.chatMu.Lock()
-	if !a.acceptAgentEventLocked(e.AgentID, "") {
+	if !a.acceptAgentEventLocked(e.AgentID, "", attached...) {
 		visible := a.agentVisibleLocked(e.AgentID)
 		a.chatMu.Unlock()
 		if !visible {
@@ -843,9 +1133,12 @@ func (a *App) resetAsk() {
 	a.requestRedraw()
 }
 
-func (a *App) onAgentAskAnswer(e agent.AgentAskAnswer) {
+func (a *App) onAgentAskAnswer(e agent.AgentAskAnswer, attached ...bool) {
+	if a.dropDirectAgentEvent(attached...) {
+		return
+	}
 	a.chatMu.Lock()
-	ok := a.acceptAgentEventLocked(e.AgentID, "")
+	ok := a.acceptAgentEventLocked(e.AgentID, "", attached...)
 	submitting := a.askSubmitting
 	match := ok && !submitting && a.askAgentID != "" && a.askAgentID == e.AgentID &&
 		(e.RequestID == "" || a.askRequestID == "" || a.askRequestID == e.RequestID)
@@ -855,10 +1148,13 @@ func (a *App) onAgentAskAnswer(e agent.AgentAskAnswer) {
 	}
 }
 
-func (a *App) onAgentUsage(e agent.AgentUsage) {
+func (a *App) onAgentUsage(e agent.AgentUsage, attached ...bool) {
+	if a.dropDirectAgentEvent(attached...) {
+		return
+	}
 	a.chatMu.Lock()
 	defer a.chatMu.Unlock()
-	if a.agent == nil || !a.acceptAgentEventLocked(e.AgentID, "") {
+	if a.agent == nil || !a.acceptAgentEventLocked(e.AgentID, "", attached...) {
 		return
 	}
 	if e.AgentID == a.agent.ID {
@@ -909,12 +1205,18 @@ func (a *App) onSessionAttached(e session.SessionAttached) {
 func (a *App) onSessionCompacted(e session.SessionCompacted) {
 	a.chatMu.Lock()
 	defer a.chatMu.Unlock()
+	a.ensureRuntimeMapsLocked()
 	if a.attachCancel != nil && a.followSessionID != "" &&
 		(a.followSessionID == e.ParentSessionID || a.followAliases[e.ParentSessionID]) {
 		if a.followAliases == nil {
 			a.followAliases = make(map[string]bool)
 		}
 		a.followAliases[e.SessionID] = true
+	}
+	for id, sid := range a.agentSessions {
+		if sid == e.ParentSessionID {
+			a.agentSessions[id] = e.SessionID
+		}
 	}
 	if rt := a.runtimes[e.ParentSessionID]; rt != nil && rt.agent != nil {
 		a.remapRuntimeLocked(e.ParentSessionID, e.SessionID, rt.agent.ID)
@@ -932,7 +1234,68 @@ func (a *App) onSessionCompacted(e session.SessionCompacted) {
 	go a.migrateQueue(e.ParentSessionID, e.SessionID)
 }
 
-func (a *App) addToolItem(t *agentTranscript, call llm.ToolCall, agentID string) {
+func (a *App) finalizeTranscriptToolsLocked(t *agentTranscript, reason string) {
+	if t == nil {
+		return
+	}
+	for _, it := range t.items {
+		if it == nil || it.Kind != components.ItemTool {
+			continue
+		}
+		if it.ToolTaskName != "" {
+			continue
+		}
+		if it.ToolDone {
+			continue
+		}
+		it.ToolDone = true
+		if it.ToolErr == "" && reason != "" {
+			it.ToolErr = reason
+		}
+	}
+	if len(t.pendingTools) == 0 {
+		return
+	}
+	kept := t.pendingTools[:0]
+	for _, p := range t.pendingTools {
+		if p == nil || p.item == nil {
+			continue
+		}
+		if p.item.ToolDone || p.item.ToolErr != "" {
+			continue
+		}
+		kept = append(kept, p)
+	}
+	t.pendingTools = kept
+}
+
+func (a *App) subagentStillRunningLocked(agentID string) bool {
+	if link := a.taskByAgent[agentID]; link != nil && link.item != nil {
+		if !link.item.ToolDone && link.item.ToolErr == "" &&
+			(link.item.ToolTaskStatus == "running" || link.item.ToolTaskStatus == "background") {
+			return true
+		}
+	}
+	if sub := a.subItemByID[agentID]; sub != nil && sub.SubagentStatus == "running" {
+		return true
+	}
+	return false
+}
+
+func (a *App) reconcileSubTranscriptsLocked() {
+	a.ensureRuntimeMapsLocked()
+	for agentID, t := range a.subs {
+		if t == nil {
+			continue
+		}
+		if a.subagentStillRunningLocked(agentID) {
+			continue
+		}
+		a.finalizeTranscriptToolsLocked(t, "interrupted")
+	}
+}
+
+func buildToolItem(call llm.ToolCall) *components.ChatItem {
 	it := &components.ChatItem{
 		Kind:     components.ItemTool,
 		ID:       call.ID,
@@ -1051,7 +1414,46 @@ func (a *App) addToolItem(t *agentTranscript, call llm.ToolCall, agentID string)
 			}
 		}
 	}
+	return it
+}
 
+func copyToolCallMeta(dst, src *components.ChatItem) {
+	if dst == nil || src == nil {
+		return
+	}
+	dst.ToolName = src.ToolName
+	dst.ToolArgs = src.ToolArgs
+	dst.Activity = src.Activity
+	dst.Diff = src.Diff
+	dst.WriteContent = src.WriteContent
+	dst.ToolTaskName = src.ToolTaskName
+	dst.ToolTaskType = src.ToolTaskType
+	dst.ToolTaskPrompt = src.ToolTaskPrompt
+	dst.ToolTaskBackground = src.ToolTaskBackground
+}
+
+func (a *App) addToolItem(t *agentTranscript, call llm.ToolCall, agentID string) {
+	if t == nil {
+		return
+	}
+	if t.toolByID == nil {
+		t.toolByID = make(map[string]*components.ChatItem)
+	}
+	t.prunePendingTools()
+	rawName := call.Function.Name
+	rawArgs := call.Function.Arguments
+	for _, p := range t.pendingTools {
+		if p.id == call.ID && p.name == rawName && p.args == rawArgs {
+			copyToolCallMeta(p.item, buildToolItem(call))
+			t.toolByID[call.ID] = p.item
+			if a.viewID == t.id {
+				a.chat.InvalidateItemPtr(p.item)
+			}
+			return
+		}
+	}
+	it := buildToolItem(call)
+	t.pendingTools = append(t.pendingTools, &pendingToolCall{id: call.ID, name: rawName, args: rawArgs, item: it})
 	t.toolByID[call.ID] = it
 	a.appendItem(t, it)
 }
@@ -1164,33 +1566,45 @@ func (a *App) prepareRunCurrent(input string, attachments []llm.Attachment) (*se
 	ctx, cancel := context.WithCancel(a.ctx)
 
 	a.chatMu.Lock()
-	if a.session == nil && a.deps.Sessions != nil {
-		dir, _ := os.Getwd()
-		sess, err := a.deps.Sessions.Create(session.CreateOptions{
+	needCreate := a.session == nil && a.deps.Sessions != nil
+	var opts session.CreateOptions
+	if needCreate {
+		opts = session.CreateOptions{
 			Provider:        a.model.provider,
 			Model:           a.model.model.ID,
 			ReasoningEffort: a.reasoningEffort,
 			Mode:            string(a.mode),
-			ProjectDir:      dir,
-		})
+		}
+	}
+	a.chatMu.Unlock()
+
+	if needCreate {
+		dir, _ := os.Getwd()
+		opts.ProjectDir = dir
+		sess, err := a.deps.Sessions.Create(opts)
 		if err != nil {
-			a.chatMu.Unlock()
 			cancel()
 			return nil, nil, ctx, cancel, nil, fmt.Errorf("create session: %w", err)
 		}
-		a.session = &activeSession{
-			info: settings.SessionInfo{
-				ID:              sess.ID,
-				Title:           sess.Title,
-				Provider:        sess.Provider,
-				Model:           sess.Model,
-				ReasoningEffort: sess.ReasoningEffort,
-				Mode:            sess.Mode,
-				Usage:           sess.Usage,
-			},
-			viewID: sess.ID,
+		a.chatMu.Lock()
+		if a.session == nil {
+			a.session = &activeSession{
+				info: settings.SessionInfo{
+					ID:              sess.ID,
+					Title:           sess.Title,
+					Provider:        sess.Provider,
+					Model:           sess.Model,
+					ReasoningEffort: sess.ReasoningEffort,
+					Mode:            sess.Mode,
+					Usage:           sess.Usage,
+				},
+				viewID: sess.ID,
+			}
 		}
+		a.chatMu.Unlock()
 	}
+
+	a.chatMu.Lock()
 	sessionID := ""
 	if a.session != nil {
 		sessionID = a.session.info.ID
@@ -1218,6 +1632,11 @@ func (a *App) prepareRunCurrent(input string, attachments []llm.Attachment) (*se
 }
 
 func (a *App) prepareRuntimeRun(ctx context.Context, cancel context.CancelFunc, rt *sessionRuntime, attachments []llm.Attachment) (*runpkg.Lease, context.Context, context.CancelFunc, []llm.Message, error) {
+	var (
+		needBaseSeq bool
+		resume      *session.SessionResume
+		bus         event.Bus
+	)
 	a.chatMu.Lock()
 	current := a.session != nil && a.session.info.ID == rt.id
 	if rt.agent.Bus == nil {
@@ -1246,7 +1665,7 @@ func (a *App) prepareRuntimeRun(ctx context.Context, cancel context.CancelFunc, 
 		a.runSessionID = rt.id
 		a.runBaseSeq = 0
 		if a.deps.Sessions != nil && rt.id != "" {
-			a.runBaseSeq = a.deps.Sessions.LastMessageSeq(rt.id)
+			needBaseSeq = true
 		}
 		a.pendingAutoRevert = false
 		a.pendingAutoRevertSession = ""
@@ -1261,12 +1680,25 @@ func (a *App) prepareRuntimeRun(ctx context.Context, cancel context.CancelFunc, 
 		a.refreshHomeLocked()
 	}
 	if rt.id != "" && a.bus != nil {
-		a.bus.Publish(session.TopicSessionResume, session.SessionResume{
+		bus = a.bus
+		resume = &session.SessionResume{
 			AgentID:   rt.agent.ID,
 			SessionID: rt.id,
-		})
+		}
 	}
 	a.chatMu.Unlock()
+
+	if needBaseSeq {
+		seq := a.deps.Sessions.LastMessageSeq(rt.id)
+		a.chatMu.Lock()
+		if a.runSessionID == rt.id {
+			a.runBaseSeq = seq
+		}
+		a.chatMu.Unlock()
+	}
+	if resume != nil && bus != nil {
+		bus.Publish(session.TopicSessionResume, *resume)
+	}
 
 	var lease *runpkg.Lease
 	if a.deps.Runs != nil && rt.id != "" {
@@ -1471,16 +1903,40 @@ func (a *App) closeMenu() {
 }
 
 func (a *App) resolveUserMessage(it *components.ChatItem) (string, string, bool) {
+	if it == nil {
+		return "", "", false
+	}
 	a.chatMu.Lock()
-	defer a.chatMu.Unlock()
 	if it.MsgID != "" && it.MsgSessionID != "" {
-		return it.MsgSessionID, it.MsgID, true
+		sid, mid := it.MsgSessionID, it.MsgID
+		a.chatMu.Unlock()
+		return sid, mid, true
 	}
 	if a.session == nil || a.deps.Sessions == nil || a.chat == nil {
+		a.chatMu.Unlock()
 		return "", "", false
 	}
 	sid := a.session.info.ID
 	if sid == "" {
+		a.chatMu.Unlock()
+		return "", "", false
+	}
+	a.chatMu.Unlock()
+
+	msgs, err := a.deps.Sessions.Messages(sid)
+	if err != nil {
+		return "", "", false
+	}
+	var users []session.Message
+	for _, m := range msgs {
+		if m.Role == llm.RoleUser {
+			users = append(users, m)
+		}
+	}
+
+	a.chatMu.Lock()
+	if a.session == nil || a.session.info.ID != sid || a.chat == nil {
+		a.chatMu.Unlock()
 		return "", "", false
 	}
 	items := a.chat.Items()
@@ -1494,20 +1950,11 @@ func (a *App) resolveUserMessage(it *components.ChatItem) (string, string, bool)
 		}
 		total++
 	}
+	a.chatMu.Unlock()
 	if userIndex < 0 {
 		return "", "", false
 	}
 	k := total - 1 - userIndex
-	msgs, err := a.deps.Sessions.Messages(sid)
-	if err != nil {
-		return "", "", false
-	}
-	var users []session.Message
-	for _, m := range msgs {
-		if m.Role == llm.RoleUser {
-			users = append(users, m)
-		}
-	}
 	if k < 0 || k >= len(users) {
 		return "", "", false
 	}
@@ -1620,26 +2067,34 @@ func (a *App) backFromSubagent() {
 
 func (a *App) loadMore() {
 	a.chatMu.Lock()
-	defer a.chatMu.Unlock()
 	mainID := ""
 	if a.agent != nil {
 		mainID = a.agent.ID
 	}
 	if !a.chat.HasMore() || a.session == nil || a.deps.Sessions == nil || a.viewID != mainID {
+		a.chatMu.Unlock()
 		return
 	}
+	sid := a.session.info.ID
 	viewID := a.session.viewID
 	if viewID == "" {
-		viewID = a.session.info.ID
+		viewID = sid
 	}
+	floor := a.loadedFloor
+	a.chatMu.Unlock()
+
 	msgs, err := a.deps.Sessions.Messages(viewID)
 	if err != nil {
-		a.chat.SetHasMore(false)
+		a.chatMu.Lock()
+		if a.session != nil && a.session.info.ID == sid && a.viewID == mainID {
+			a.chat.SetHasMore(false)
+		}
+		a.chatMu.Unlock()
 		return
 	}
 	var older []session.Message
 	for _, m := range msgs {
-		if m.Seq < a.loadedFloor {
+		if m.Seq < floor {
 			older = append(older, m)
 		}
 	}
@@ -1653,52 +2108,99 @@ func (a *App) loadMore() {
 	if moreBelow {
 		older = older[len(older)-batch:]
 	}
-	a.loadedFloor = older[0].Seq
-	a.chat.SetHasMore(moreBelow || a.session.info.CompactionParentID != "")
+	newFloor := older[0].Seq
 	items := messagesToItems(older)
+
+	a.chatMu.Lock()
+	defer a.chatMu.Unlock()
+	if a.session == nil || a.session.info.ID != sid || a.viewID != mainID {
+		return
+	}
+	a.loadedFloor = newFloor
+	a.chat.SetHasMore(moreBelow || a.session.info.CompactionParentID != "")
 	if len(items) > 0 {
-		a.main.items = append(items, a.main.items...)
+		if a.main != nil {
+			a.main.items = append(items, a.main.items...)
+		}
 		a.chat.PrependItems(items)
 		a.chat.SetBack(false)
 	}
 }
 
 func (a *App) loadParentSessionLocked() {
-	parentID := a.session.info.CompactionParentID
-	if parentID == "" {
-		a.chat.SetHasMore(false)
-		return
-	}
-	parent, err := a.deps.Sessions.Get(parentID)
-	if err != nil {
-		a.chat.SetHasMore(false)
-		return
-	}
-	msgs, err := a.deps.Sessions.Messages(parentID)
-	if err != nil {
-		a.chat.SetHasMore(false)
-		return
-	}
 	const batch = 50
-	moreBelow := len(msgs) > batch
-	if moreBelow {
-		msgs = msgs[len(msgs)-batch:]
-	}
-	if len(msgs) == 0 {
-		a.session.info.CompactionParentID = parent.CompactionParentID
-		a.session.viewID = parentID
-		a.loadParentSessionLocked()
+	a.chatMu.Lock()
+	if a.session == nil || a.deps.Sessions == nil {
+		a.chatMu.Unlock()
 		return
 	}
-	a.loadedFloor = msgs[0].Seq
-	divider := &components.ChatItem{Kind: components.ItemCompactionDivider, Text: i18n.T("chat.compactedDivider")}
-	items := append([]*components.ChatItem{divider}, messagesToItems(msgs)...)
-	a.main.items = append(items, a.main.items...)
-	a.chat.PrependItems(items)
-	a.chat.SetHasMore(moreBelow || parent.CompactionParentID != "")
-	a.chat.SetBack(false)
-	a.session.viewID = parentID
-	a.session.info.CompactionParentID = parent.CompactionParentID
+	sid := a.session.info.ID
+	parentID := a.session.info.CompactionParentID
+	a.chatMu.Unlock()
+
+	for {
+		if parentID == "" {
+			a.chatMu.Lock()
+			if a.session != nil && a.session.info.ID == sid {
+				a.chat.SetHasMore(false)
+			}
+			a.chatMu.Unlock()
+			return
+		}
+		parent, err := a.deps.Sessions.Get(parentID)
+		if err != nil {
+			a.chatMu.Lock()
+			if a.session != nil && a.session.info.ID == sid {
+				a.chat.SetHasMore(false)
+			}
+			a.chatMu.Unlock()
+			return
+		}
+		msgs, err := a.deps.Sessions.Messages(parentID)
+		if err != nil {
+			a.chatMu.Lock()
+			if a.session != nil && a.session.info.ID == sid {
+				a.chat.SetHasMore(false)
+			}
+			a.chatMu.Unlock()
+			return
+		}
+		moreBelow := len(msgs) > batch
+		if moreBelow {
+			msgs = msgs[len(msgs)-batch:]
+		}
+		if len(msgs) == 0 {
+			a.chatMu.Lock()
+			if a.session == nil || a.session.info.ID != sid {
+				a.chatMu.Unlock()
+				return
+			}
+			a.session.info.CompactionParentID = parent.CompactionParentID
+			a.session.viewID = parentID
+			a.chatMu.Unlock()
+			parentID = parent.CompactionParentID
+			continue
+		}
+		newFloor := msgs[0].Seq
+		divider := &components.ChatItem{Kind: components.ItemCompactionDivider, Text: i18n.T("chat.compactedDivider")}
+		items := append([]*components.ChatItem{divider}, messagesToItems(msgs)...)
+		a.chatMu.Lock()
+		if a.session == nil || a.session.info.ID != sid {
+			a.chatMu.Unlock()
+			return
+		}
+		a.loadedFloor = newFloor
+		if a.main != nil {
+			a.main.items = append(items, a.main.items...)
+		}
+		a.chat.PrependItems(items)
+		a.chat.SetHasMore(moreBelow || parent.CompactionParentID != "")
+		a.chat.SetBack(false)
+		a.session.viewID = parentID
+		a.session.info.CompactionParentID = parent.CompactionParentID
+		a.chatMu.Unlock()
+		return
+	}
 }
 
 func messagesToItems(msgs []session.Message) []*components.ChatItem {

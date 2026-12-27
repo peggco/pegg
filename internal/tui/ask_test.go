@@ -18,6 +18,7 @@ func TestCurrentSessionAskNotDismissedWhileFollowing(t *testing.T) {
 	app.attachCancel = func() {}
 	app.followSessionID = "sess"
 	app.chatMu.Unlock()
+	app.followActive.Store(true)
 
 	dismissed := make(chan agent.AgentAskAnswer, 1)
 	if err := bus.Subscribe(agent.TopicAgentAskAnswer, func(e agent.AgentAskAnswer) {
@@ -46,18 +47,12 @@ func TestCurrentSessionAskNotDismissedWhileFollowing(t *testing.T) {
 	case <-time.After(100 * time.Millisecond):
 	}
 
-	app.chatMu.Lock()
-	app.handlingAttached = true
-	app.chatMu.Unlock()
 	app.onAgentAsk(agent.AgentAsk{
 		AgentID:   orch.ID,
 		AgentName: "orch",
 		RequestID: "req-1",
 		Questions: questions,
-	})
-	app.chatMu.Lock()
-	app.handlingAttached = false
-	app.chatMu.Unlock()
+	}, true)
 	app.runUIQueue()
 
 	if !app.home.AskOpen() {

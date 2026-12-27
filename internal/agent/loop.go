@@ -30,6 +30,8 @@ type runState struct {
 	maxTokens          int
 	truncations        int
 	truncatedOutput    string
+	usedCallIDs        map[string]bool
+	callIDSeq          int
 }
 
 const (
@@ -354,11 +356,64 @@ func (a *Agent) drainInjected(state *runState) {
 
 func (a *Agent) resolveInputCalls(ctx context.Context, state *runState, calls []llm.ToolCall) {
 	msg := llm.AssistantMessage("")
+	calls = normalizeToolCalls(state, calls)
 	msg.ToolCalls = calls
 	state.history = append(state.history, msg)
 	ctx = a.withSession(ctx)
 	a.executeTools(ctx, state, calls)
 	a.attachToolAttachments(state)
+}
+
+func normalizeToolCalls(state *runState, calls []llm.ToolCall) []llm.ToolCall {
+	if len(calls) == 0 {
+		return calls
+	}
+	if state.usedCallIDs == nil {
+		state.usedCallIDs = make(map[string]bool)
+		for _, m := range state.history {
+			for _, tc := range m.ToolCalls {
+				if tc.ID != "" {
+					state.usedCallIDs[tc.ID] = true
+				}
+			}
+			if m.Role == llm.RoleTool && m.ToolCallID != "" {
+				state.usedCallIDs[m.ToolCallID] = true
+			}
+		}
+	}
+	out := make([]llm.ToolCall, len(calls))
+	copy(out, calls)
+	keep := make([]bool, len(out))
+	reserved := make(map[string]bool, len(state.usedCallIDs)+len(out))
+	for id := range state.usedCallIDs {
+		reserved[id] = true
+	}
+	for i := range out {
+		id := out[i].ID
+		if id == "" || reserved[id] {
+			continue
+		}
+		keep[i] = true
+		reserved[id] = true
+	}
+	for i := range out {
+		if keep[i] {
+			state.usedCallIDs[out[i].ID] = true
+			continue
+		}
+		var id string
+		for {
+			state.callIDSeq++
+			id = fmt.Sprintf("call_%d", state.callIDSeq)
+			if !reserved[id] {
+				break
+			}
+		}
+		reserved[id] = true
+		out[i].ID = id
+		state.usedCallIDs[id] = true
+	}
+	return out
 }
 
 func (a *Agent) attachToolAttachments(state *runState) {
@@ -579,6 +634,7 @@ func (a *Agent) iterate(ctx context.Context, state *runState, prov llm.Provider)
 		msg.Reasoning = reasoning
 	}
 	calls := resp.GetToolCalls()
+	calls = normalizeToolCalls(state, calls)
 	if len(calls) > 0 {
 		msg.ToolCalls = calls
 	}
@@ -640,6 +696,7 @@ func (a *Agent) iterateStream(ctx context.Context, state *runState, prov llm.Pro
 			msg.Reasoning = acc.reasoning
 		}
 		calls := acc.toolCalls()
+		calls = normalizeToolCalls(state, calls)
 		if len(calls) > 0 {
 			msg.ToolCalls = calls
 		}
@@ -671,6 +728,10 @@ func (a *Agent) iterateStream(ctx context.Context, state *runState, prov llm.Pro
 		if len(msg.ToolCalls) > 0 {
 			calls = msg.ToolCalls
 		}
+	}
+	calls = normalizeToolCalls(state, calls)
+	if len(calls) > 0 {
+		msg.ToolCalls = calls
 	}
 
 	for _, call := range calls {

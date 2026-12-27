@@ -39,8 +39,9 @@ func isActiveShellItem(it *components.ChatItem) bool {
 func (a *App) activeWorkEntriesLocked() []activeWorkEntry {
 	var entries []activeWorkEntry
 	seen := make(map[*components.ChatItem]bool)
+	seenKeys := make(map[string]bool)
 	addTranscript := func(t *agentTranscript) {
-		if t == nil {
+		if t == nil || t.done || t.err != "" {
 			return
 		}
 		source := t.name
@@ -50,6 +51,12 @@ func (a *App) activeWorkEntriesLocked() []activeWorkEntry {
 		for _, it := range t.items {
 			if it == nil || seen[it] {
 				continue
+			}
+			if it.Kind == components.ItemTool && it.ID != "" {
+				if seenKeys[it.ID] {
+					continue
+				}
+				seenKeys[it.ID] = true
 			}
 			switch {
 			case isActiveShellItem(it):
@@ -129,12 +136,21 @@ func (a *App) refreshActiveWorkLocked() {
 		}
 	}
 	a.home.StatusBar().SetActiveWork(shells, subagents)
-	if m, ok := a.getOverlay().(*activeWorkModal); ok {
-		if m.detail == nil && len(entries) == 0 {
-			a.setOverlay(nil)
+	changed := shells != a.activeWorkShells || subagents != a.activeWorkTasks
+	a.activeWorkShells = shells
+	a.activeWorkTasks = subagents
+	overlayOpen := a.activeWorkOverlayOpen()
+	if overlayOpen {
+		if m, ok := a.getOverlay().(*activeWorkModal); ok {
+			if m.detail == nil && len(entries) == 0 {
+				a.setOverlay(nil)
+				changed = true
+			}
 		}
 	}
-	a.requestRedraw()
+	if changed || overlayOpen {
+		a.requestRedraw()
+	}
 }
 
 func (a *App) openActiveWorkModal() {
