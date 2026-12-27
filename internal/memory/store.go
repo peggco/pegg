@@ -137,20 +137,38 @@ func (s *Store) AppendEntries(blocks []string, entries []IndexEntry) (int, error
 		return 0, fmt.Errorf("memory: append session file: %w", err)
 	}
 
-	if err := s.appendIndexLocked(existing, newRows); err != nil {
+	if err := s.appendIndexLocked(newRows); err != nil {
 		return 0, err
 	}
 	return len(newRows), nil
 }
 
-func (s *Store) appendIndexLocked(existing []IndexEntry, rows []IndexEntry) error {
+func (s *Store) appendIndexLocked(rows []IndexEntry) error {
+	if len(rows) == 0 {
+		return nil
+	}
 	var b strings.Builder
-	for _, r := range append(existing, rows...) {
+	for _, r := range rows {
 		b.WriteString(r.row())
 		b.WriteString("\n")
 	}
-	if err := os.WriteFile(s.path(indexFile), []byte(b.String()), 0o644); err != nil {
+	content := b.String()
+	f, err := os.OpenFile(s.path(indexFile), os.O_CREATE|os.O_RDWR|os.O_APPEND, 0o644)
+	if err != nil {
+		return fmt.Errorf("memory: open index: %w", err)
+	}
+	if fi, err := f.Stat(); err == nil && fi.Size() > 0 {
+		var last [1]byte
+		if _, err := f.ReadAt(last[:], fi.Size()-1); err == nil && last[0] != '\n' {
+			content = "\n" + content
+		}
+	}
+	if _, err := f.WriteString(content); err != nil {
+		_ = f.Close()
 		return fmt.Errorf("memory: write index: %w", err)
+	}
+	if err := f.Close(); err != nil {
+		return fmt.Errorf("memory: close index: %w", err)
 	}
 	return nil
 }
@@ -163,15 +181,27 @@ func (s *Store) readIndexLocked() ([]IndexEntry, error) {
 		}
 		return nil, fmt.Errorf("memory: read index: %w", err)
 	}
-	var entries []IndexEntry
-	for _, line := range strings.Split(string(data), "\n") {
+	text := string(data)
+	entries := make([]IndexEntry, 0, strings.Count(text, "\n")+1)
+	start := 0
+	for start <= len(text) {
+		idx := strings.IndexByte(text[start:], '\n')
+		var line string
+		if idx < 0 {
+			line = text[start:]
+		} else {
+			line = text[start : start+idx]
+		}
 		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
+		if line != "" && !strings.HasPrefix(line, "#") {
+			if e, ok := parseIndexRow(line); ok {
+				entries = append(entries, e)
+			}
 		}
-		if e, ok := parseIndexRow(line); ok {
-			entries = append(entries, e)
+		if idx < 0 {
+			break
 		}
+		start += idx + 1
 	}
 	return entries, nil
 }

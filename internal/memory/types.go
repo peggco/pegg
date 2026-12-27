@@ -1,6 +1,7 @@
 package memory
 
 import (
+	"strings"
 	"time"
 
 	"github.com/peggco/pegg/internal/core/config"
@@ -114,10 +115,17 @@ func (e IndexEntry) row() string {
 }
 
 func parseIndexRow(line string) (IndexEntry, bool) {
-	parts := splitN(line, indexSeparator, indexFields)
-	if len(parts) < indexFields {
-		return IndexEntry{}, false
+	var parts [indexFields]string
+	rest := line
+	for i := 0; i < indexFields-1; i++ {
+		idx := strings.Index(rest, indexSeparator)
+		if idx < 0 {
+			return IndexEntry{}, false
+		}
+		parts[i] = strings.TrimSpace(rest[:idx])
+		rest = rest[idx+len(indexSeparator):]
 	}
+	parts[indexFields-1] = strings.TrimSpace(rest)
 	return IndexEntry{
 		ID:       parts[0],
 		Date:     parts[1],

@@ -1,9 +1,10 @@
 package memory
 
 import (
-	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 type SearchHit struct {
@@ -23,35 +24,38 @@ func sanitize(s string) string {
 	return strings.TrimSpace(s)
 }
 
-func splitN(s, sep string, n int) []string {
-	parts := strings.SplitN(s, sep, n)
-	for i := range parts {
-		parts[i] = strings.TrimSpace(parts[i])
-	}
-	return parts
-}
-
 func splitBlocks(content string) []string {
 	var blocks []string
-	var cur strings.Builder
-	started := false
-	for _, line := range strings.Split(content, "\n") {
+	start := -1
+	i := 0
+	for i <= len(content) {
+		lineEnd := strings.IndexByte(content[i:], '\n')
+		var line string
+		var next int
+		if lineEnd < 0 {
+			line = content[i:]
+			next = len(content) + 1
+		} else {
+			line = content[i : i+lineEnd]
+			next = i + lineEnd + 1
+		}
 		if strings.HasPrefix(line, "## ") {
-			if started && cur.Len() > 0 {
-				blocks = append(blocks, strings.TrimSpace(cur.String()))
+			if start >= 0 {
+				if b := strings.TrimSpace(content[start:i]); b != "" {
+					blocks = append(blocks, b)
+				}
 			}
-			cur.Reset()
-			cur.WriteString(line)
-			started = true
-			continue
+			start = i
 		}
-		if started {
-			cur.WriteString("\n")
-			cur.WriteString(line)
+		if lineEnd < 0 {
+			break
 		}
+		i = next
 	}
-	if started && cur.Len() > 0 {
-		blocks = append(blocks, strings.TrimSpace(cur.String()))
+	if start >= 0 {
+		if b := strings.TrimSpace(content[start:]); b != "" {
+			blocks = append(blocks, b)
+		}
 	}
 	return blocks
 }
@@ -66,13 +70,34 @@ func extractBlock(content, heading string) (string, bool) {
 	return "", false
 }
 
-var idRe = regexp.MustCompile(`^## (obs-|sum-)[0-9a-f]{6,}`)
-
 func extractID(block string) string {
-	if m := idRe.FindString(block); m != "" {
-		return strings.TrimPrefix(strings.TrimPrefix(m, "## "), " ")
+	if !strings.HasPrefix(block, "## ") {
+		return ""
 	}
-	return ""
+	rest := block[3:]
+	offset := 0
+	switch {
+	case strings.HasPrefix(rest, "obs-"):
+		offset = len("obs-")
+	case strings.HasPrefix(rest, "sum-"):
+		offset = len("sum-")
+	default:
+		return ""
+	}
+	hexStart := 3 + offset
+	n := 0
+	for hexStart+n < len(block) {
+		c := block[hexStart+n]
+		if (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') {
+			n++
+			continue
+		}
+		break
+	}
+	if n < 6 {
+		return ""
+	}
+	return block[3 : hexStart+n]
 }
 
 func parseBlockHeader(block string) (id, typ, title, date string) {
@@ -128,10 +153,28 @@ func parseGateIndices(out string) []int {
 }
 
 func firstHeading(block string) string {
-	for _, line := range strings.Split(block, "\n") {
-		if strings.HasPrefix(line, "## ") {
-			return strings.TrimPrefix(line, "## ")
+	if strings.HasPrefix(block, "## ") {
+		if i := strings.IndexByte(block, '\n'); i >= 0 {
+			return block[3:i]
 		}
+		return block[3:]
+	}
+	start := 0
+	for start < len(block) {
+		idx := strings.IndexByte(block[start:], '\n')
+		var line string
+		if idx < 0 {
+			line = block[start:]
+		} else {
+			line = block[start : start+idx]
+		}
+		if strings.HasPrefix(line, "## ") {
+			return line[3:]
+		}
+		if idx < 0 {
+			break
+		}
+		start += idx + 1
 	}
 	return ""
 }
@@ -140,9 +183,27 @@ func scoreBlock(lowerQuery string, terms []string, title, body string) int {
 	if lowerQuery == "" {
 		return 0
 	}
-	titleLower := strings.ToLower(title)
-	bodyLower := strings.ToLower(body)
-	if strings.Contains(titleLower, lowerQuery) {
+	if !isASCIIText(lowerQuery) {
+		lowerTitle := strings.ToLower(title)
+		lowerBody := strings.ToLower(body)
+		if strings.Contains(lowerTitle, lowerQuery) {
+			return 100 + len(terms)
+		}
+		score := 0
+		for _, t := range terms {
+			if t == "" {
+				continue
+			}
+			if strings.Contains(lowerTitle, t) {
+				score += 4
+			}
+			if strings.Contains(lowerBody, t) {
+				score += 1
+			}
+		}
+		return score
+	}
+	if containsFoldASCII(title, lowerQuery) {
 		return 100 + len(terms)
 	}
 	score := 0
@@ -150,14 +211,86 @@ func scoreBlock(lowerQuery string, terms []string, title, body string) int {
 		if t == "" {
 			continue
 		}
-		if strings.Contains(titleLower, t) {
+		if containsFoldASCII(title, t) {
 			score += 4
 		}
-		if strings.Contains(bodyLower, t) {
+		if containsFoldASCII(body, t) {
 			score += 1
 		}
 	}
 	return score
+}
+
+func isASCIIText(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
+}
+
+func containsFoldASCII(haystack, lowerNeedle string) bool {
+	if lowerNeedle == "" {
+		return true
+	}
+	for i := 0; i < len(lowerNeedle); i++ {
+		if lowerNeedle[i] >= 0x80 {
+			return strings.Contains(strings.ToLower(haystack), lowerNeedle)
+		}
+	}
+	first := lowerNeedle[0]
+	for i := 0; i < len(haystack); {
+		c := haystack[i]
+		if c >= 0x80 {
+			r, size := utf8.DecodeRuneInString(haystack[i:])
+			lr := unicode.ToLower(r)
+			if lr < 0x80 && byte(lr) == first && matchFoldASCIITail(haystack[i+size:], lowerNeedle[1:]) {
+				return true
+			}
+			i += size
+			continue
+		}
+		if asciiLower(c) != first {
+			i++
+			continue
+		}
+		if matchFoldASCIITail(haystack[i+1:], lowerNeedle[1:]) {
+			return true
+		}
+		i++
+	}
+	return false
+}
+
+func matchFoldASCIITail(haystack, needled string) bool {
+	for k := 0; k < len(needled); k++ {
+		if len(haystack) == 0 {
+			return false
+		}
+		c := haystack[0]
+		if c < 0x80 {
+			if asciiLower(c) != needled[k] {
+				return false
+			}
+			haystack = haystack[1:]
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(haystack)
+		lr := unicode.ToLower(r)
+		if lr >= 0x80 || byte(lr) != needled[k] {
+			return false
+		}
+		haystack = haystack[size:]
+	}
+	return true
+}
+
+func asciiLower(c byte) byte {
+	if c >= 'A' && c <= 'Z' {
+		return c + ('a' - 'A')
+	}
+	return c
 }
 
 func clampTo(s string, max int) string {
