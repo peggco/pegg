@@ -202,3 +202,18 @@ func TestReadToolDoesNotAttachSVG(t *testing.T) {
 		t.Fatalf("SVG should be read as text: out=%q atts=%d", out, len(sink.Attachments()))
 	}
 }
+
+func TestFormatReadOutputSeparatorEdgeCases(t *testing.T) {
+	out := formatReadOutput("Path: f.go\n---", 1, 2000)
+	if out != "<file>\n</file>" {
+		t.Fatalf("EOF separator output = %q", out)
+	}
+	out = formatReadOutput("Path: f.go | Lines: 1\n---\n     1: Lines: 99\n", 1, 2000)
+	if !contains(t, out, "Lines: 99") || contains(t, out, "more lines") {
+		t.Fatalf("content must not be parsed as header: %q", out)
+	}
+	out = formatReadOutput("Path: f.go | Lines: 3\n---\n     1: head\n---\n     2: tail\n", 1, 2000)
+	if !contains(t, out, "tail") || !contains(t, out, "---") {
+		t.Fatalf("separator inside content must be preserved: %q", out)
+	}
+}
