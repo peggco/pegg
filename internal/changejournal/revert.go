@@ -10,13 +10,66 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/peggco/pegg/internal/session"
+	"github.com/peggco/pegg/internal/vfs"
 )
+
+func restoreContext() context.Context {
+	ctx := withSuppressed(context.Background())
+	ctx = vfs.WithoutMutationHooks(ctx)
+	return vfs.WithoutSync(ctx)
+}
 
 func (m *Manager) snapshots(sessionID string) ([]session.Snapshot, error) {
 	if m.sessions == nil {
 		return nil, nil
 	}
 	return m.sessions.Snapshots(sessionID)
+}
+
+func (m *Manager) snapshotByID(sessionID, snapshotID string) (*session.Snapshot, error) {
+	if m.sessions == nil {
+		return nil, nil
+	}
+	if getter, ok := m.sessions.(interface {
+		GetSessionSnapshot(sessionID, id string) (*session.Snapshot, error)
+	}); ok {
+		snap, err := getter.GetSessionSnapshot(sessionID, snapshotID)
+		if err != nil {
+			if errors.Is(err, session.ErrSnapshotNotFound) {
+				return nil, nil
+			}
+			return nil, err
+		}
+		if snap == nil || snap.SessionID != sessionID {
+			return nil, nil
+		}
+		return snap, nil
+	}
+	if getter, ok := m.sessions.(interface {
+		GetSnapshot(id string) (*session.Snapshot, error)
+	}); ok {
+		snap, err := getter.GetSnapshot(snapshotID)
+		if err != nil {
+			if errors.Is(err, session.ErrSnapshotNotFound) {
+				return nil, nil
+			}
+			return nil, err
+		}
+		if snap == nil || snap.SessionID != sessionID {
+			return nil, nil
+		}
+		return snap, nil
+	}
+	snaps, err := m.snapshots(sessionID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range snaps {
+		if snaps[i].ID == snapshotID {
+			return &snaps[i], nil
+		}
+	}
+	return nil, nil
 }
 
 func (m *Manager) RevertMessage(sessionID, messageID string) (Result, error) {
@@ -55,16 +108,9 @@ func (m *Manager) revertSnapshot(sessionID, snapshotID string) (Result, error) {
 	if snapshotID == "" {
 		return res, nil
 	}
-	snaps, err := m.snapshots(sessionID)
+	snap, err := m.snapshotByID(sessionID, snapshotID)
 	if err != nil {
 		return res, err
-	}
-	var snap *session.Snapshot
-	for i := range snaps {
-		if snaps[i].ID == snapshotID {
-			snap = &snaps[i]
-			break
-		}
 	}
 	if snap == nil {
 		return res, nil
@@ -105,8 +151,144 @@ func (m *Manager) revertSnapshot(sessionID, snapshotID string) (Result, error) {
 	return res, nil
 }
 
+type restorePathState struct {
+	rel           string
+	loadErr       error
+	loaded        bool
+	exists        bool
+	data          []byte
+	hash          string
+	initialExists bool
+	initialHash   string
+	touched       []touchedEntry
+}
+
+type oldEntryFields struct {
+	revertedAt   *time.Time
+	revertID     string
+	restoredHash string
+	conflict     string
+	undoConflict string
+}
+
+func captureOldEntry(e *Entry) oldEntryFields {
+	old := oldEntryFields{
+		revertID:     e.RevertID,
+		restoredHash: e.RestoredHash,
+		conflict:     e.Conflict,
+		undoConflict: e.UndoConflict,
+	}
+	if e.RevertedAt != nil {
+		t := *e.RevertedAt
+		old.revertedAt = &t
+	}
+	return old
+}
+
+func (o oldEntryFields) apply(e *Entry) {
+	e.RevertedAt = o.revertedAt
+	e.RevertID = o.revertID
+	e.RestoredHash = o.restoredHash
+	e.Conflict = o.conflict
+	e.UndoConflict = o.undoConflict
+}
+
+type touchedEntry struct {
+	entry    *Entry
+	resIndex int
+	status   Status
+	old      oldEntryFields
+}
+
+func (st *restorePathState) dirty() bool {
+	if !st.loaded || st.loadErr != nil {
+		return false
+	}
+	if st.exists != st.initialExists {
+		return true
+	}
+	return st.exists && st.hash != st.initialHash
+}
+
+func (m *Manager) loadRestorePath(rel string) *restorePathState {
+	st := &restorePathState{rel: rel, loaded: true}
+	phys, err := m.fs.Resolve(rel)
+	if err != nil {
+		st.loadErr = err
+		return st
+	}
+	data, err := os.ReadFile(phys)
+	if err != nil {
+		if !os.IsNotExist(err) {
+			st.loadErr = err
+		}
+		return st
+	}
+	st.exists = true
+	st.data = data
+	st.hash = hashBytes(data)
+	st.initialExists = true
+	st.initialHash = st.hash
+	return st
+}
+
+func (r *Result) removeStatus(status Status) {
+	switch status {
+	case StatusRestored:
+		r.Restored--
+	case StatusDeleted:
+		r.Deleted--
+	case StatusConflict, StatusMissingBackup:
+		r.Conflicts--
+	default:
+		r.Skipped--
+	}
+}
+
+func (m *Manager) flushStates(order []string, states map[string]*restorePathState, res *Result, undo bool) {
+	ctx := restoreContext()
+	for _, rel := range order {
+		st := states[rel]
+		if !st.dirty() {
+			continue
+		}
+		var err error
+		if st.exists {
+			_, err = m.fs.WriteCtx(ctx, st.rel, st.data)
+		} else {
+			err = m.fs.DeleteCtx(ctx, st.rel)
+		}
+		if err == nil {
+			continue
+		}
+		msg := err.Error()
+		for _, t := range st.touched {
+			t.old.apply(t.entry)
+			if undo {
+				t.entry.UndoConflict = msg
+			} else {
+				t.entry.Conflict = msg
+			}
+			res.removeStatus(t.status)
+			res.Conflicts++
+			res.Files[t.resIndex] = changeFor(t.entry, StatusConflict, msg)
+		}
+	}
+}
+
 func (m *Manager) revertEntriesLocked(j *journal, revertID string, entries []*Entry) Result {
 	res := Result{SessionID: j.SessionID, Action: ActionRevert, RevertID: revertID}
+	states := make(map[string]*restorePathState)
+	var order []string
+	stateFor := func(rel string) *restorePathState {
+		st := states[rel]
+		if st == nil {
+			st = m.loadRestorePath(rel)
+			states[rel] = st
+			order = append(order, rel)
+		}
+		return st
+	}
 	for _, e := range entries {
 		if !e.Tracked {
 			res.add(changeFor(e, StatusNotTracked, e.Reason))
@@ -116,78 +298,83 @@ func (m *Manager) revertEntriesLocked(j *journal, revertID string, entries []*En
 			res.add(changeFor(e, StatusAlreadyReverted, ""))
 			continue
 		}
-		if conflict := m.revertEntryLocked(e, revertID); conflict != "" {
+		st := stateFor(e.Path)
+		old := captureOldEntry(e)
+		conflict, changed := m.revertEntryState(st, e, revertID)
+		if conflict != "" {
 			e.Conflict = conflict
 			res.add(changeFor(e, StatusConflict, conflict))
 			continue
 		}
-		switch e.Op {
-		case OpAdd:
-			res.add(changeFor(e, StatusDeleted, ""))
-		default:
-			res.add(changeFor(e, StatusRestored, ""))
+		status := StatusRestored
+		if e.Op == OpAdd {
+			status = StatusDeleted
+		}
+		idx := len(res.Files)
+		res.add(changeFor(e, status, ""))
+		if changed {
+			st.touched = append(st.touched, touchedEntry{entry: e, resIndex: idx, status: status, old: old})
 		}
 	}
+	m.flushStates(order, states, &res, false)
 	return res
 }
 
-func (m *Manager) revertEntryLocked(e *Entry, revertID string) string {
-	current, exists, err := m.currentHash(e.Path)
-	if err != nil {
-		return err.Error()
+func (m *Manager) revertEntryState(st *restorePathState, e *Entry, revertID string) (string, bool) {
+	if st.loadErr != nil {
+		return st.loadErr.Error(), false
 	}
-
 	switch e.Op {
 	case OpAdd:
-		if !exists {
+		if !st.exists {
 			m.markReverted(e, revertID, "")
-			return ""
+			return "", false
 		}
-		if current != e.AfterHash {
-			return "file changed after the agent wrote it"
+		if st.hash != e.AfterHash {
+			return "file changed after the agent wrote it", false
 		}
-		if err := m.fs.DeleteCtx(withSuppressed(context.Background()), e.Path); err != nil {
-			return err.Error()
-		}
+		st.exists = false
+		st.data = nil
+		st.hash = ""
 		m.markReverted(e, revertID, "")
-		return ""
+		return "", true
 	case OpModify:
-		if !exists {
-			return "file missing after the agent changed it"
+		if !st.exists {
+			return "file missing after the agent changed it", false
 		}
-		if current != e.AfterHash {
-			return "file changed after the agent wrote it"
+		if st.hash != e.AfterHash {
+			return "file changed after the agent wrote it", false
 		}
 		if e.BackupPath == "" {
-			return "missing backup"
+			return "missing backup", false
 		}
 		data, err := m.readBackup(e.BackupPath)
 		if err != nil {
-			return "missing backup"
+			return "missing backup", false
 		}
-		if _, err := m.fs.WriteCtx(withSuppressed(context.Background()), e.Path, data); err != nil {
-			return err.Error()
-		}
-		m.markReverted(e, revertID, hashBytes(data))
-		return ""
+		st.exists = true
+		st.data = data
+		st.hash = hashBytes(data)
+		m.markReverted(e, revertID, st.hash)
+		return "", true
 	case OpDelete:
-		if exists {
-			return "file changed after the agent deleted it"
+		if st.exists {
+			return "file changed after the agent deleted it", false
 		}
 		if e.BackupPath == "" {
-			return "missing backup"
+			return "missing backup", false
 		}
 		data, err := m.readBackup(e.BackupPath)
 		if err != nil {
-			return "missing backup"
+			return "missing backup", false
 		}
-		if _, err := m.fs.WriteCtx(withSuppressed(context.Background()), e.Path, data); err != nil {
-			return err.Error()
-		}
-		m.markReverted(e, revertID, hashBytes(data))
-		return ""
+		st.exists = true
+		st.data = data
+		st.hash = hashBytes(data)
+		m.markReverted(e, revertID, st.hash)
+		return "", true
 	default:
-		return "unsupported operation"
+		return "unsupported operation", false
 	}
 }
 
@@ -216,68 +403,85 @@ func (m *Manager) UndoRevert(sessionID, revertID string) (Result, error) {
 	}
 	sort.Slice(targets, func(i, k int) bool { return targets[i].Seq < targets[k].Seq })
 
+	states := make(map[string]*restorePathState)
+	var order []string
+	stateFor := func(rel string) *restorePathState {
+		st := states[rel]
+		if st == nil {
+			st = m.loadRestorePath(rel)
+			states[rel] = st
+			order = append(order, rel)
+		}
+		return st
+	}
 	for _, e := range targets {
-		if conflict := m.undoEntryLocked(e); conflict != "" {
+		st := stateFor(e.Path)
+		old := captureOldEntry(e)
+		conflict, changed := m.undoEntryState(st, e)
+		if conflict != "" {
 			e.UndoConflict = conflict
 			res.add(changeFor(e, StatusConflict, conflict))
 			continue
 		}
+		status := StatusRestored
 		if e.Op == OpDelete {
-			res.add(changeFor(e, StatusDeleted, ""))
-		} else {
-			res.add(changeFor(e, StatusRestored, ""))
+			status = StatusDeleted
+		}
+		idx := len(res.Files)
+		res.add(changeFor(e, status, ""))
+		if changed {
+			st.touched = append(st.touched, touchedEntry{entry: e, resIndex: idx, status: status, old: old})
 		}
 	}
+	m.flushStates(order, states, &res, true)
 	if err := m.saveLocked(j); err != nil {
 		return res, err
 	}
 	return res, nil
 }
 
-func (m *Manager) undoEntryLocked(e *Entry) string {
-	current, exists, err := m.currentHash(e.Path)
-	if err != nil {
-		return err.Error()
+func (m *Manager) undoEntryState(st *restorePathState, e *Entry) (string, bool) {
+	if st.loadErr != nil {
+		return st.loadErr.Error(), false
 	}
-
 	switch e.Op {
 	case OpAdd:
-		if exists {
-			return "file changed since the revert"
+		if st.exists {
+			return "file changed since the revert", false
 		}
 		if e.ForwardBackup == "" {
-			return "missing backup"
+			return "missing backup", false
 		}
 		data, err := m.readBackup(e.ForwardBackup)
 		if err != nil {
-			return "missing backup"
+			return "missing backup", false
 		}
-		if _, err := m.fs.WriteCtx(withSuppressed(context.Background()), e.Path, data); err != nil {
-			return err.Error()
-		}
+		st.exists = true
+		st.data = data
+		st.hash = hashBytes(data)
 	case OpModify:
-		if !exists || current != e.RestoredHash {
-			return "file changed since the revert"
+		if !st.exists || st.hash != e.RestoredHash {
+			return "file changed since the revert", false
 		}
 		if e.ForwardBackup == "" {
-			return "missing backup"
+			return "missing backup", false
 		}
 		data, err := m.readBackup(e.ForwardBackup)
 		if err != nil {
-			return "missing backup"
+			return "missing backup", false
 		}
-		if _, err := m.fs.WriteCtx(withSuppressed(context.Background()), e.Path, data); err != nil {
-			return err.Error()
-		}
+		st.exists = true
+		st.data = data
+		st.hash = hashBytes(data)
 	case OpDelete:
-		if !exists || current != e.RestoredHash {
-			return "file changed since the revert"
+		if !st.exists || st.hash != e.RestoredHash {
+			return "file changed since the revert", false
 		}
-		if err := m.fs.DeleteCtx(withSuppressed(context.Background()), e.Path); err != nil {
-			return err.Error()
-		}
+		st.exists = false
+		st.data = nil
+		st.hash = ""
 	default:
-		return "unsupported operation"
+		return "unsupported operation", false
 	}
 
 	e.RevertedAt = nil
@@ -285,22 +489,7 @@ func (m *Manager) undoEntryLocked(e *Entry) string {
 	e.RestoredHash = ""
 	e.Conflict = ""
 	e.UndoConflict = ""
-	return ""
-}
-
-func (m *Manager) currentHash(rel string) (string, bool, error) {
-	phys, err := m.fs.Resolve(rel)
-	if err != nil {
-		return "", false, err
-	}
-	data, err := os.ReadFile(phys)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return "", false, nil
-		}
-		return "", false, err
-	}
-	return hashBytes(data), true, nil
+	return "", true
 }
 
 func (m *Manager) readBackup(rel string) ([]byte, error) {
