@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Pencil, Plus, Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { api } from '../lib/bridge';
-import { changeMode, errorText, startNewChat } from '../state/actions';
+import { changeMode, errorText, loadModels, startNewChat } from '../state/actions';
 import { store, useStore } from '../state/store';
 import { useT } from '../lib/i18n';
-import type { CompactionSettings, PermissionsSettings, SettingsSnapshot } from '../types';
+import type { CompactionSettings, ModelEntry, PermissionsSettings, SettingsSnapshot } from '../types';
 import { Card, Empty, Field, PageHead, Range, SaveBar, Segmented, Switch } from './SettingsUI';
 import { MCPModal } from './MCPModal';
 
@@ -236,11 +236,80 @@ const AUTO_RULES: Record<string, string> = {
 const MANUAL_RULES = Object.fromEntries(Object.keys(AUTO_RULES).map((key) => [key, 'semi-ask']));
 const JUDGE_RULES = Object.fromEntries(Object.keys(AUTO_RULES).map((key) => [key, 'semi-judge']));
 
+export function buildJudgeModelOptions(
+  decisionModels: ModelEntry[],
+  models: ModelEntry[],
+  currentProvider: string,
+  currentModel: string,
+): ModelEntry[] {
+  const out: ModelEntry[] = [];
+  const seen = new Set<string>();
+  const add = (entry: ModelEntry) => {
+    const key = `${entry.provider}\u0000${entry.model.id}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(entry);
+  };
+  for (const entry of decisionModels) add(entry);
+  for (const entry of models) add(entry);
+  if (currentModel && !seen.has(`${currentProvider}\u0000${currentModel}`)) {
+    out.unshift({ provider: currentProvider, model: { id: currentModel } });
+  }
+  return out;
+}
+
+export function splitToolColumns<T>(
+  groups: Array<[string, T[]]>,
+): [Array<[string, T[]]>, Array<[string, T[]]>] {
+  if (groups.length <= 1) return [groups, []];
+  const total = groups.reduce((sum, [, items]) => sum + items.length + 1, 0);
+  let bestIndex = 1;
+  let bestDiff = Number.POSITIVE_INFINITY;
+  let leftWeight = 0;
+  for (let index = 0; index < groups.length - 1; index += 1) {
+    leftWeight += groups[index][1].length + 1;
+    const diff = Math.abs(total - 2 * leftWeight);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      bestIndex = index + 1;
+    }
+  }
+  return [groups.slice(0, bestIndex), groups.slice(bestIndex)];
+}
+
 export function PermissionsPanel({ snap, refresh }: PanelProps) {
   const t = useT();
   const [draft, setDraft] = useState<PermissionsSettings>(snap.permissions);
   const [saving, setSaving] = useState(false);
+  const [judgeOpen, setJudgeOpen] = useState(false);
+  const [judgeSearch, setJudgeSearch] = useState('');
+  const judgeBoxRef = useRef<HTMLDivElement>(null);
+  const decisionModels = useStore((s) => s.decisionModels);
+  const llmModels = useStore((s) => s.models);
+  const modelsLoading = useStore((s) => s.modelsLoading);
   useEffect(() => setDraft(snap.permissions), [snap.permissions]);
+
+  useEffect(() => {
+    if (!decisionModels.length && !llmModels.length && !modelsLoading) {
+      void loadModels();
+    }
+  }, [decisionModels.length, llmModels.length, modelsLoading]);
+
+  useEffect(() => {
+    if (!judgeOpen) return;
+    const onPointer = (event: MouseEvent) => {
+      if (!judgeBoxRef.current?.contains(event.target as Node)) setJudgeOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setJudgeOpen(false);
+    };
+    window.addEventListener('mousedown', onPointer);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('mousedown', onPointer);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [judgeOpen]);
 
   const groups = useMemo(() => {
     const map = new Map<string, typeof draft.tools>();
@@ -251,6 +320,26 @@ export function PermissionsPanel({ snap, refresh }: PanelProps) {
     }
     return Array.from(map.entries());
   }, [draft.tools]);
+
+  const columns = useMemo(() => splitToolColumns(groups), [groups]);
+
+  const judgeOptions = useMemo(
+    () => buildJudgeModelOptions(decisionModels, llmModels, draft.judgeProvider, draft.judgeModel),
+    [decisionModels, llmModels, draft.judgeProvider, draft.judgeModel],
+  );
+
+  const visibleJudgeOptions = useMemo(() => {
+    const query = judgeSearch.trim().toLowerCase();
+    if (!query) return judgeOptions;
+    return judgeOptions.filter((entry) =>
+      `${entry.model.name ?? ''} ${entry.model.id} ${entry.provider}`.toLowerCase().includes(query),
+    );
+  }, [judgeOptions, judgeSearch]);
+
+  const selectedJudge = judgeOptions.find(
+    (entry) => entry.provider === draft.judgeProvider && entry.model.id === draft.judgeModel,
+  );
+  const judgeAuto = !draft.judgeProvider && !draft.judgeModel;
 
   const setToolMode = (name: string, mode: string) => {
     setDraft((current) => ({
@@ -273,6 +362,16 @@ export function PermissionsPanel({ snap, refresh }: PanelProps) {
       ...current,
       tools: current.tools.map((tool) => ({ ...tool, mode: source[tool.name] ?? fallback })),
     }));
+  };
+
+  const selectJudgeModel = (entry: ModelEntry | null) => {
+    setDraft((current) => ({
+      ...current,
+      judgeProvider: entry?.provider ?? '',
+      judgeModel: entry?.model.id ?? '',
+    }));
+    setJudgeOpen(false);
+    setJudgeSearch('');
   };
 
   const save = async () => {
@@ -318,27 +417,81 @@ export function PermissionsPanel({ snap, refresh }: PanelProps) {
               ))}
             </select>
           </Field>
-          <Field label="Judge provider" hint="Used by semi-judge and judge modes.">
-            <select
-              className="select"
-              value={draft.judgeProvider}
-              onChange={(event) =>
-                setDraft((current) => ({ ...current, judgeProvider: event.target.value }))
-              }
-            >
-              <option value="">None</option>
-              {draft.judgeProviders.map((provider) => (
-                <option key={provider} value={provider}>{provider}</option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Judge model">
-            <input
-              className="input"
-              value={draft.judgeModel}
-              placeholder="Provider default"
-              onChange={(event) => setDraft((current) => ({ ...current, judgeModel: event.target.value }))}
-            />
+          <Field label="Judge model" hint="Used by semi-judge and judge modes.">
+            <div className="model-select" ref={judgeBoxRef}>
+              <button
+                type="button"
+                className="select model-select-trigger"
+                aria-haspopup="listbox"
+                aria-expanded={judgeOpen}
+                onClick={() => {
+                  setJudgeOpen((open) => !open);
+                  setJudgeSearch('');
+                }}
+              >
+                {judgeAuto ? (
+                  <span className="model-select-label">Default (automatic)</span>
+                ) : selectedJudge ? (
+                  <>
+                    <span className="model-select-label">
+                      {selectedJudge.model.name || selectedJudge.model.id}
+                    </span>
+                    <span className="model-id">{selectedJudge.provider}</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="model-select-label">
+                      {draft.judgeModel || 'Provider default'}
+                    </span>
+                    {draft.judgeProvider ? (
+                      <span className="model-id">{draft.judgeProvider}</span>
+                    ) : null}
+                  </>
+                )}
+              </button>
+              {judgeOpen ? (
+                <div className="popover model-select-popover" role="listbox">
+                  <div className="popover-search">
+                    <Search size={13} />
+                    <input
+                      autoFocus
+                      value={judgeSearch}
+                      placeholder="Search models"
+                      onChange={(event) => setJudgeSearch(event.target.value)}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    className={`popover-item${judgeAuto ? ' active' : ''}`}
+                    onClick={() => selectJudgeModel(null)}
+                  >
+                    <span>Default (automatic)</span>
+                    {judgeAuto ? <span className="check">✓</span> : null}
+                  </button>
+                  {visibleJudgeOptions.map((entry) => {
+                    const active =
+                      entry.provider === draft.judgeProvider && entry.model.id === draft.judgeModel;
+                    return (
+                      <button
+                        key={`${entry.provider}\u0000${entry.model.id}`}
+                        type="button"
+                        className={`popover-item${active ? ' active' : ''}`}
+                        onClick={() => selectJudgeModel(entry)}
+                      >
+                        <span>{entry.model.name || entry.model.id}</span>
+                        <span className="model-id">{entry.provider}</span>
+                        {active ? <span className="check">✓</span> : null}
+                      </button>
+                    );
+                  })}
+                  {!visibleJudgeOptions.length ? (
+                    <div className="settings-footnote model-select-empty">
+                      {modelsLoading ? 'Loading models…' : 'No models found'}
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
           </Field>
           <Field label="Judge threshold">
             <Range
@@ -351,22 +504,26 @@ export function PermissionsPanel({ snap, refresh }: PanelProps) {
             />
           </Field>
         </div>
-        <div className="perm-grid" style={{ marginTop: 12 }}>
-          {groups.map(([group, tools]) => (
-            <div key={group}>
-              <div className="perm-group">{group}</div>
-              {tools.map((tool) => (
-                <div className="perm-row" key={tool.name}>
-                  <span className="tool-name">{tool.name}</span>
-                  <select
-                    className="select"
-                    value={tool.mode}
-                    onChange={(event) => setToolMode(tool.name, event.target.value)}
-                  >
-                    {draft.modes.map((mode) => (
-                      <option key={mode} value={mode}>{mode}</option>
-                    ))}
-                  </select>
+        <div className="perm-grid">
+          {columns.map((column, index) => (
+            <div className="perm-col" key={index}>
+              {column.map(([group, tools]) => (
+                <div key={group}>
+                  <div className="perm-group">{group}</div>
+                  {tools.map((tool) => (
+                    <div className="perm-row" key={tool.name}>
+                      <span className="tool-name">{tool.name}</span>
+                      <select
+                        className="select"
+                        value={tool.mode}
+                        onChange={(event) => setToolMode(tool.name, event.target.value)}
+                      >
+                        {draft.modes.map((mode) => (
+                          <option key={mode} value={mode}>{mode}</option>
+                        ))}
+                      </select>
+                    </div>
+                  ))}
                 </div>
               ))}
             </div>

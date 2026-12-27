@@ -982,7 +982,7 @@ let modelsReloadPending = false;
 
 function applyModelList(res: ModelListResult): void {
   const models: ModelEntry[] = res.models ?? [];
-  store.set({ models, modelsLoading: false });
+  store.set({ models, decisionModels: res.decisionModels ?? [], modelsLoading: false });
   if (!models.length) return;
 
   const chat = store.get().chat;

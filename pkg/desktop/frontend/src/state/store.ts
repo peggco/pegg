@@ -73,6 +73,7 @@ export interface UIState {
   sessionsLoading: boolean;
   sessionsNextCursor?: string;
   models: ModelEntry[];
+  decisionModels: ModelEntry[];
   modelsLoading: boolean;
   workspace: string;
   recents: Recent[];
@@ -128,6 +129,7 @@ export const initialState: UIState = {
   sessionsLoading: false,
   sessionsNextCursor: undefined,
   models: [],
+  decisionModels: [],
   modelsLoading: false,
   workspace: '',
   recents: [],

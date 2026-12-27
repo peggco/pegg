@@ -6,6 +6,7 @@ import (
 	json "github.com/goccy/go-json"
 
 	"github.com/peggco/pegg/internal/core/config"
+	"github.com/peggco/pegg/internal/decision"
 	"github.com/peggco/pegg/internal/llm"
 )
 
@@ -14,8 +15,9 @@ type modelListParams struct {
 }
 
 type modelListResult struct {
-	Models    []modelEntry `json:"models"`
-	Preferred *modelEntry  `json:"preferred,omitempty"`
+	Models         []modelEntry `json:"models"`
+	Preferred      *modelEntry  `json:"preferred,omitempty"`
+	DecisionModels []modelEntry `json:"decisionModels,omitempty"`
 }
 
 type modelEntry struct {
@@ -80,7 +82,17 @@ func (s *Server) handleListModels(ctx context.Context, params json.RawMessage) (
 			out = append(out, modelEntry{Provider: name, Model: mdl, ReasoningEfforts: reasoningEffortsOf(mdl)})
 		}
 	}
-	return modelListResult{Models: out, Preferred: preferredModelEntry(cfg, s.llmMgr, out)}, nil
+	decisionModels := make([]modelEntry, 0)
+	for _, info := range decision.NewManager(s.log, s.llmMgr).Models() {
+		if req.Provider != "" && info.Provider != req.Provider {
+			continue
+		}
+		decisionModels = append(decisionModels, modelEntry{
+			Provider: info.Provider,
+			Model:    llm.Model{ID: info.ID, Name: info.Name},
+		})
+	}
+	return modelListResult{Models: out, Preferred: preferredModelEntry(cfg, s.llmMgr, out), DecisionModels: decisionModels}, nil
 }
 
 func reasoningEffortsOf(mdl llm.Model) []string {

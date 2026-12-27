@@ -129,6 +129,59 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
+.model-select {
+  position: relative;
+  min-width: 0;
+}
+
+.model-select-trigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  text-align: left;
+  cursor: pointer;
+  color: var(--pg-text);
+}
+
+.model-select-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.model-select-trigger .model-id {
+  margin-left: auto;
+  flex: 0 0 auto;
+  font-family: var(--pg-font-mono);
+  font-size: 10.5px;
+  color: var(--pg-muted);
+}
+
+.model-select-popover {
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  min-width: 280px;
+  max-height: 300px;
+  z-index: 60;
+}
+
+.model-select-popover .popover-item .model-id {
+  margin-left: auto;
+  flex: 0 0 auto;
+}
+
+.model-select-popover .popover-item .check {
+  margin-left: 0;
+}
+
+.model-select-empty {
+  padding: 8px 9px;
+}
+
 .field {
   display: flex;
   flex-direction: column;
@@ -290,8 +343,16 @@
 
 .perm-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
   gap: 0 18px;
+  margin-top: 12px;
+}
+
+.perm-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
 }
 
 .perm-row {
@@ -304,6 +365,10 @@
 
 .perm-row .tool-name {
   flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-family: var(--pg-font-mono);
   font-size: 11.5px;
   color: var(--pg-text-2);
@@ -314,6 +379,9 @@
   height: 26px;
   font-size: 11px;
   padding: 0 22px 0 7px;
+  background-position:
+    calc(100% - 14px) 50%,
+    calc(100% - 9px) 50%;
 }
 
 .perm-group {

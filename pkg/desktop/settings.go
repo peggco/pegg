@@ -106,7 +106,6 @@ type PermissionsSettings struct {
 	Default        string            `json:"default"`
 	Modes          []string          `json:"modes"`
 	Tools          []ToolPermission  `json:"tools"`
-	JudgeProviders []string          `json:"judgeProviders"`
 	JudgeProvider  string            `json:"judgeProvider"`
 	JudgeModel     string            `json:"judgeModel"`
 	JudgeThreshold float64           `json:"judgeThreshold"`
@@ -276,9 +275,6 @@ func normalizeSnapshot(snap *SettingsSnapshot) {
 	}
 	if snap.Permissions.Tools == nil {
 		snap.Permissions.Tools = []ToolPermission{}
-	}
-	if snap.Permissions.JudgeProviders == nil {
-		snap.Permissions.JudgeProviders = []string{}
 	}
 	if snap.Permissions.Defaults == nil {
 		snap.Permissions.Defaults = map[string]string{}
@@ -478,18 +474,6 @@ func buildPermissionSettings(cfg *config.Config, manager *plugin.Manager) Permis
 		out.Tools = append(out.Tools, ToolPermission{Name: name, Mode: mode, Group: "Plugins"})
 		seenTools[name] = true
 	}
-	seen := map[string]bool{}
-	for _, provider := range cfg.Providers {
-		name := provider.Provider
-		if name == "" {
-			name = provider.Driver
-		}
-		if name != "" && !seen[name] {
-			seen[name] = true
-			out.JudgeProviders = append(out.JudgeProviders, name)
-		}
-	}
-	sort.Strings(out.JudgeProviders)
 	return out
 }
 
