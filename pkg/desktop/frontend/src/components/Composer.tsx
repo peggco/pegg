@@ -432,7 +432,10 @@ export function Composer({
   useEffect(() => {
     if (!menu) return;
     const close = (event: MouseEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setMenu(null);
+      const target = event.target as Node;
+      if (!rootRef.current?.contains(target) || editorRef.current?.contains(target)) {
+        setMenu(null);
+      }
     };
     window.addEventListener('mousedown', close);
     return () => window.removeEventListener('mousedown', close);
@@ -453,6 +456,7 @@ export function Composer({
       if (event.repeat || event.isComposing) return;
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       const target = event.target;
+      if (target instanceof Node && editorRef.current?.contains(target)) return;
       if (target instanceof Element && target.closest('.popover-search')) return;
       if (event.key.length !== 1) return;
       event.preventDefault();
@@ -918,7 +922,10 @@ export function Composer({
           sync();
           resetHistoryOnCaretMove();
         }}
-        onFocus={() => setFocused(true)}
+        onFocus={() => {
+          setMenu(null);
+          setFocused(true);
+        }}
         onBlur={() => setFocused(false)}
         onCompositionStart={() => {
           composingRef.current = true;
