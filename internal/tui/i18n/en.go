@@ -394,7 +394,7 @@ var en = map[string]string{
 	"settings.memory.enabled":             "Enabled",
 	"settings.memory.observer":            "Observer",
 	"settings.memory.gate":                "Relevance gating",
-	"settings.memory.relevanceModel":      "Relevance model",
+	"settings.memory.relevanceModel":      "Relevance",
 	"settings.memory.relevanceTitle":      "Memory Relevance",
 	"settings.memory.relevanceDefault":    "Default (preferred decision)",
 	"settings.memory.relevanceDetail":     "use the preferred decision provider",

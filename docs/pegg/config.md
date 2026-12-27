@@ -444,7 +444,7 @@ the full guide.
 | `provider` | string | — | Legacy observer provider. Prefer `observer.provider` |
 | `model` | string | — | Legacy observer model. Prefer `observer.model` |
 | `observer` | object | — | `{ "provider": "...", "model": "..." }` for the observer/summarizer/librarian LLM calls. Unset → the running agent's model |
-| `relevance` | object | — | `{ "provider": "...", "model": "..." }` for decision-model relevance gating. Unset → the preferred discovered decision model |
+| `relevance` | object | — | `{ "provider": "...", "model": "..." }` for relevance gating: a decision model for `decision`/`auto` or an LLM model for `llm`. Unset uses the preferred discovered decision model |
 | `gate` | string | `"auto"` | Relevance gate for `mem-search`: `auto`, `decision`, `llm`, `score`, or `off` |
 | `threshold` | number | `0.6` | Minimum decision-model relevance for `decision` gating |
 | `context_budget` | int | `8000` | Max chars of the injected memory panel |

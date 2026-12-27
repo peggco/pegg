@@ -14,7 +14,7 @@ func TestMemoryTabFocusReachesStatsAndClear(t *testing.T) {
 	if m.focus != memoryFocusEnabled {
 		t.Fatalf("initial focus = %v, want Enabled", m.focus)
 	}
-	for i := 0; i < 10; i++ {
+	for i := 0; i < 9; i++ {
 		if !m.HandleKey(tcell.NewEventKey(tcell.KeyDown, 0, 0)) {
 			t.Fatalf("Down not handled at step %d", i)
 		}
@@ -22,7 +22,7 @@ func TestMemoryTabFocusReachesStatsAndClear(t *testing.T) {
 	if m.focus != memoryFocusClear {
 		t.Fatalf("focus = %v, want Clear", m.focus)
 	}
-	for i := 0; i < 10; i++ {
+	for i := 0; i < 9; i++ {
 		if !m.HandleKey(tcell.NewEventKey(tcell.KeyUp, 0, 0)) {
 			t.Fatalf("Up not handled at step %d", i)
 		}
@@ -32,41 +32,10 @@ func TestMemoryTabFocusReachesStatsAndClear(t *testing.T) {
 	}
 }
 
-func TestMemoryTabGateCycling(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	s := New(Deps{})
-	m := s.memory
-	m.HandleKey(tcell.NewEventKey(tcell.KeyDown, 0, 0))
-	m.HandleKey(tcell.NewEventKey(tcell.KeyDown, 0, 0))
-	if m.focus != memoryFocusGate {
-		t.Fatalf("focus = %v, want Gate", m.focus)
-	}
-	start := m.gate
-	if !m.HandleKey(tcell.NewEventKey(tcell.KeyRight, 0, 0)) {
-		t.Fatal("Right should cycle gate")
-	}
-	next := m.gate
-	if next == start {
-		t.Fatal("gate did not change")
-	}
-	if !m.HandleKey(tcell.NewEventKey(tcell.KeyLeft, 0, 0)) {
-		t.Fatal("Left should cycle gate")
-	}
-	if m.gate != start {
-		t.Fatalf("gate = %q, want back to %q", m.gate, start)
-	}
-	if !m.HandleKey(tcell.NewEventKey(tcell.KeyEnter, 0, 0)) {
-		t.Fatal("Enter should cycle gate")
-	}
-	if m.gate == start {
-		t.Fatal("gate did not change on Enter")
-	}
-}
-
 func TestMemoryTabStatsRowsReadOnly(t *testing.T) {
 	s := New(Deps{})
 	m := s.memory
-	for i := 0; i < 8; i++ {
+	for i := 0; i < 7; i++ {
 		m.HandleKey(tcell.NewEventKey(tcell.KeyDown, 0, 0))
 	}
 	if m.focus != memoryFocusEntries {
@@ -106,22 +75,18 @@ func TestMemoryTabSavePreservesSkipTools(t *testing.T) {
 
 	s := New(Deps{Config: cfg})
 	m := s.memory
-	m.HandleKey(tcell.NewEventKey(tcell.KeyDown, 0, 0))
-	m.HandleKey(tcell.NewEventKey(tcell.KeyDown, 0, 0))
-	if m.focus != memoryFocusGate {
-		t.Fatalf("focus = %v, want Gate", m.focus)
-	}
-	start := m.gate
-	if !m.HandleKey(tcell.NewEventKey(tcell.KeyRight, 0, 0)) {
-		t.Fatal("Right should cycle gate")
-	}
+	m.loadIfNeeded()
+	m.applyRelevancePick(memoryPick{gate: config.GateScore})
 
 	got, err := config.Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Memory.Gate == start {
-		t.Fatal("expected memory settings to be toggled and saved")
+	if got.Memory.Gate != config.GateScore {
+		t.Fatalf("gate = %q, want score", got.Memory.Gate)
+	}
+	if got.Memory.Relevance != nil {
+		t.Fatalf("relevance should be cleared for score gate: %+v", got.Memory.Relevance)
 	}
 	if len(got.Memory.SkipTools) != 1 || got.Memory.SkipTools[0] != "websearch" {
 		t.Fatalf("skip_tools lost: %+v", got.Memory)
@@ -264,17 +229,23 @@ func TestMemoryRelevancePickerListsDiscoveredDecisions(t *testing.T) {
 	for _, it := range items {
 		labels = append(labels, it.Label)
 	}
-	if len(items) != 3 {
-		t.Fatalf("expected default + decisions header + keyed decision, got %v", labels)
+	if len(items) != 5 {
+		t.Fatalf("expected gating header + score/off + decisions header + keyed decision, got %v", labels)
 	}
-	if items[1].Label != "Decisions" {
-		t.Fatalf("header = %q, want Decisions", items[1].Label)
+	if items[0].Label != "Relevance gating" || !items[0].Disabled {
+		t.Fatalf("first item = %+v, want Relevance gating header", items[0])
 	}
-	if items[2].Label != "typesafe/jev-1.13" || items[2].Detail != "openrouter · decision" {
-		t.Fatalf("decision item = %+v", items[2])
+	if items[1].Label != "score (free)" || items[2].Label != "off" {
+		t.Fatalf("gating options = %q/%q", items[1].Label, items[2].Label)
 	}
-	if items[2].Marked {
-		t.Fatalf("unconfigured relevance decision must not be marked: %+v", items[2])
+	if items[3].Label != "Decisions" {
+		t.Fatalf("header = %q, want Decisions", items[3].Label)
+	}
+	if items[4].Label != "typesafe/jev-1.13" || items[4].Detail != "openrouter · decision" {
+		t.Fatalf("decision item = %+v", items[4])
+	}
+	if items[4].Marked {
+		t.Fatalf("unconfigured relevance decision must not be marked: %+v", items[4])
 	}
 }
 
@@ -313,6 +284,80 @@ func TestMemoryRelevancePickerMarksDefaultWhenModelEmpty(t *testing.T) {
 	if marked["vendor/other"] {
 		t.Fatalf("non-default relevance model must not be marked: %+v", marked)
 	}
+}
+
+func TestMemoryRelevancePickerListsLLMAndAppliesGateSelection(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	cfg := config.DefaultConfig()
+	cfg.Providers = []config.LLMConfig{{Provider: "llm-prov", APIKey: "sk-llm"}}
+	if err := config.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	mgr := newPermLLM(t, "llm-prov", "chat-model")
+	dec := newPermDecision(t, permDecisionCandidate("openrouter", "sk-or-test", "typesafe/jev-1.13"))
+
+	s := New(Deps{Config: cfg, LLM: mgr, Decision: dec})
+	m := s.memory
+	m.loadIfNeeded()
+
+	items := m.relevanceModelItems()
+	gotLabels := make([]string, 0, len(items))
+	for _, it := range items {
+		gotLabels = append(gotLabels, it.Label)
+	}
+	wantLabels := []string{
+		"Relevance gating", "score (free)", "off",
+		"Decisions", "typesafe/jev-1.13",
+		"LLM models", "chat-model",
+	}
+	if len(gotLabels) != len(wantLabels) {
+		t.Fatalf("labels = %v, want %v", gotLabels, wantLabels)
+	}
+	for i := range wantLabels {
+		if gotLabels[i] != wantLabels[i] {
+			t.Fatalf("label[%d] = %q, want %q (all: %v)", i, gotLabels[i], wantLabels[i], gotLabels)
+		}
+	}
+
+	check := func(gate string, rel *config.ModelRef) {
+		t.Helper()
+		got, err := config.Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Memory.Gate != gate {
+			t.Fatalf("gate = %q, want %q", got.Memory.Gate, gate)
+		}
+		if rel == nil {
+			if got.Memory.Relevance != nil {
+				t.Fatalf("relevance = %+v, want nil", got.Memory.Relevance)
+			}
+			return
+		}
+		if got.Memory.Relevance == nil || got.Memory.Relevance.Provider != rel.Provider || got.Memory.Relevance.Model != rel.Model {
+			t.Fatalf("relevance = %+v, want %+v", got.Memory.Relevance, rel)
+		}
+	}
+
+	m.applyRelevancePick(memoryPick{gate: config.GateScore})
+	check(config.GateScore, nil)
+
+	m.applyRelevancePick(memoryPick{
+		provider: "openrouter",
+		model:    "typesafe/jev-1.13",
+		gate:     config.GateDecision,
+	})
+	check(config.GateDecision, &config.ModelRef{Provider: "openrouter", Model: "typesafe/jev-1.13"})
+
+	m.applyRelevancePick(memoryPick{
+		provider: "llm-prov",
+		model:    "chat-model",
+		gate:     config.GateLLM,
+	})
+	check(config.GateLLM, &config.ModelRef{Provider: "llm-prov", Model: "chat-model"})
+
+	m.applyRelevancePick(memoryPick{gate: config.GateOff})
+	check(config.GateOff, nil)
 }
 
 func TestMemoryLegacyDecisionSplit(t *testing.T) {
