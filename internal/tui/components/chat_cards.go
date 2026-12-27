@@ -171,14 +171,44 @@ func (c *Chat) thinkingLines(it *ChatItem, width int) []Line {
 	return lines
 }
 
+func (c *Chat) trailingThinkingStart() int {
+	if c.trailThinkValid {
+		return c.trailThinkStart
+	}
+	i := len(c.items)
+	for i > 0 && c.items[i-1].Kind == ItemThinking {
+		i--
+	}
+	c.trailThinkStart = i
+	c.trailThinkValid = true
+	return i
+}
+
 func (c *Chat) isActiveThinking(it *ChatItem) bool {
-	for i, item := range c.items {
-		if item == it {
-			for j := i + 1; j < len(c.items); j++ {
-				if c.items[j].Kind != ItemThinking {
-					return false
+	if it == nil || it.Kind != ItemThinking {
+		return false
+	}
+	start := c.trailingThinkingStart()
+	if start >= len(c.items) {
+		return false
+	}
+	if c.itemIndex != nil {
+		if idx, ok := c.itemIndex[it]; ok {
+			if idx < 0 {
+				for i := len(c.items) - 1; i >= start; i-- {
+					if c.items[i] == it {
+						return true
+					}
 				}
+				return false
 			}
+			if idx < len(c.items) && c.items[idx] == it {
+				return idx >= start
+			}
+		}
+	}
+	for i := len(c.items) - 1; i >= start; i-- {
+		if c.items[i] == it {
 			return true
 		}
 	}

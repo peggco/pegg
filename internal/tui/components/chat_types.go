@@ -96,6 +96,26 @@ func ParseChatHistoryMode(mode string) ChatHistoryMode {
 	return ChatHistoryCompact
 }
 
+type compactGroupCacheKey struct {
+	first  *ChatItem
+	length int
+	width  int
+	open   bool
+	live   bool
+}
+
+type compactGroupRowRender struct {
+	open        bool
+	row         Line
+	detailLines []Line
+	boxes       []fileBox
+}
+
+type compactGroupRender struct {
+	header Line
+	rows   []compactGroupRowRender
+}
+
 type Chat struct {
 	items       []*ChatItem
 	scroll      int
@@ -137,6 +157,21 @@ type Chat struct {
 	cache      [][]Line
 	cacheWidth int
 	dirty      bool
+
+	hasLiveCache    bool
+	hasLiveValid    bool
+	trailThinkStart int
+	trailThinkValid bool
+
+	itemIndex map[*ChatItem]int
+
+	compactCacheWidth    int
+	compactGroupCache    map[compactGroupCacheKey]*compactGroupRender
+	compactGroupByFirst  map[*ChatItem]compactGroupCacheKey
+	compactGroupMembers  map[*ChatItem]compactGroupCacheKey
+	compactGroupRenders  int
+	compactRowRenders    int
+	compactDetailRenders int
 
 	selActive  bool
 	selStart   selPos
