@@ -26,13 +26,15 @@ func WithAttachmentSink(ctx context.Context, sink *AttachmentSink) context.Conte
 }
 
 func AddAttachment(ctx context.Context, att llm.Attachment) {
-	sink, _ := ctx.Value(attachmentSinkKey{}).(*AttachmentSink)
-	if sink == nil {
+	if sink, _ := ctx.Value(attachmentSinkKey{}).(*AttachmentSink); sink != nil {
+		sink.mu.Lock()
+		sink.atts = append(sink.atts, att)
+		sink.mu.Unlock()
 		return
 	}
-	sink.mu.Lock()
-	sink.atts = append(sink.atts, att)
-	sink.mu.Unlock()
+	if rt := runtimeFrom(ctx); rt != nil {
+		rt.AddAttachment(att)
+	}
 }
 
 func (s *AttachmentSink) Attachments() []llm.Attachment {
