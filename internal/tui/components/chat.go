@@ -20,6 +20,7 @@ func NewChat() *Chat {
 		openGroups:      map[string]bool{},
 		openRows:        map[*ChatItem]bool{},
 		itemCursor:      -1,
+		itemIndex:       map[*ChatItem]int{},
 		hscroll:         map[*ChatItem]int{},
 		itemMaxWidth:    map[*ChatItem]int{},
 		itemTableBounds: map[*ChatItem][]int{},
@@ -34,6 +35,8 @@ func (c *Chat) SetHistoryMode(mode ChatHistoryMode) {
 	c.itemCursor = -1
 	c.flatRev = -1
 	c.dirty = true
+	c.invalidateLiveCache()
+	c.clearCompactGroupCache()
 }
 
 func (c *Chat) HistoryMode() ChatHistoryMode { return c.historyMode }
@@ -41,6 +44,9 @@ func (c *Chat) HistoryMode() ChatHistoryMode { return c.historyMode }
 func (c *Chat) SetItems(items []*ChatItem) {
 	c.items = items
 	c.cache = make([][]Line, len(items))
+	c.rebuildItemIndex()
+	c.invalidateLiveCache()
+	c.clearCompactGroupCache()
 	c.sel()
 	c.autoScroll = true
 	c.follow = true
@@ -61,11 +67,23 @@ func (c *Chat) sel() int {
 func (c *Chat) AppendItem(it *ChatItem) {
 	c.items = append(c.items, it)
 	c.cache = append(c.cache, nil)
+	if c.itemIndex == nil {
+		c.rebuildItemIndex()
+	} else if _, seen := c.itemIndex[it]; seen {
+		c.itemIndex[it] = -1
+	} else {
+		c.itemIndex[it] = len(c.items) - 1
+	}
 	if c.wasAtBottom {
 		c.autoScroll = true
 		c.follow = true
 	}
 	c.dirty = true
+	c.invalidateLiveCache()
+	c.invalidateCompactGroupFor(it)
+	if len(c.items) >= 2 {
+		c.invalidateCompactGroupFor(c.items[len(c.items)-2])
+	}
 }
 
 func (c *Chat) PrependItems(items []*ChatItem) {
@@ -83,6 +101,9 @@ func (c *Chat) PrependItems(items []*ChatItem) {
 	c.autoScroll = false
 	c.follow = false
 	c.dirty = true
+	c.rebuildItemIndex()
+	c.invalidateLiveCache()
+	c.clearCompactGroupCache()
 }
 
 func (c *Chat) Clear() {
@@ -100,6 +121,11 @@ func (c *Chat) Clear() {
 	c.openRows = map[*ChatItem]bool{}
 	c.flat = nil
 	c.flatItems = nil
+	c.historyButtons = nil
+	c.fileButtons = nil
+	c.itemIndex = nil
+	c.invalidateLiveCache()
+	c.clearCompactGroupCache()
 	c.resetTableScroll()
 }
 
@@ -131,6 +157,8 @@ func (c *Chat) Invalidate() {
 	c.dirty = true
 	c.lastWidth = -1
 	c.flatRev = -1
+	c.invalidateLiveCache()
+	c.clearCompactGroupCache()
 }
 
 func (c *Chat) ensureCache() {
@@ -144,8 +172,11 @@ func (c *Chat) MarkLastDirty() {
 		return
 	}
 	c.ensureCache()
-	c.cache[len(c.items)-1] = nil
+	last := len(c.items) - 1
+	c.cache[last] = nil
 	c.dirty = true
+	c.invalidateLiveCache()
+	c.invalidateCompactGroupFor(c.items[last])
 }
 
 func (c *Chat) InvalidateItem(idx int) {
@@ -155,15 +186,57 @@ func (c *Chat) InvalidateItem(idx int) {
 	c.ensureCache()
 	c.cache[idx] = nil
 	c.dirty = true
+	c.invalidateLiveCache()
+	c.invalidateCompactGroupFor(c.items[idx])
 }
 
 func (c *Chat) InvalidateItemPtr(it *ChatItem) {
+	if it == nil {
+		return
+	}
+	if c.itemIndex != nil {
+		if idx, ok := c.itemIndex[it]; ok {
+			if idx < 0 {
+				for i, x := range c.items {
+					if x == it {
+						c.InvalidateItem(i)
+					}
+				}
+				return
+			}
+			if idx < len(c.items) && c.items[idx] == it {
+				c.InvalidateItem(idx)
+				return
+			}
+		}
+	}
 	for i, x := range c.items {
 		if x == it {
 			c.InvalidateItem(i)
 			return
 		}
 	}
+}
+
+func (c *Chat) rebuildItemIndex() {
+	if len(c.items) == 0 {
+		c.itemIndex = map[*ChatItem]int{}
+		return
+	}
+	idx := make(map[*ChatItem]int, len(c.items))
+	for i, it := range c.items {
+		if _, seen := idx[it]; seen {
+			idx[it] = -1
+			continue
+		}
+		idx[it] = i
+	}
+	c.itemIndex = idx
+}
+
+func (c *Chat) invalidateLiveCache() {
+	c.hasLiveValid = false
+	c.trailThinkValid = false
 }
 
 func (c *Chat) HandleKey(ev *tcell.EventKey) bool {
@@ -768,21 +841,29 @@ func (c *Chat) activateCursor() {
 }
 
 func (c *Chat) rebuildFlat(width int) {
+	if c.cacheWidth != width {
+		c.clearCompactGroupCache()
+	}
 	if c.cache == nil || len(c.cache) != len(c.items) || c.cacheWidth != width {
 		c.cache = make([][]Line, len(c.items))
 		c.cacheWidth = width
 	}
-	c.flat = nil
-	c.flatItems = nil
+	c.flat = c.flat[:0]
+	c.flatItems = c.flatItems[:0]
 	c.historyButtons = nil
 	c.fileButtons = nil
+	c.trailThinkValid = false
 	if c.historyMode == ChatHistoryCompact {
 		c.rebuildFlatCompact(width)
 		return
 	}
+	anyLive := false
 	total := 0
 	for i, it := range c.items {
 		live := c.isLiveItem(it)
+		if live {
+			anyLive = true
+		}
 		var lines []Line
 		if cached := c.cache[i]; cached != nil && !live {
 			lines = cached
@@ -835,6 +916,8 @@ func (c *Chat) rebuildFlat(width int) {
 		c.flat = append(c.flat, nil)
 		total += len(lines) + 1
 	}
+	c.hasLiveCache = anyLive
+	c.hasLiveValid = true
 	c.flatRev = width
 	c.dirty = false
 	if c.itemCursor >= len(c.flatItems) {
@@ -968,10 +1051,17 @@ func (c *Chat) Animate(now time.Time) bool {
 }
 
 func (c *Chat) hasLiveItems() bool {
+	if c.hasLiveValid {
+		return c.hasLiveCache
+	}
+	live := false
 	for _, it := range c.items {
 		if c.isLiveItem(it) {
-			return true
+			live = true
+			break
 		}
 	}
-	return false
+	c.hasLiveCache = live
+	c.hasLiveValid = true
+	return live
 }

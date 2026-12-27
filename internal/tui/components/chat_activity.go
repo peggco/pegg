@@ -67,6 +67,7 @@ func (c *Chat) toggleGroup(key string) {
 		c.openGroups = map[string]bool{}
 	}
 	c.openGroups[key] = !c.openGroups[key]
+	c.clearCompactGroupCache()
 	c.flatRev = -1
 	c.dirty = true
 }
@@ -79,8 +80,53 @@ func (c *Chat) toggleRow(it *ChatItem) {
 		c.openRows = map[*ChatItem]bool{}
 	}
 	c.openRows[it] = !c.openRows[it]
+	c.clearCompactGroupCache()
 	c.flatRev = -1
 	c.dirty = true
+}
+
+func (c *Chat) clearCompactGroupCache() {
+	c.compactCacheWidth = 0
+	c.compactGroupCache = nil
+	c.compactGroupByFirst = nil
+	c.compactGroupMembers = nil
+}
+
+func (c *Chat) invalidateCompactGroupFor(it *ChatItem) {
+	if it == nil || c.compactGroupMembers == nil {
+		return
+	}
+	key, ok := c.compactGroupMembers[it]
+	if !ok {
+		return
+	}
+	delete(c.compactGroupMembers, it)
+	delete(c.compactGroupCache, key)
+	if c.compactGroupByFirst != nil {
+		if current, ok := c.compactGroupByFirst[key.first]; ok && current == key {
+			delete(c.compactGroupByFirst, key.first)
+		}
+	}
+}
+
+func (c *Chat) storeCompactGroup(key compactGroupCacheKey, entry *compactGroupRender, members []*ChatItem) {
+	if c.compactGroupCache == nil {
+		c.compactGroupCache = map[compactGroupCacheKey]*compactGroupRender{}
+	}
+	if c.compactGroupByFirst == nil {
+		c.compactGroupByFirst = map[*ChatItem]compactGroupCacheKey{}
+	}
+	if c.compactGroupMembers == nil {
+		c.compactGroupMembers = map[*ChatItem]compactGroupCacheKey{}
+	}
+	if old, ok := c.compactGroupByFirst[key.first]; ok && old != key {
+		delete(c.compactGroupCache, old)
+	}
+	c.compactGroupByFirst[key.first] = key
+	c.compactGroupCache[key] = entry
+	for _, member := range members {
+		c.compactGroupMembers[member] = key
+	}
 }
 
 type activityCounts struct {
@@ -234,9 +280,12 @@ func activityLoaderFrame(th styles.Theme, elapsed time.Duration, col, cols int) 
 }
 
 func (c *Chat) activityHeaderLines(items []*ChatItem, open bool, width int) Line {
+	return c.activityHeaderLinesWithLive(items, open, width, isActivityLive(c, items))
+}
+
+func (c *Chat) activityHeaderLinesWithLive(items []*ChatItem, open bool, width int, live bool) Line {
 	th := styles.Current()
 	base := th.Base().Background(th.Background)
-	live := isActivityLive(c, items)
 	mark := '▸'
 	if open {
 		mark = '▾'
@@ -399,25 +448,70 @@ func indentActivityDetail(lines []Line, width int, th styles.Theme) []Line {
 	return out
 }
 
-func (c *Chat) rebuildFlatCompact(width int) {
+func (c *Chat) renderCompactGroup(group []*ChatItem, width int, open, live bool) *compactGroupRender {
+	c.compactGroupRenders++
+	entry := &compactGroupRender{
+		header: c.activityHeaderLinesWithLive(group, open, width, live),
+	}
+	if !open {
+		return entry
+	}
+	detailWidth := width - 8
+	if detailWidth < 12 {
+		detailWidth = 12
+	}
 	th := styles.Current()
-	total := 0
-	appendItemButtons := func(it *ChatItem, detailWidth, start int) {
-		if boxes := c.fileBoxesFor(it, detailWidth); len(boxes) > 0 {
-			if c.fileButtons == nil {
-				c.fileButtons = make(map[int]string)
-			}
-			for _, box := range boxes {
-				for line := start + box.start; line < start+box.end; line++ {
-					c.fileButtons[line] = box.path
-				}
+	entry.rows = make([]compactGroupRowRender, len(group))
+	for j, member := range group {
+		rowOpen := c.openRows[member] && activityItemExpandable(member)
+		c.compactRowRenders++
+		row := compactGroupRowRender{
+			open: rowOpen,
+			row:  c.activityRowLines(member, rowOpen, width),
+		}
+		if rowOpen {
+			c.compactDetailRenders++
+			detail := c.activityDetailLines(member, detailWidth)
+			row.boxes = c.fileBoxesFor(member, detailWidth)
+			row.detailLines = indentActivityDetail(detail, width, th)
+		}
+		entry.rows[j] = row
+	}
+	return entry
+}
+
+func (c *Chat) rebuildFlatCompact(width int) {
+	if c.compactCacheWidth != width {
+		c.clearCompactGroupCache()
+		c.compactCacheWidth = width
+	}
+	c.flat = c.flat[:0]
+	c.flatItems = c.flatItems[:0]
+	c.historyButtons = nil
+	c.fileButtons = nil
+	c.trailThinkValid = false
+	applyBoxes := func(boxes []fileBox, start int) {
+		if len(boxes) == 0 {
+			return
+		}
+		if c.fileButtons == nil {
+			c.fileButtons = make(map[int]string)
+		}
+		for _, box := range boxes {
+			for line := start + box.start; line < start+box.end; line++ {
+				c.fileButtons[line] = box.path
 			}
 		}
 	}
+	anyLive := false
+	total := 0
 	for i := 0; i < len(c.items); {
 		it := c.items[i]
 		if !isActivityItem(it) {
 			live := c.isLiveItem(it)
+			if live {
+				anyLive = true
+			}
 			var lines []Line
 			if cached := c.cache[i]; cached != nil && !live {
 				lines = cached
@@ -455,7 +549,9 @@ func (c *Chat) rebuildFlatCompact(width int) {
 					}
 					c.historyButtons[total] = id
 				}
-				appendItemButtons(it, width, total)
+				if boxes := c.fileBoxesFor(it, width); len(boxes) > 0 {
+					applyBoxes(boxes, total)
+				}
 			}
 			c.flat = append(c.flat, lines...)
 			c.flat = append(c.flat, nil)
@@ -471,7 +567,27 @@ func (c *Chat) rebuildFlatCompact(width int) {
 		group := c.items[start:i]
 		key := activityGroupKey(group)
 		open := c.openGroups[key]
-		header := c.activityHeaderLines(group, open, width)
+		live := isActivityLive(c, group)
+		if live {
+			anyLive = true
+		}
+		cacheKey := compactGroupCacheKey{
+			first:  group[0],
+			length: len(group),
+			width:  width,
+			open:   open,
+			live:   live,
+		}
+		var entry *compactGroupRender
+		if !live && c.compactGroupCache != nil {
+			entry = c.compactGroupCache[cacheKey]
+		}
+		if entry == nil {
+			entry = c.renderCompactGroup(group, width, open, live)
+			if !live {
+				c.storeCompactGroup(cacheKey, entry, group)
+			}
+		}
 		c.flatItems = append(c.flatItems, flatItem{
 			ItemIdx:  start,
 			Start:    total,
@@ -480,32 +596,28 @@ func (c *Chat) rebuildFlatCompact(width int) {
 			groupKey: key,
 			item:     group[0],
 		})
-		c.flat = append(c.flat, header)
+		c.flat = append(c.flat, entry.header)
 		total++
 		if open {
-			detailWidth := width - 8
-			if detailWidth < 12 {
-				detailWidth = 12
-			}
 			for j, member := range group {
-				rowIdx := start + j
-				rowOpen := c.openRows[member] && activityItemExpandable(member)
-				row := c.activityRowLines(member, rowOpen, width)
+				if j >= len(entry.rows) {
+					break
+				}
+				row := entry.rows[j]
 				c.flatItems = append(c.flatItems, flatItem{
-					ItemIdx:  rowIdx,
+					ItemIdx:  start + j,
 					Start:    total,
 					End:      total + 1,
 					action:   flatActionGroupRow,
 					groupKey: key,
 					item:     member,
 				})
-				c.flat = append(c.flat, row)
+				c.flat = append(c.flat, row.row)
 				total++
-				if rowOpen {
-					detail := c.activityDetailLines(member, detailWidth)
-					appendItemButtons(member, detailWidth, total)
-					c.flat = append(c.flat, indentActivityDetail(detail, width, th)...)
-					total += len(detail)
+				if row.open {
+					applyBoxes(row.boxes, total)
+					c.flat = append(c.flat, row.detailLines...)
+					total += len(row.detailLines)
 					c.flat = append(c.flat, nil)
 					total++
 				}
@@ -514,6 +626,8 @@ func (c *Chat) rebuildFlatCompact(width int) {
 		c.flat = append(c.flat, nil)
 		total++
 	}
+	c.hasLiveCache = anyLive
+	c.hasLiveValid = true
 	c.flatRev = width
 	c.dirty = false
 	if c.itemCursor >= len(c.flatItems) {

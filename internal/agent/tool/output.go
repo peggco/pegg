@@ -16,19 +16,39 @@ const (
 type OutputFunc func(stream, chunk string)
 
 type outputStream struct {
-	buf   strings.Builder
-	timer *time.Timer
+	buf      strings.Builder
+	timer    *time.Timer
+	timerSeq uint64
+	lastEmit time.Time
 }
 
 type OutputSink struct {
-	mu      sync.Mutex
-	emit    OutputFunc
-	streams map[string]*outputStream
-	closed  bool
+	mu       sync.Mutex
+	emitMu   sync.Mutex
+	emit     OutputFunc
+	streams  map[string]*outputStream
+	closed   bool
+	interval time.Duration
+	now      func() time.Time
 }
 
 func NewOutputSink(emit OutputFunc) *OutputSink {
-	return &OutputSink{emit: emit, streams: make(map[string]*outputStream)}
+	return newOutputSink(emit, outputFlushInterval, time.Now)
+}
+
+func newOutputSink(emit OutputFunc, interval time.Duration, now func() time.Time) *OutputSink {
+	if interval <= 0 {
+		interval = outputFlushInterval
+	}
+	if now == nil {
+		now = time.Now
+	}
+	return &OutputSink{
+		emit:     emit,
+		streams:  make(map[string]*outputStream),
+		interval: interval,
+		now:      now,
+	}
 }
 
 func (s *OutputSink) Write(stream, chunk string) {
@@ -36,8 +56,8 @@ func (s *OutputSink) Write(stream, chunk string) {
 		return
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.closed {
+		s.mu.Unlock()
 		return
 	}
 	st := s.streams[stream]
@@ -46,37 +66,82 @@ func (s *OutputSink) Write(stream, chunk string) {
 		s.streams[stream] = st
 	}
 	st.buf.WriteString(chunk)
-	if st.buf.Len() >= outputFlushBytes {
-		s.flushLocked(stream, st)
+	if st.buf.Len() >= outputFlushBytes && s.canEmitLocked(st) {
+		s.mu.Unlock()
+		s.tryFlush(stream, true)
 		return
 	}
-	if st.timer == nil {
-		st.timer = time.AfterFunc(outputFlushInterval, func() {
-			s.flush(stream)
-		})
-	}
+	s.scheduleLocked(stream, st)
+	s.mu.Unlock()
 }
 
-func (s *OutputSink) flush(stream string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if st := s.streams[stream]; st != nil {
-		s.flushLocked(stream, st)
+func (s *OutputSink) canEmitLocked(st *outputStream) bool {
+	if st.lastEmit.IsZero() {
+		return true
 	}
+	return s.now().Sub(st.lastEmit) >= s.interval
 }
 
-func (s *OutputSink) flushLocked(stream string, st *outputStream) {
+func (s *OutputSink) stopTimerLocked(st *outputStream) {
 	if st.timer != nil {
 		st.timer.Stop()
 		st.timer = nil
 	}
-	if st.buf.Len() == 0 {
+	st.timerSeq++
+}
+
+func (s *OutputSink) scheduleLocked(stream string, st *outputStream) {
+	if s.closed || st.timer != nil || st.buf.Len() == 0 {
+		return
+	}
+	delay := s.interval
+	if !st.lastEmit.IsZero() {
+		if remaining := s.interval - s.now().Sub(st.lastEmit); remaining > 0 {
+			delay = remaining
+		}
+	}
+	st.timerSeq++
+	seq := st.timerSeq
+	st.timer = time.AfterFunc(delay, func() {
+		s.mu.Lock()
+		if cur := s.streams[stream]; cur != nil && cur.timerSeq == seq {
+			cur.timer = nil
+		}
+		s.mu.Unlock()
+		s.tryFlush(stream, false)
+	})
+}
+
+func (s *OutputSink) tryFlush(stream string, sizeTriggered bool) {
+	if s == nil {
+		return
+	}
+	s.emitMu.Lock()
+	defer s.emitMu.Unlock()
+
+	s.mu.Lock()
+	st := s.streams[stream]
+	if st == nil || st.buf.Len() == 0 {
+		s.mu.Unlock()
+		return
+	}
+	if sizeTriggered && st.buf.Len() < outputFlushBytes {
+		s.mu.Unlock()
+		return
+	}
+	if !s.canEmitLocked(st) {
+		s.scheduleLocked(stream, st)
+		s.mu.Unlock()
 		return
 	}
 	chunk := st.buf.String()
 	st.buf.Reset()
-	if s.emit != nil {
-		s.emit(stream, chunk)
+	s.stopTimerLocked(st)
+	st.lastEmit = s.now()
+	emit := s.emit
+	s.mu.Unlock()
+	if emit != nil {
+		emit(stream, chunk)
 	}
 }
 
@@ -84,14 +149,33 @@ func (s *OutputSink) Close() {
 	if s == nil {
 		return
 	}
+	s.emitMu.Lock()
+	defer s.emitMu.Unlock()
+
+	type pendingChunk struct {
+		stream string
+		chunk  string
+	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.closed {
+		s.mu.Unlock()
 		return
 	}
 	s.closed = true
+	var chunks []pendingChunk
 	for stream, st := range s.streams {
-		s.flushLocked(stream, st)
+		if st.buf.Len() > 0 {
+			chunks = append(chunks, pendingChunk{stream: stream, chunk: st.buf.String()})
+			st.buf.Reset()
+		}
+		s.stopTimerLocked(st)
+	}
+	emit := s.emit
+	s.mu.Unlock()
+	if emit != nil {
+		for _, c := range chunks {
+			emit(c.stream, c.chunk)
+		}
 	}
 }
 
