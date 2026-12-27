@@ -139,8 +139,8 @@ are produced for Linux, macOS, and Windows on both `amd64` and `arm64`.
     make run          # or run it immediately
     ```
 
-    Other useful targets: `make test`, `make lint`, `make fmt`, `make vet`,
-    `make clean`.
+    Other useful targets: `make test`, `make bench`, `make lint`, `make fmt`,
+    `make vet`, `make clean`.
 
 ## Verify
 

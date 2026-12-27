@@ -522,6 +522,7 @@ git clone https://github.com/peggco/pegg
 cd pegg
 make build     # ./bin/pegg
 make test
+make bench     # performance benchmarks for core packages
 make lint
 ```
 
