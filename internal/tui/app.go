@@ -62,21 +62,20 @@ type App struct {
 	model selectedModel
 	voice voiceController
 
-	main             *agentTranscript
-	subs             map[string]*agentTranscript
-	subItemByID      map[string]*components.ChatItem
-	taskByAgent      map[string]*taskLink
-	runtimes         map[string]*sessionRuntime
-	agentSessions    map[string]string
-	handlingAttached bool
-	viewID           string
-	running          bool
-	usage            llm.Usage
-	history          []llm.Message
-	session          *activeSession
-	loadedFloor      int
-	reasoningEffort  string
-	mode             agent.Mode
+	main            *agentTranscript
+	subs            map[string]*agentTranscript
+	subItemByID     map[string]*components.ChatItem
+	taskByAgent     map[string]*taskLink
+	runtimes        map[string]*sessionRuntime
+	agentSessions   map[string]string
+	viewID          string
+	running         bool
+	usage           llm.Usage
+	history         []llm.Message
+	session         *activeSession
+	loadedFloor     int
+	reasoningEffort string
+	mode            agent.Mode
 
 	baseMentionItems []components.ListItem
 
@@ -97,6 +96,7 @@ type App struct {
 	followSessionID string
 	followAliases   map[string]bool
 	followGen       int
+	followActive    atomic.Bool
 	askAgentID      string
 	askRequestID    string
 	askQueue        []pendingAsk
@@ -136,8 +136,12 @@ type App struct {
 	pluginItemsSig   string
 	redrawPending    atomic.Bool
 	onboardingActive atomic.Bool
+	uiPending        atomic.Bool
 	uiMu             sync.Mutex
 	uiQueue          []func()
+
+	activeWorkShells int
+	activeWorkTasks  int
 }
 
 type selectedModel struct {
@@ -279,10 +283,19 @@ func (a *App) postUI(fn func()) {
 	}
 	a.uiMu.Lock()
 	a.uiQueue = append(a.uiQueue, fn)
+	a.uiPending.Store(true)
 	a.uiMu.Unlock()
-	if a.screen != nil {
-		_ = a.screen.PostEvent(tcell.NewEventInterrupt(nil))
+	if a.screen == nil {
+		return
 	}
+	if err := a.screen.PostEvent(tcell.NewEventInterrupt(nil)); err != nil {
+		return
+	}
+}
+
+func (a *App) drainUI() {
+	a.uiPending.Store(false)
+	a.runUIQueue()
 }
 
 func (a *App) runUIQueue() {
@@ -597,6 +610,7 @@ func (a *App) loop() error {
 	defer ticker.Stop()
 
 	stopTick := make(chan struct{})
+	tickAck := make(chan struct{}, 1)
 	defer close(stopTick)
 	go func() {
 		for {
@@ -604,9 +618,16 @@ func (a *App) loop() error {
 			case <-stopTick:
 				return
 			case <-ticker.C:
-				ev := &tcell.EventTime{}
-				ev.SetEventNow()
-				_ = a.screen.PostEvent(ev)
+			}
+			ev := &tcell.EventTime{}
+			ev.SetEventNow()
+			if err := a.screen.PostEvent(ev); err != nil {
+				continue
+			}
+			select {
+			case <-stopTick:
+				return
+			case <-tickAck:
 			}
 		}
 	}()
@@ -646,6 +667,7 @@ func (a *App) loop() error {
 				a.draw()
 			}
 		case *tcell.EventTime:
+			a.drainUI()
 			now := time.Now()
 			if now.Sub(lastBlink) >= blinkInterval {
 				a.blink = !a.blink
@@ -673,8 +695,12 @@ func (a *App) loop() error {
 			if a.redrawPending.Swap(false) {
 				a.draw()
 			}
+			select {
+			case tickAck <- struct{}{}:
+			default:
+			}
 		case *tcell.EventInterrupt:
-			a.runUIQueue()
+			a.drainUI()
 			a.draw()
 		case *tcell.EventMouse:
 			x, y := e.Position()
@@ -1220,6 +1246,7 @@ func (a *App) loadSessionIntoChatLocked() {
 		a.main.assistant = nil
 		a.main.thinking = nil
 		a.main.toolByID = make(map[string]*components.ChatItem)
+		a.main.pendingTools = nil
 		a.main.done = false
 		a.main.err = ""
 		a.main.started = false
@@ -1259,6 +1286,7 @@ func (a *App) loadSessionIntoChatLocked() {
 		a.showTranscript(a.main)
 		a.chat.SetBack(false)
 	}
+	a.reconcileSubTranscriptsLocked()
 	a.refreshHomeLocked()
 	a.seedHistoryFromSessionLocked()
 	if rt := a.runtimes[a.session.info.ID]; rt != nil {
@@ -1378,8 +1406,14 @@ func messageAttachments(m session.Message) []llm.Attachment {
 
 func (a *App) draw() {
 	a.chatMu.Lock()
-	defer a.chatMu.Unlock()
+	w, h := a.screen.Size()
+	if w < 1 || h < 1 {
+		a.chatMu.Unlock()
+		return
+	}
 	a.drawLocked()
+	a.chatMu.Unlock()
+	a.screen.Show()
 }
 
 func (a *App) drawLocked() {
@@ -1414,7 +1448,6 @@ func (a *App) drawLocked() {
 			components.DrawText(a.screen, 2, hintY, i18n.T("app.ctrlCQuit"), style)
 		}
 	}
-	a.screen.Show()
 }
 
 func appendPasteKey(buf *strings.Builder, e *tcell.EventKey) {

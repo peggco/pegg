@@ -20,7 +20,11 @@ func messagesUpTo(msgs []session.Message, maxSeq int) []session.Message {
 }
 
 func (a *App) beginSessionFollow(info settings.SessionInfo) {
-	a.stopAttach()
+	hasLive := a.deps.Live != nil
+	if hasLive {
+		a.followActive.Store(true)
+	}
+	a.stopAttachInternal(!hasLive)
 	a.clearIdleQueue(info.ID)
 	var (
 		snapshot []live.Event
@@ -92,7 +96,7 @@ func (a *App) beginSessionFollow(info settings.SessionInfo) {
 	a.refreshHomeLocked()
 	a.chatMu.Unlock()
 
-	if a.deps.Live != nil {
+	if hasLive {
 		sub := a.deps.Live.SubscribeSession(info.ID, true, since)
 		a.chatMu.Lock()
 		a.attachCancel = sub.Close
@@ -114,12 +118,17 @@ func (a *App) ensureFollow(sessionID string) {
 	a.chatMu.Lock()
 	if a.followSessionID == sessionID && a.attachCancel != nil {
 		a.chatMu.Unlock()
+		a.followActive.Store(true)
 		return
 	}
 	a.chatMu.Unlock()
 
+	prevGate := a.followActive.Swap(true)
 	snapshot, since, err := a.deps.Live.SnapshotSession(sessionID, true)
 	if err != nil {
+		if !prevGate {
+			a.followActive.Store(false)
+		}
 		return
 	}
 	sub := a.deps.Live.SubscribeSession(sessionID, true, since)
@@ -135,6 +144,7 @@ func (a *App) ensureFollow(sessionID string) {
 	if old != nil {
 		old()
 	}
+	a.followActive.Store(true)
 	go a.consumeFollow(sessionID, gen, snapshot, sub)
 }
 
@@ -194,6 +204,11 @@ func (a *App) beginAttachedRun(r session.Run) {
 }
 
 func (a *App) stopAttach() {
+	a.followActive.Store(true)
+	a.stopAttachInternal(true)
+}
+
+func (a *App) stopAttachInternal(clearGate bool) {
 	a.chatMu.Lock()
 	cancel := a.attachCancel
 	wasAttached := a.attachRunID != ""
@@ -214,6 +229,9 @@ func (a *App) stopAttach() {
 	}
 	if wasAttached {
 		a.requestRedraw()
+	}
+	if clearGate {
+		a.followActive.Store(false)
 	}
 }
 
@@ -249,7 +267,8 @@ func (a *App) finishAttach(sessionID, runID string) {
 
 	a.chatMu.Lock()
 	reloadID := ""
-	if a.attachRunID == runID {
+	finishedAttached := a.attachRunID == runID
+	if finishedAttached {
 		a.attachRunID = ""
 		a.attachAgentID = ""
 		a.attachOwner = ""
@@ -281,6 +300,9 @@ func (a *App) finishAttach(sessionID, runID string) {
 	} else if !newRunActive {
 		a.running = false
 	}
+	if finishedAttached || reloadID != "" {
+		a.reconcileSubTranscriptsLocked()
+	}
 	a.refreshHomeLocked()
 	a.chatMu.Unlock()
 	if reloadID != "" {
@@ -301,14 +323,6 @@ func (a *App) handleAttachedEvent(e session.RunEvent, mainAgentID string) {
 	if !ok {
 		return
 	}
-	a.chatMu.Lock()
-	a.handlingAttached = true
-	a.chatMu.Unlock()
-	defer func() {
-		a.chatMu.Lock()
-		a.handlingAttached = false
-		a.chatMu.Unlock()
-	}()
 	if ev.AgentID == mainAgentID {
 		ev.AgentID = a.agent.ID
 	}
@@ -323,7 +337,7 @@ func (a *App) handleAttachedEvent(e session.RunEvent, mainAgentID string) {
 			AgentName:   ev.AgentName,
 			Input:       ev.Input,
 			Attachments: ev.Attachments,
-		})
+		}, true)
 	case session.AgentEventStarted:
 		a.onAgentStarted(agent.AgentStarted{
 			AgentID:         ev.AgentID,
@@ -332,26 +346,26 @@ func (a *App) handleAttachedEvent(e session.RunEvent, mainAgentID string) {
 			ParentAgentID:   ev.ParentAgentID,
 			Model:           llm.Model{ID: ev.Model},
 			ReasoningEffort: ev.ReasoningEffort,
-		})
+		}, true)
 	case session.AgentEventToken:
 		a.onAgentToken(agent.AgentToken{
 			AgentID:   ev.AgentID,
 			AgentName: ev.AgentName,
 			Content:   ev.Content,
 			Reasoning: ev.Reasoning,
-		})
+		}, true)
 	case session.AgentEventMessage:
 		a.onAgentMessage(agent.AgentMessage{
 			AgentID:   ev.AgentID,
 			AgentName: ev.AgentName,
 			Message:   ev.Message,
-		})
+		}, true)
 	case session.AgentEventToolCall:
 		a.onAgentToolCall(agent.AgentToolCall{
 			AgentID:   ev.AgentID,
 			AgentName: ev.AgentName,
 			Call:      ev.ToolCall,
-		})
+		}, true)
 	case session.AgentEventToolResult:
 		toolErr := error(nil)
 		if ev.ToolError != "" {
@@ -365,16 +379,16 @@ func (a *App) handleAttachedEvent(e session.RunEvent, mainAgentID string) {
 			Output:    ev.ToolOutput,
 			Err:       toolErr,
 			Duration:  ev.ToolDuration,
-		})
+		}, true)
 	case session.AgentEventUsage:
-		a.onAgentUsage(agent.AgentUsage{AgentID: ev.AgentID, AgentName: ev.AgentName, Usage: ev.Usage})
+		a.onAgentUsage(agent.AgentUsage{AgentID: ev.AgentID, AgentName: ev.AgentName, Usage: ev.Usage}, true)
 	case session.AgentEventAsk:
 		a.onAgentAsk(agent.AgentAsk{
 			AgentID:   ev.AgentID,
 			AgentName: ev.AgentName,
 			RequestID: ev.RequestID,
 			Questions: ev.Questions,
-		})
+		}, true)
 	case session.AgentEventFinished:
 		a.onAgentFinished(agent.AgentFinished{
 			AgentID:      ev.AgentID,
@@ -383,17 +397,17 @@ func (a *App) handleAttachedEvent(e session.RunEvent, mainAgentID string) {
 			Usage:        ev.Usage,
 			Iterations:   ev.Iterations,
 			FinishReason: ev.FinishReason,
-		})
+		}, true)
 	case session.AgentEventError:
 		if ev.ToolError != "" {
 			a.onAgentError(agent.AgentError{
 				AgentID:   ev.AgentID,
 				AgentName: ev.AgentName,
 				Err:       errString(ev.ToolError),
-			})
+			}, true)
 		}
 	case session.AgentEventErrorMessage:
-		a.onErrorMessage(agent.ErrorMessage{AgentID: ev.AgentID, AgentName: ev.AgentName, Message: ev.ToolError})
+		a.onErrorMessage(agent.ErrorMessage{AgentID: ev.AgentID, AgentName: ev.AgentName, Message: ev.ToolError}, true)
 	case session.AgentEventCompaction:
 		a.onCompactionFinished(compaction.Event{
 			AgentID:   ev.AgentID,
@@ -401,7 +415,7 @@ func (a *App) handleAttachedEvent(e session.RunEvent, mainAgentID string) {
 			Strategy:  ev.Strategy,
 			Messages:  ev.Messages,
 			Tokens:    ev.Tokens,
-		})
+		}, true)
 	}
 }
 

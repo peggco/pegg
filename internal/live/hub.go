@@ -1,9 +1,11 @@
 package live
 
 import (
+	"container/list"
 	"context"
 	"encoding/json"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/peggco/pegg/internal/core/event"
@@ -17,6 +19,7 @@ const (
 	activePollInterval = 75 * time.Millisecond
 	pageSize           = 500
 	queueLimit         = 20000
+	structuralHardCap  = queueLimit * 4
 )
 
 type Hub struct {
@@ -38,6 +41,9 @@ type Hub struct {
 	runs   map[string]session.Run
 	active map[string]bool
 	closed bool
+
+	dropped           atomic.Int64
+	droppedStructural atomic.Int64
 }
 
 func New(coord *run.Coordinator, sessions *session.Manager, bus event.Bus, log *logger.Logger) *Hub {
@@ -92,6 +98,38 @@ func (h *Hub) Close() {
 	for _, s := range subs {
 		s.close()
 	}
+}
+
+func (h *Hub) noteDrop(structural bool) {
+	if h == nil {
+		return
+	}
+	if structural {
+		total := h.dropped.Add(1)
+		structuralTotal := h.droppedStructural.Add(1)
+		if h.log != nil {
+			h.log.Fdebug("live hub: subscriber queue exceeded hard cap, dropped oldest structural event (total dropped=%d, structural=%d)", total, structuralTotal)
+		}
+		return
+	}
+	total := h.dropped.Add(1)
+	if total%1000 == 0 && h.log != nil {
+		h.log.Fdebug("live hub: dropped %d overflow events (token deltas preferred)", total)
+	}
+}
+
+func (h *Hub) DroppedEvents() int64 {
+	if h == nil {
+		return 0
+	}
+	return h.dropped.Load()
+}
+
+func (h *Hub) DroppedStructuralEvents() int64 {
+	if h == nil {
+		return 0
+	}
+	return h.droppedStructural.Load()
 }
 
 func (h *Hub) loop() {
@@ -372,6 +410,8 @@ func (h *Hub) subscribe(sessionID string, includeLocal bool, since int64) *Subsc
 		sessionID:    sessionID,
 		includeLocal: includeLocal,
 		since:        since,
+		queue:        list.New(),
+		tokens:       list.New(),
 		out:          make(chan Event, 256),
 		signal:       make(chan struct{}, 1),
 		done:         make(chan struct{}),
@@ -399,15 +439,22 @@ func (s *Subscription) Close() {
 	}
 }
 
+type queuedEvent struct {
+	event     Event
+	queueElem *list.Element
+	tokenElem *list.Element
+}
+
 type subscriber struct {
 	id           int64
 	hub          *Hub
 	sessionID    string
 	includeLocal bool
 
-	mu    sync.Mutex
-	since int64
-	queue []Event
+	mu     sync.Mutex
+	since  int64
+	queue  *list.List
+	tokens *list.List
 
 	out      chan Event
 	signal   chan struct{}
@@ -425,6 +472,52 @@ func (s *subscriber) matches(e Event) bool {
 	return true
 }
 
+func isTokenDelta(e Event) bool {
+	return e.Type == EventRunEvent && e.Journal.Type == session.AgentEventToken
+}
+
+func (s *subscriber) removeLocked(item *queuedEvent) {
+	if item.queueElem != nil {
+		s.queue.Remove(item.queueElem)
+		item.queueElem = nil
+	}
+	if item.tokenElem != nil {
+		s.tokens.Remove(item.tokenElem)
+		item.tokenElem = nil
+	}
+}
+
+func (s *subscriber) noteDrop(structural bool) {
+	if s.hub == nil {
+		return
+	}
+	s.hub.noteDrop(structural)
+}
+
+func (s *subscriber) enqueueLocked(e Event) {
+	token := isTokenDelta(e)
+	if s.queue.Len() >= queueLimit {
+		switch {
+		case s.tokens.Len() > 0:
+			oldest := s.tokens.Front()
+			s.removeLocked(oldest.Value.(*queuedEvent))
+			s.noteDrop(false)
+		case token:
+			s.noteDrop(false)
+			return
+		case s.queue.Len() >= structuralHardCap:
+			oldest := s.queue.Front()
+			s.removeLocked(oldest.Value.(*queuedEvent))
+			s.noteDrop(true)
+		}
+	}
+	item := &queuedEvent{event: e}
+	item.queueElem = s.queue.PushBack(item)
+	if token {
+		item.tokenElem = s.tokens.PushBack(item)
+	}
+}
+
 func (s *subscriber) push(e Event) {
 	s.mu.Lock()
 	if e.Seq > 0 && e.Seq <= s.since {
@@ -439,10 +532,7 @@ func (s *subscriber) push(e Event) {
 		s.mu.Unlock()
 		return
 	}
-	if len(s.queue) >= queueLimit {
-		s.queue = s.queue[1:]
-	}
-	s.queue = append(s.queue, e)
+	s.enqueueLocked(e)
 	s.mu.Unlock()
 	select {
 	case s.signal <- struct{}{}:
@@ -459,15 +549,16 @@ func (s *subscriber) run() {
 		case <-s.signal:
 			for {
 				s.mu.Lock()
-				if len(s.queue) == 0 {
+				front := s.queue.Front()
+				if front == nil {
 					s.mu.Unlock()
 					break
 				}
-				e := s.queue[0]
-				s.queue = s.queue[1:]
+				item := front.Value.(*queuedEvent)
+				s.removeLocked(item)
 				s.mu.Unlock()
 				select {
-				case s.out <- e:
+				case s.out <- item.event:
 				case <-s.done:
 					return
 				}

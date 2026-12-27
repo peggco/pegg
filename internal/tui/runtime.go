@@ -121,11 +121,19 @@ func (a *App) resetTranscriptsLocked() {
 	a.refreshActiveWorkLocked()
 }
 
+func isAttached(attached []bool) bool {
+	return len(attached) > 0 && attached[0]
+}
+
+func (a *App) dropDirectAgentEvent(attached ...bool) bool {
+	if isAttached(attached) {
+		return false
+	}
+	return a.followActive.Load()
+}
+
 func (a *App) ownsAgentLocked(agentID, parentID string) bool {
 	a.ensureRuntimeMapsLocked()
-	if a.handlingAttached {
-		return true
-	}
 	sid, ok := a.agentSessions[agentID]
 	if !ok && parentID != "" {
 		if psid, pok := a.agentSessions[parentID]; pok {
@@ -143,12 +151,12 @@ func (a *App) ownsAgentLocked(agentID, parentID string) bool {
 	return false
 }
 
-func (a *App) acceptAgentEventLocked(agentID, parentID string) bool {
+func (a *App) acceptAgentEventLocked(agentID, parentID string, attached ...bool) bool {
+	if isAttached(attached) {
+		return true
+	}
 	if !a.ownsAgentLocked(agentID, parentID) {
 		return false
-	}
-	if a.handlingAttached {
-		return true
 	}
 	if a.attachCancel == nil || a.followSessionID == "" {
 		return true
