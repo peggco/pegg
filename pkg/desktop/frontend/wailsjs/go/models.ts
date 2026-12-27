@@ -74,6 +74,7 @@ export namespace acpclient {
 	export class ModelListResult {
 	    models: ModelEntry[];
 	    preferred?: ModelEntry;
+	    decisionModels?: ModelEntry[];
 	
 	    static createFrom(source: any = {}) {
 	        return new ModelListResult(source);
@@ -83,6 +84,7 @@ export namespace acpclient {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.models = this.convertValues(source["models"], ModelEntry);
 	        this.preferred = this.convertValues(source["preferred"], ModelEntry);
+	        this.decisionModels = this.convertValues(source["decisionModels"], ModelEntry);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -1430,7 +1432,6 @@ export namespace main {
 	    default: string;
 	    modes: string[];
 	    tools: ToolPermission[];
-	    judgeProviders: string[];
 	    judgeProvider: string;
 	    judgeModel: string;
 	    judgeThreshold: number;
@@ -1445,7 +1446,6 @@ export namespace main {
 	        this.default = source["default"];
 	        this.modes = source["modes"];
 	        this.tools = this.convertValues(source["tools"], ToolPermission);
-	        this.judgeProviders = source["judgeProviders"];
 	        this.judgeProvider = source["judgeProvider"];
 	        this.judgeModel = source["judgeModel"];
 	        this.judgeThreshold = source["judgeThreshold"];

@@ -420,8 +420,9 @@ type ModelInfo struct {
 }
 
 type ModelListResult struct {
-	Models    []ModelEntry `json:"models"`
-	Preferred *ModelEntry  `json:"preferred,omitempty"`
+	Models         []ModelEntry `json:"models"`
+	Preferred      *ModelEntry  `json:"preferred,omitempty"`
+	DecisionModels []ModelEntry `json:"decisionModels,omitempty"`
 }
 
 type PermissionOption struct {

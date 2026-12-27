@@ -180,6 +180,7 @@ export interface ModelEntry {
 export interface ModelListResult {
   models: ModelEntry[];
   preferred?: ModelEntry;
+  decisionModels?: ModelEntry[];
 }
 
 export interface PromptResult {
@@ -466,7 +467,6 @@ export interface PermissionsSettings {
   default: string;
   modes: string[];
   tools: ToolPermission[];
-  judgeProviders: string[];
   judgeProvider: string;
   judgeModel: string;
   judgeThreshold: number;

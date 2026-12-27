@@ -115,3 +115,52 @@ func TestHandleListModelsLoadsProviderAddedAfterStartup(t *testing.T) {
 		t.Fatalf("models = %+v", models.Models)
 	}
 }
+
+func TestHandleListModelsReturnsDecisionModelsSeparately(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+
+	const providerName = "acp-decision-models-test"
+	llm.RegisterProvider(providerName, func(config.LLMConfig) (llm.Provider, error) {
+		return &listModelsProvider{name: providerName, models: []llm.Model{
+			{ID: "chat-model", Name: "Chat Model"},
+			{ID: "jev-1.14", Name: "Jev 1.14", Config: &llm.ModelConfig{BaseURL: "https://decision.example/v1"}},
+		}}, nil
+	})
+
+	cfg := config.DefaultConfig()
+	cfg.Providers = []config.LLMConfig{{Provider: providerName, APIKey: "sk-test"}}
+	if err := config.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	bus := event.New()
+	log := logger.New(logger.LevelError)
+	mgr := llm.NewManager(bus, log, nil)
+	if err := mgr.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(mgr.Shutdown)
+	mgr.Sync(context.Background(), nil)
+
+	sessMgr := session.NewManager(newMockStore(), bus, log)
+	s := New(cfg, bus, log, nil, sessMgr, mgr, nil, nil)
+
+	result, err := s.handleListModels(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	models, ok := result.(modelListResult)
+	if !ok {
+		t.Fatalf("result = %T, want modelListResult", result)
+	}
+	if len(models.Models) != 1 || models.Models[0].Model.ID != "chat-model" {
+		t.Fatalf("models = %+v, want only chat-model", models.Models)
+	}
+	if len(models.DecisionModels) != 1 {
+		t.Fatalf("decisionModels = %+v, want 1 entry", models.DecisionModels)
+	}
+	got := models.DecisionModels[0]
+	if got.Provider != providerName || got.Model.ID != "jev-1.14" || got.Model.Name != "Jev 1.14" {
+		t.Fatalf("decision model = %+v, want jev-1.14 from %s", got, providerName)
+	}
+}
