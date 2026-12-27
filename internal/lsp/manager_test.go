@@ -6,10 +6,13 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/peggco/pegg/internal/agent"
 	"github.com/peggco/pegg/internal/core/config"
+	"github.com/peggco/pegg/internal/core/event"
 	"github.com/peggco/pegg/internal/lsp/diagnostic"
 	"github.com/peggco/pegg/internal/vfs"
 )
@@ -370,6 +373,116 @@ func TestActivityKeepsServerAlive(t *testing.T) {
 	}
 }
 
+func publishMessages(bus event.Bus, n int) {
+	for i := 0; i < n; i++ {
+		bus.Publish(agent.TopicAgentMessage, agent.AgentMessage{})
+	}
+}
+
+func TestIdleMessagesStopServer(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "main.go"), []byte("package main\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	fs, _ := vfs.New(root, vfs.Options{})
+
+	bus := event.New()
+	mgr := NewManager(fs, nil)
+	mgr.SetBus(bus)
+	mgr.SetTransportFactory(func(opts StdioOptions) (Transport, error) {
+		return newScriptedTransport(), nil
+	})
+	defer mgr.Close()
+	mgr.Start(map[string]config.LanguageServerConfig{
+		"gopls": {Command: "/bin/true", FileTypes: []string{"go"}, RootMarkers: []string{"go.mod"}, IdleMessages: 2},
+	})
+
+	if _, err := fs.Read("main.go"); err != nil {
+		t.Fatal(err)
+	}
+	waitRunning(t, mgr, 1)
+
+	publishMessages(bus, 1)
+	waitRunning(t, mgr, 1)
+
+	publishMessages(bus, 1)
+	waitRunning(t, mgr, 0)
+}
+
+func TestIdleMessagesResetOnTouch(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "main.go"), []byte("package main\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	fs, _ := vfs.New(root, vfs.Options{})
+
+	bus := event.New()
+	mgr := NewManager(fs, nil)
+	mgr.SetBus(bus)
+	mgr.SetTransportFactory(func(opts StdioOptions) (Transport, error) {
+		return newScriptedTransport(), nil
+	})
+	defer mgr.Close()
+	mgr.Start(map[string]config.LanguageServerConfig{
+		"gopls": {Command: "/bin/true", FileTypes: []string{"go"}, RootMarkers: []string{"go.mod"}, IdleMessages: 2},
+	})
+
+	if _, err := fs.Read("main.go"); err != nil {
+		t.Fatal(err)
+	}
+	waitRunning(t, mgr, 1)
+
+	publishMessages(bus, 1)
+	waitRunning(t, mgr, 1)
+
+	if _, err := fs.Read("main.go"); err != nil {
+		t.Fatal(err)
+	}
+	waitRunning(t, mgr, 1)
+
+	publishMessages(bus, 1)
+	waitRunning(t, mgr, 1)
+
+	publishMessages(bus, 1)
+	waitRunning(t, mgr, 0)
+
+	if _, err := fs.Read("main.go"); err != nil {
+		t.Fatal(err)
+	}
+	waitRunning(t, mgr, 1)
+	waitDiagnosticsCount(t, mgr, "main.go", 1)
+}
+
+func TestIdleMessagesDefaultKeepsServerUntilFive(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "main.go"), []byte("package main\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	fs, _ := vfs.New(root, vfs.Options{})
+
+	bus := event.New()
+	mgr := NewManager(fs, nil)
+	mgr.SetBus(bus)
+	mgr.SetTransportFactory(func(opts StdioOptions) (Transport, error) {
+		return newScriptedTransport(), nil
+	})
+	defer mgr.Close()
+	mgr.Start(map[string]config.LanguageServerConfig{
+		"gopls": {Command: "/bin/true", FileTypes: []string{"go"}, RootMarkers: []string{"go.mod"}},
+	})
+
+	if _, err := fs.Read("main.go"); err != nil {
+		t.Fatal(err)
+	}
+	waitRunning(t, mgr, 1)
+
+	publishMessages(bus, config.DefaultIdleMessages-1)
+	waitRunning(t, mgr, 1)
+
+	publishMessages(bus, 1)
+	waitRunning(t, mgr, 0)
+}
+
 func TestConcurrentTouchesSingleServer(t *testing.T) {
 	root := t.TempDir()
 	for i := 0; i < 8; i++ {
@@ -413,6 +526,69 @@ func TestConcurrentTouchesSingleServer(t *testing.T) {
 			t.Fatalf("no diagnostics after concurrent reads")
 		case <-time.After(50 * time.Millisecond):
 		}
+	}
+	if got := len(mgr.Running()); got != 1 {
+		t.Fatalf("running servers = %d, want exactly 1 shared gopls", got)
+	}
+}
+
+func TestConcurrentStartupSingleServer(t *testing.T) {
+	root := t.TempDir()
+	for i := 0; i < 8; i++ {
+		name := fmt.Sprintf("f%d.go", i)
+		if err := os.WriteFile(filepath.Join(root, name), []byte("package main\n"), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fs, _ := vfs.New(root, vfs.Options{})
+
+	var calls atomic.Int32
+	started := make(chan struct{}, 1)
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	releaseServer := func() { releaseOnce.Do(func() { close(release) }) }
+
+	mgr := NewManager(fs, nil)
+	mgr.SetTransportFactory(func(opts StdioOptions) (Transport, error) {
+		if calls.Add(1) == 1 {
+			started <- struct{}{}
+		}
+		<-release
+		return newScriptedTransport(), nil
+	})
+	defer func() {
+		releaseServer()
+		mgr.Close()
+	}()
+	mgr.Start(map[string]config.LanguageServerConfig{
+		"gopls": {Command: "/bin/true", FileTypes: []string{"go"}, RootMarkers: []string{"go.mod"}},
+	})
+
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			if _, err := fs.Read(fmt.Sprintf("f%d.go", i)); err != nil {
+				t.Error(err)
+			}
+		}(i)
+	}
+
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("server startup never began")
+	}
+	time.Sleep(150 * time.Millisecond)
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("transport factory called %d times during concurrent startup, want 1", got)
+	}
+	releaseServer()
+	wg.Wait()
+	waitRunning(t, mgr, 1)
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("transport factory called %d times, want 1", got)
 	}
 	if got := len(mgr.Running()); got != 1 {
 		t.Fatalf("running servers = %d, want exactly 1 shared gopls", got)
