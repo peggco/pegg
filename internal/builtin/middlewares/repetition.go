@@ -54,7 +54,8 @@ func normalizeRepetitionConfig(cfg repetitionConfig) repetitionConfig {
 type repetitionDetector struct {
 	cfg        repetitionConfig
 	source     string
-	buf        []rune
+	buf        []byte
+	runeCount  int
 	sinceCheck int
 }
 
@@ -66,11 +67,23 @@ func (d *repetitionDetector) Append(s string) (repetitionHit, bool) {
 	if s == "" {
 		return repetitionHit{}, false
 	}
-	d.buf = append(d.buf, []rune(s)...)
-	if len(d.buf) > d.cfg.WindowChars {
-		d.buf = append(d.buf[:0], d.buf[len(d.buf)-d.cfg.WindowChars:]...)
+	d.buf = append(d.buf, s...)
+	n := utf8.RuneCountInString(s)
+	d.runeCount += n
+	d.sinceCheck += n
+	if d.runeCount > d.cfg.WindowChars {
+		excess := d.runeCount - d.cfg.WindowChars
+		start := 0
+		for removed := 0; removed < excess && start < len(d.buf); removed++ {
+			_, size := utf8.DecodeRune(d.buf[start:])
+			if size <= 0 {
+				size = 1
+			}
+			start += size
+		}
+		d.buf = append(d.buf[:0], d.buf[start:]...)
+		d.runeCount = d.cfg.WindowChars
 	}
-	d.sinceCheck += utf8.RuneCountInString(s)
 	if d.sinceCheck < repetitionCheckInterval && !endsWithBoundary(s) {
 		return repetitionHit{}, false
 	}
@@ -80,6 +93,7 @@ func (d *repetitionDetector) Append(s string) (repetitionHit, bool) {
 
 func (d *repetitionDetector) Reset() {
 	d.buf = d.buf[:0]
+	d.runeCount = 0
 	d.sinceCheck = 0
 }
 
@@ -115,143 +129,523 @@ func detectRepeatedText(source, text string, cfg repetitionConfig) (repetitionHi
 	return repetitionHit{}, false
 }
 
+type normRuneIter struct {
+	s            string
+	i            int
+	pendingSpace bool
+	started      bool
+}
+
+func (it *normRuneIter) next() (rune, bool) {
+	for it.i < len(it.s) {
+		r, w := utf8.DecodeRuneInString(it.s[it.i:])
+		if unicode.IsSpace(r) {
+			it.i += w
+			if it.started {
+				it.pendingSpace = true
+			}
+			continue
+		}
+		if it.pendingSpace {
+			it.pendingSpace = false
+			return ' ', true
+		}
+		it.started = true
+		it.i += w
+		return unicode.ToLower(r), true
+	}
+	return 0, false
+}
+
+func normalizedEqual(a, b string) bool {
+	if a == b {
+		return true
+	}
+	if handled, equal := asciiNormalizedEqual(a, b); handled {
+		return equal
+	}
+	ia := normRuneIter{s: a}
+	ib := normRuneIter{s: b}
+	for {
+		ra, oka := ia.next()
+		rb, okb := ib.next()
+		if oka != okb {
+			return false
+		}
+		if !oka {
+			return true
+		}
+		if ra != rb {
+			return false
+		}
+	}
+}
+
+func asciiNormalizedEqual(a, b string) (bool, bool) {
+	if len(a) != len(b) {
+		return false, false
+	}
+	for i := 0; i < len(a); i++ {
+		ca, cb := a[i], b[i]
+		if ca >= utf8.RuneSelf || cb >= utf8.RuneSelf {
+			return false, false
+		}
+		if ca == cb {
+			continue
+		}
+		if asciiLowerByte(ca) == asciiLowerByte(cb) {
+			continue
+		}
+		aSpace := asciiSpaceByte(ca)
+		bSpace := asciiSpaceByte(cb)
+		if aSpace && bSpace {
+			continue
+		}
+		if !aSpace && !bSpace {
+			return true, false
+		}
+		return false, false
+	}
+	return true, true
+}
+
+func asciiLowerByte(c byte) byte {
+	if c >= 'A' && c <= 'Z' {
+		return c + ('a' - 'A')
+	}
+	return c
+}
+
+func asciiSpaceByte(c byte) bool {
+	switch c {
+	case ' ', '\t', '\n', '\v', '\f', '\r':
+		return true
+	}
+	return false
+}
+
+func asciiForbiddenUnitWhitespace(c byte) bool {
+	switch c {
+	case ' ', '\t', '\n', '\r':
+		return true
+	}
+	return false
+}
+
+type unitRunScanner struct {
+	cfg repetitionConfig
+
+	bestCount int
+	bestRaw   string
+
+	curStart   string
+	curCount   int
+	curHas     bool
+	curNorm    string
+	curChecked bool
+	curValid   bool
+}
+
+func newUnitRunScanner(cfg repetitionConfig) *unitRunScanner {
+	return &unitRunScanner{cfg: cfg}
+}
+
+func (s *unitRunScanner) add(raw string) {
+	if s.curHas && normalizedEqual(s.curStart, raw) {
+		s.curCount++
+	} else {
+		s.curStart = raw
+		s.curHas = true
+		s.curCount = 1
+		s.curChecked = false
+		s.curValid = false
+		s.curNorm = ""
+	}
+	if s.curCount < s.cfg.MinRepeats || s.curCount <= s.bestCount {
+		return
+	}
+	if !s.curChecked {
+		s.curChecked = true
+		norm := normalizeUnit(s.curStart)
+		s.curNorm = norm
+		s.curValid = meaningfulUnit(norm, s.cfg) && utf8.RuneCountInString(norm) <= s.cfg.MaxUnitChars
+	}
+	if s.curValid {
+		s.bestCount = s.curCount
+		s.bestRaw = s.curStart
+	}
+}
+
+func (s *unitRunScanner) result(source, kind string) (repetitionHit, bool) {
+	if s.bestCount < s.cfg.MinRepeats {
+		return repetitionHit{}, false
+	}
+	return repetitionHit{Source: source, Kind: kind, Unit: previewUnit(s.bestRaw), Repeats: s.bestCount}, true
+}
+
 func detectRepeatedLines(source, text string, cfg repetitionConfig) (repetitionHit, bool) {
 	if !strings.Contains(text, "\n") {
 		return repetitionHit{}, false
 	}
-	return repeatedUnitsRun(source, "line", strings.Split(text, "\n"), cfg)
+	scanner := newUnitRunScanner(cfg)
+	start := 0
+	for {
+		idx := strings.IndexByte(text[start:], '\n')
+		if idx < 0 {
+			scanner.add(text[start:])
+			break
+		}
+		scanner.add(text[start : start+idx])
+		start += idx + 1
+	}
+	return scanner.result(source, "line")
 }
 
 func detectRepeatedSentences(source, text string, cfg repetitionConfig) (repetitionHit, bool) {
-	return repeatedUnitsRun(source, "sentence", splitSentences(text), cfg)
-}
-
-func splitSentences(text string) []string {
-	var out []string
-	var b strings.Builder
-	flush := func() {
-		s := strings.TrimSpace(b.String())
-		if s != "" {
-			out = append(out, s)
-		}
-		b.Reset()
+	if !strings.ContainsAny(text, ".!?;\n") {
+		return repetitionHit{}, false
 	}
-	for _, r := range text {
-		switch r {
+	scanner := newUnitRunScanner(cfg)
+	flush := func(s string) {
+		if trimmed := strings.TrimSpace(s); trimmed != "" {
+			scanner.add(trimmed)
+		}
+	}
+	start := 0
+	for i := 0; i < len(text); i++ {
+		switch text[i] {
 		case '\n':
-			flush()
+			flush(text[start:i])
+			start = i + 1
 		case '.', '!', '?', ';':
-			b.WriteRune(r)
-			flush()
-		default:
-			b.WriteRune(r)
+			flush(text[start : i+1])
+			start = i + 1
 		}
 	}
-	flush()
-	return out
-}
-
-func repeatedUnitsRun(source, kind string, units []string, cfg repetitionConfig) (repetitionHit, bool) {
-	for len(units) > 0 && normalizeUnit(units[0]) == "" {
-		units = units[1:]
-	}
-	for len(units) > 0 && normalizeUnit(units[len(units)-1]) == "" {
-		units = units[:len(units)-1]
-	}
-	if len(units) < cfg.MinRepeats {
-		return repetitionHit{}, false
-	}
-
-	bestCount := 0
-	bestIndex := -1
-	for i := 0; i < len(units); {
-		norm := normalizeUnit(units[i])
-		j := i
-		for j+1 < len(units) && normalizeUnit(units[j+1]) == norm {
-			j++
-		}
-		count := j - i + 1
-		if count > bestCount && meaningfulUnit(norm, cfg) && utf8.RuneCountInString(norm) <= cfg.MaxUnitChars {
-			bestCount = count
-			bestIndex = i
-		}
-		i = j + 1
-	}
-	if bestCount < cfg.MinRepeats {
-		return repetitionHit{}, false
-	}
-	return repetitionHit{Source: source, Kind: kind, Unit: previewUnit(units[bestIndex]), Repeats: bestCount}, true
+	flush(text[start:])
+	return scanner.result(source, "sentence")
 }
 
 func detectRepeatedWords(source, text string, cfg repetitionConfig) (repetitionHit, bool) {
-	words := strings.Fields(strings.ToLower(text))
-	n := len(words)
-	if n < cfg.MinRepeats {
-		return repetitionHit{}, false
-	}
-	maxWidth := n / cfg.MinRepeats
-	if maxWidth > maxWordUnitWidth {
-		maxWidth = maxWordUnitWidth
-	}
-	for width := 1; width <= maxWidth; width++ {
-		unit := words[n-width:]
-		unitText := strings.Join(unit, " ")
-		if !meaningfulWordUnit(unit, unitText, cfg) {
+	var fixed [maxWordUnitWidth + 1]string
+	collector := wordTokenCollector{text: text, pos: len(text), tokens: fixed[:0]}
+	for width := 1; width <= maxWordUnitWidth; width++ {
+		if !collector.ensure(width + 1) {
+			break
+		}
+		if !tokenEqualFold(collector.tokens[0], collector.tokens[width]) {
 			continue
 		}
-		if len(unitText) > cfg.MaxUnitChars {
-			continue
-		}
-		if n < 2*width || words[n-1] != words[n-1-width] {
-			continue
+		if !collector.ensure(width * cfg.MinRepeats) {
+			break
 		}
 		count := 1
-		for start := n - 2*width; start >= 0; start -= width {
-			if !equalWords(words[start:start+width], unit) {
+		for k := 1; ; k++ {
+			if !collector.ensure((k + 1) * width) {
+				break
+			}
+			base := k * width
+			match := true
+			for i := 0; i < width; i++ {
+				if !tokenEqualFold(collector.tokens[i], collector.tokens[base+i]) {
+					match = false
+					break
+				}
+			}
+			if !match {
 				break
 			}
 			count++
 		}
-		if count >= cfg.MinRepeats {
-			return repetitionHit{Source: source, Kind: "words", Unit: previewUnit(unitText), Repeats: count}, true
-		}
-	}
-	return repetitionHit{}, false
-}
-
-func detectRepeatedChars(source, text string, cfg repetitionConfig) (repetitionHit, bool) {
-	runes := []rune(strings.ToLower(text))
-	n := len(runes)
-	if n < minCharPeriodTail || n < cfg.MinRepeats {
-		return repetitionHit{}, false
-	}
-	for period := 1; period <= maxCharPeriod; period++ {
-		if n < period*cfg.MinRepeats {
-			break
-		}
-		unit := runes[n-period:]
-		unitText := string(unit)
-		if strings.ContainsAny(unitText, " \t\n\r") {
+		if count < cfg.MinRepeats {
 			continue
 		}
-		if !meaningfulUnit(unitText, cfg) {
+		unitWords := make([]string, width)
+		for i := 0; i < width; i++ {
+			unitWords[i] = strings.ToLower(collector.tokens[width-1-i])
+		}
+		unitText := strings.Join(unitWords, " ")
+		if !meaningfulWordUnit(unitWords, unitText, cfg) {
 			continue
 		}
 		if len(unitText) > cfg.MaxUnitChars {
 			continue
 		}
+		return repetitionHit{Source: source, Kind: "words", Unit: previewUnit(unitText), Repeats: count}, true
+	}
+	return repetitionHit{}, false
+}
+
+type wordTokenCollector struct {
+	text   string
+	pos    int
+	tokens []string
+}
+
+func (c *wordTokenCollector) next() (string, bool) {
+	for c.pos > 0 {
+		if b := c.text[c.pos-1]; b < utf8.RuneSelf {
+			if asciiSpaceByte(b) {
+				c.pos--
+				continue
+			}
+			break
+		}
+		r, size := utf8.DecodeLastRuneInString(c.text[:c.pos])
+		if !unicode.IsSpace(r) {
+			break
+		}
+		c.pos -= size
+	}
+	if c.pos == 0 {
+		return "", false
+	}
+	end := c.pos
+	for c.pos > 0 {
+		if b := c.text[c.pos-1]; b < utf8.RuneSelf {
+			if asciiSpaceByte(b) {
+				break
+			}
+			c.pos--
+			continue
+		}
+		r, size := utf8.DecodeLastRuneInString(c.text[:c.pos])
+		if unicode.IsSpace(r) {
+			break
+		}
+		c.pos -= size
+	}
+	return c.text[c.pos:end], true
+}
+
+func (c *wordTokenCollector) ensure(k int) bool {
+	for len(c.tokens) < k {
+		tok, ok := c.next()
+		if !ok {
+			return false
+		}
+		c.tokens = append(c.tokens, tok)
+	}
+	return true
+}
+
+func tokenEqualFold(a, b string) bool {
+	if a == b {
+		return true
+	}
+	if len(a) != len(b) {
+		return strings.ToLower(a) == strings.ToLower(b)
+	}
+	for i := 0; i < len(a); i++ {
+		ca, cb := a[i], b[i]
+		if ca >= utf8.RuneSelf || cb >= utf8.RuneSelf {
+			return strings.ToLower(a) == strings.ToLower(b)
+		}
+		if asciiLowerByte(ca) != asciiLowerByte(cb) {
+			return false
+		}
+	}
+	return true
+}
+
+func detectRepeatedChars(source, text string, cfg repetitionConfig) (repetitionHit, bool) {
+	if len(text) < minCharPeriodTail {
+		return repetitionHit{}, false
+	}
+	if c := text[len(text)-1]; c < utf8.RuneSelf && asciiForbiddenUnitWhitespace(c) {
+		return repetitionHit{}, false
+	}
+	minPeriod := cfg.MinUnitChars
+	if minPeriod < 1 {
+		minPeriod = 1
+	}
+	if minPeriod > maxCharPeriod {
+		return repetitionHit{}, false
+	}
+	maxThreshold := maxCharPeriod * cfg.MinRepeats
+	exactRunes := false
+	n := len(text)
+	if n < 4*maxThreshold || n < 4*minCharPeriodTail {
+		n = utf8.RuneCountInString(text)
+		exactRunes = true
+	}
+	if n < minCharPeriodTail || n < cfg.MinRepeats {
+		return repetitionHit{}, false
+	}
+	tailLimit := maxCharPeriod * (cfg.MinRepeats + 1)
+	tailStart := len(text) - tailLimit
+	if tailStart < 0 {
+		tailStart = 0
+	}
+	asciiTail := true
+	for i := tailStart; i < len(text); i++ {
+		if text[i] >= utf8.RuneSelf {
+			asciiTail = false
+			break
+		}
+	}
+	if asciiTail {
+		tail := text[tailStart:]
+		m := len(tail)
+		for period := minPeriod; period <= maxCharPeriod; period++ {
+			if n < period*cfg.MinRepeats {
+				break
+			}
+			if m < period {
+				break
+			}
+			unit := tail[m-period:]
+			if asciiUnitForbiddenWhitespace(unit) || !asciiUnitHasLetterOrDigit(unit) {
+				continue
+			}
+			count := 1
+			for start := m - 2*period; start >= 0; start -= period {
+				if !asciiFoldEqual(tail[start:start+period], unit) {
+					break
+				}
+				count++
+			}
+			if count < cfg.MinRepeats {
+				continue
+			}
+			unitText := strings.ToLower(string(unit))
+			if len(unitText) > cfg.MaxUnitChars {
+				continue
+			}
+			return repetitionHit{Source: source, Kind: "chars", Unit: previewUnit(unitText), Repeats: countCharRepeats(text, []rune(unitText))}, true
+		}
+		return repetitionHit{}, false
+	}
+
+	if !exactRunes {
+		n = utf8.RuneCountInString(text)
+	}
+	if n < minCharPeriodTail || n < cfg.MinRepeats {
+		return repetitionHit{}, false
+	}
+	runes := lowerTailRunes(text, tailLimit)
+	m := len(runes)
+	for period := minPeriod; period <= maxCharPeriod; period++ {
+		if n < period*cfg.MinRepeats {
+			break
+		}
+		if m < period {
+			break
+		}
+		unit := runes[m-period:]
+		if unitHasWhitespace(unit) {
+			continue
+		}
+		hasLetterOrDigit := false
+		for _, r := range unit {
+			if unicode.IsLetter(r) || unicode.IsDigit(r) {
+				hasLetterOrDigit = true
+				break
+			}
+		}
+		if !hasLetterOrDigit {
+			continue
+		}
 		count := 1
-		for start := n - 2*period; start >= 0; start -= period {
+		for start := m - 2*period; start >= 0; start -= period {
 			if !equalRunes(runes[start:start+period], unit) {
 				break
 			}
 			count++
 		}
-		if count >= cfg.MinRepeats {
-			return repetitionHit{Source: source, Kind: "chars", Unit: previewUnit(unitText), Repeats: count}, true
+		if count < cfg.MinRepeats {
+			continue
 		}
+		unitText := string(unit)
+		if len(unitText) > cfg.MaxUnitChars {
+			continue
+		}
+		return repetitionHit{Source: source, Kind: "chars", Unit: previewUnit(unitText), Repeats: countCharRepeats(text, unit)}, true
 	}
 	return repetitionHit{}, false
+}
+
+func countCharRepeats(text string, unit []rune) int {
+	period := len(unit)
+	if period == 0 {
+		return 0
+	}
+	buf := make([]rune, period)
+	count := 0
+	end := len(text)
+	for {
+		start := end
+		for j := period - 1; j >= 0; j-- {
+			if start == 0 {
+				return count
+			}
+			r, size := utf8.DecodeLastRuneInString(text[:start])
+			start -= size
+			buf[j] = unicode.ToLower(r)
+		}
+		if !equalRunes(buf, unit) {
+			return count
+		}
+		count++
+		end = start
+	}
+}
+
+func asciiUnitForbiddenWhitespace(unit string) bool {
+	for i := 0; i < len(unit); i++ {
+		if asciiForbiddenUnitWhitespace(unit[i]) {
+			return true
+		}
+	}
+	return false
+}
+
+func asciiUnitHasLetterOrDigit(unit string) bool {
+	for i := 0; i < len(unit); i++ {
+		c := unit[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') {
+			return true
+		}
+	}
+	return false
+}
+
+func asciiFoldEqual(a, b string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := 0; i < len(a); i++ {
+		if asciiLowerByte(a[i]) != asciiLowerByte(b[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func lowerTailRunes(text string, maxRunes int) []rune {
+	if maxRunes <= 0 {
+		return nil
+	}
+	start := len(text)
+	count := 0
+	for start > 0 && count < maxRunes {
+		_, size := utf8.DecodeLastRuneInString(text[:start])
+		if size <= 0 {
+			break
+		}
+		start -= size
+		count++
+	}
+	return []rune(strings.ToLower(text[start:]))
+}
+
+func unitHasWhitespace(unit []rune) bool {
+	for _, r := range unit {
+		if r == ' ' || r == '\t' || r == '\n' || r == '\r' {
+			return true
+		}
+	}
+	return false
 }
 
 func meaningfulUnit(s string, cfg repetitionConfig) bool {
@@ -270,14 +664,15 @@ func meaningfulWordUnit(words []string, text string, cfg repetitionConfig) bool 
 	if !meaningfulUnit(text, cfg) {
 		return false
 	}
-	if len(words) == 1 {
+	if len(words) <= 1 {
 		return true
 	}
-	seen := make(map[string]struct{}, len(words))
-	for _, w := range words {
-		seen[w] = struct{}{}
+	for _, w := range words[1:] {
+		if w != words[0] {
+			return true
+		}
 	}
-	return len(seen) > 1
+	return false
 }
 
 func normalizeUnit(s string) string {

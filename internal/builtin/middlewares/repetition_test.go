@@ -193,3 +193,22 @@ func TestDetectRepeatedTextLoopBeforeConclusion(t *testing.T) {
 		t.Fatalf("repeats = %d, want >= 5", hit.Repeats)
 	}
 }
+
+func TestRepetitionReportsFullRepeatCount(t *testing.T) {
+	cfg := repetitionConfig{MinUnitChars: 3, MaxUnitChars: 400, MinRepeats: 5, WindowChars: 8192}
+	hit, ok := detectRepeatedText("content", strings.Repeat("alpha bravo charlie ", 8), cfg)
+	if !ok || hit.Kind != "words" {
+		t.Fatalf("words hit = %+v ok=%v", hit, ok)
+	}
+	if hit.Repeats != 8 {
+		t.Fatalf("words repeats = %d, want 8", hit.Repeats)
+	}
+	cfg.MinUnitChars = 2
+	hit, ok = detectRepeatedText("content", strings.Repeat("ab", 40), cfg)
+	if !ok || hit.Kind != "chars" {
+		t.Fatalf("chars hit = %+v ok=%v", hit, ok)
+	}
+	if hit.Repeats != 40 {
+		t.Fatalf("chars repeats = %d, want 40", hit.Repeats)
+	}
+}
