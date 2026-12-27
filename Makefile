@@ -2,6 +2,8 @@ WAILS ?= wails
 DESKTOP_TAGS ?= gui $(if $(filter Linux,$(shell uname -s)),webkit2_41)
 ICON_HASH := $(shell sha256sum pkg/desktop/assets/appicon.png 2>/dev/null | cut -c1-8)
 ICON_NAME := pegg-$(if $(ICON_HASH),$(ICON_HASH),latest)
+BENCHTIME ?= 1s
+BENCH_PKGS ?= ./internal/...
 
 vet:
 	go vet ./...
@@ -14,6 +16,18 @@ lint:
 
 test:
 	go test -v ./...
+
+bench:
+	go test -run '^$$' -bench . -benchmem -benchtime=$(BENCHTIME) $(BENCH_PKGS)
+
+bench-save:
+	@mkdir -p benchmarks
+	@file=benchmarks/bench-$$(date +%Y%m%d-%H%M%S).txt; \
+	go test -run '^$$' -bench . -benchmem -benchtime=$(BENCHTIME) $(BENCH_PKGS) > $$file; \
+	status=$$?; \
+	if [ $$status -ne 0 ]; then cat $$file; rm -f $$file; exit $$status; fi; \
+	cat $$file; \
+	echo "Saved benchmark results to $$file"
 
 build:
 	go build -o bin/pegg cmd/pegg/main.go
@@ -62,4 +76,4 @@ desktop-install: desktop-build
 	@command -v kbuildsycoca6 >/dev/null 2>&1 && kbuildsycoca6 --noincremental >/dev/null 2>&1 || true
 	@command -v kbuildsycoca5 >/dev/null 2>&1 && kbuildsycoca5 --noincremental >/dev/null 2>&1 || true
 
-.PHONY: vet fmt lint test build run clean e2e desktop-deps desktop-frontend desktop-icon desktop-dev desktop-build desktop-test desktop-install
+.PHONY: vet fmt lint test bench bench-save build run clean e2e desktop-deps desktop-frontend desktop-icon desktop-dev desktop-build desktop-test desktop-install
