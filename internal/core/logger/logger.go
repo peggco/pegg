@@ -171,10 +171,33 @@ func (l *Logger) Info(msg string)  { l.log(LevelInfo, msg) }
 func (l *Logger) Warn(msg string)  { l.log(LevelWarn, msg) }
 func (l *Logger) Error(msg string) { l.log(LevelError, msg) }
 
-func (l *Logger) Fdebug(msg string, args ...any) { l.log(LevelDebug, fmt.Sprintf(msg, args...)) }
-func (l *Logger) Finfo(msg string, args ...any)  { l.log(LevelInfo, fmt.Sprintf(msg, args...)) }
-func (l *Logger) Fwarn(msg string, args ...any)  { l.log(LevelWarn, fmt.Sprintf(msg, args...)) }
-func (l *Logger) Ferror(msg string, args ...any) { l.log(LevelError, fmt.Sprintf(msg, args...)) }
+func (l *Logger) Fdebug(msg string, args ...any) {
+	if LevelDebug < l.minLevel {
+		return
+	}
+	l.log(LevelDebug, fmt.Sprintf(msg, args...))
+}
+
+func (l *Logger) Finfo(msg string, args ...any) {
+	if LevelInfo < l.minLevel {
+		return
+	}
+	l.log(LevelInfo, fmt.Sprintf(msg, args...))
+}
+
+func (l *Logger) Fwarn(msg string, args ...any) {
+	if LevelWarn < l.minLevel {
+		return
+	}
+	l.log(LevelWarn, fmt.Sprintf(msg, args...))
+}
+
+func (l *Logger) Ferror(msg string, args ...any) {
+	if LevelError < l.minLevel {
+		return
+	}
+	l.log(LevelError, fmt.Sprintf(msg, args...))
+}
 
 func (l *Logger) DebugFields(msg string, fields map[string]any) { l.logFields(LevelDebug, msg, fields) }
 func (l *Logger) InfoFields(msg string, fields map[string]any)  { l.logFields(LevelInfo, msg, fields) }
