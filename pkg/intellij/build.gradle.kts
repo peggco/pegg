@@ -105,8 +105,36 @@ tasks.named("compileKotlin") {
 }
 
 tasks.test {
-    useJUnitPlatform()
+    useJUnitPlatform {
+        excludeTags("e2e")
+    }
     systemProperty("java.awt.headless", "true")
+}
+
+val e2eTest by tasks.registering(Test::class) {
+    description = "Runs IntelliJ end-to-end tests against the real pegg binary and fixture LLM"
+    group = "verification"
+    useJUnitPlatform {
+        includeTags("e2e")
+    }
+    outputs.upToDateWhen { false }
+    shouldRunAfter(tasks.test)
+    dependsOn(tasks.named("testClasses"))
+    systemProperty("java.awt.headless", "true")
+}
+
+gradle.projectsEvaluated {
+    val testTask = tasks.named<Test>("test").get()
+    val e2eTask = tasks.named<Test>("e2eTest").get()
+    e2eTask.testClassesDirs = testTask.testClassesDirs
+    e2eTask.classpath = testTask.classpath.filter { !it.name.contains("testFramework") }
+    e2eTask.jvmArgs = testTask.jvmArgs
+    e2eTask.systemProperties = mapOf("java.awt.headless" to "true")
+    e2eTask.workingDir = testTask.workingDir
+    e2eTask.environment.putAll(testTask.environment)
+    listOf("instrumentTestCode", "prepareTest").forEach { name ->
+        tasks.findByName(name)?.let { e2eTask.dependsOn(it) }
+    }
 }
 
 tasks.named<JavaExec>("runIde") {

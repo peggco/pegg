@@ -21,6 +21,9 @@ build:
 run:
 	./bin/pegg
 
+e2e: build
+	bash scripts/e2e/run.sh
+
 clean:
 	rm -rf bin pkg/desktop/build/bin pkg/desktop/frontend/dist
 
@@ -59,4 +62,4 @@ desktop-install: desktop-build
 	@command -v kbuildsycoca6 >/dev/null 2>&1 && kbuildsycoca6 --noincremental >/dev/null 2>&1 || true
 	@command -v kbuildsycoca5 >/dev/null 2>&1 && kbuildsycoca5 --noincremental >/dev/null 2>&1 || true
 
-.PHONY: vet fmt lint test build run clean desktop-deps desktop-frontend desktop-icon desktop-dev desktop-build desktop-test desktop-install
+.PHONY: vet fmt lint test build run clean e2e desktop-deps desktop-frontend desktop-icon desktop-dev desktop-build desktop-test desktop-install

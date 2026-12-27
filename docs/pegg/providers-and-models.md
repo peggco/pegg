@@ -365,8 +365,9 @@ The same resolution logic backs the HTTP `/api/run` endpoint and the ACP server.
 
 ## Model metadata
 
-Model lists are enriched with metadata fetched and cached under the `models_cache` key. For
-each model this includes:
+Model lists are enriched with metadata fetched and cached under the `models_cache` key. Set
+`PEGG_MODELS_DATA_URL` to use a different metadata source (for example a local mirror or a
+test fixture). For each model this includes:
 
 | Field | Used for |
 |---|---|

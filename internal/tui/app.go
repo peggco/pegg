@@ -301,6 +301,8 @@ func (a *App) runUIQueue() {
 	}
 }
 
+var detectLatest = update.DetectLatest
+
 func Run(bus event.Bus, deps settings.Deps) error {
 	setBus(bus)
 
@@ -313,8 +315,18 @@ func Run(bus event.Bus, deps settings.Deps) error {
 	}
 	defer s.Fini()
 
+	return runWithScreen(s, bus, deps)
+}
+
+func runWithScreen(s tcell.Screen, bus event.Bus, deps settings.Deps) error {
+	a := newApp(s, bus, deps)
+	return a.run()
+}
+
+func newApp(s tcell.Screen, bus event.Bus, deps settings.Deps) *App {
+	setBus(bus)
 	ctx, cancel := context.WithCancel(context.Background())
-	a := &App{
+	return &App{
 		bus:         bus,
 		deps:        deps,
 		agent:       deps.Agent,
@@ -326,6 +338,9 @@ func Run(bus event.Bus, deps settings.Deps) error {
 		cancel:      cancel,
 		mode:        agent.ModeAuto,
 	}
+}
+
+func (a *App) run() error {
 	defer a.cancelVoiceIfActive()
 	return a.start()
 }
@@ -541,7 +556,7 @@ func (a *App) providerAdded(cfg config.LLMConfig) {
 func (a *App) checkForUpdates() {
 	current := config.AppVersion
 	ctx := context.Background()
-	rel, found, err := update.DetectLatest(ctx)
+	rel, found, err := detectLatest(ctx)
 	if err != nil || !found {
 		return
 	}
