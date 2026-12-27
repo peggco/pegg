@@ -177,3 +177,35 @@ func TestIndexRowRoundtrip(t *testing.T) {
 		t.Fatalf("parsed = %+v", parsed)
 	}
 }
+
+func TestReadStatsCountsIndexEntries(t *testing.T) {
+	root := t.TempDir()
+	dir := Dir(root)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	rows := []IndexEntry{
+		{ID: "obs-1", Date: "2026-12-25T10:00", Type: "bugfix", Title: "First", Keywords: "one", File: "2026-12-25.md"},
+		{ID: "obs-2", Date: "2026-12-26T11:00", Type: "feature", Title: "Second", Keywords: "two", File: "2026-12-26.md"},
+	}
+	var b strings.Builder
+	b.WriteString("# Memory Index\n")
+	for _, row := range rows {
+		b.WriteString(row.row())
+		b.WriteString("\n")
+	}
+	if err := os.WriteFile(filepath.Join(dir, indexFile), []byte(b.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	count, lastDate, lastFile := ReadStats(root)
+	if count != len(rows) {
+		t.Fatalf("count = %d, want %d", count, len(rows))
+	}
+	if lastDate != rows[1].Date || lastFile != rows[1].File {
+		t.Fatalf("last = %q/%q, want %q/%q", lastDate, lastFile, rows[1].Date, rows[1].File)
+	}
+	if count, _, _ := ReadStats(""); count != 0 {
+		t.Fatalf("empty root count = %d, want 0", count)
+	}
+}

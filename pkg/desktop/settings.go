@@ -10,13 +10,13 @@ import (
 	gruntime "runtime"
 	"sort"
 	"strings"
-	"time"
 
 	agenttools "github.com/peggco/pegg/internal/agent/tools"
 	"github.com/peggco/pegg/internal/core/config"
 	"github.com/peggco/pegg/internal/llm"
 	"github.com/peggco/pegg/internal/llm/subscription"
 	"github.com/peggco/pegg/internal/mcp"
+	memorystore "github.com/peggco/pegg/internal/memory"
 	"github.com/peggco/pegg/internal/pegglogin"
 	"github.com/peggco/pegg/internal/plugin"
 	"github.com/peggco/pegg/internal/skill"
@@ -215,19 +215,20 @@ func (a *App) SettingsSnapshot() (SettingsSnapshot, error) {
 	}
 	ws := a.currentWorkspace()
 	globalDir, _ := config.GetConfigDir()
+	projectRoot, _, _ := config.ProjectRootFor(ws)
 
 	snap := SettingsSnapshot{}
 	snap.General = buildGeneralSettings(cfg, a)
 	snap.Session = buildSessionSettings(a)
 	snap.Compaction = buildCompactionSettings(cfg)
 	snap.Permissions = buildPermissionSettings(cfg, a.pluginMgr)
-	snap.Memory = buildMemorySettings(cfg, globalDir)
+	snap.Memory = buildMemorySettings(cfg, projectRoot)
 	snap.MCP = buildMCPSettings(cfg)
 	snap.Skills = a.buildSkillSettings(ws, globalDir)
 	snap.Rules = buildRuleSettings(ws, globalDir)
 	snap.Plugins = buildPluginSettings(cfg, globalDir)
 	snap.PluginsEnabled = cfg.Plugins.Enabled
-	snap.System = buildSystemSettings(a, cfg, ws, globalDir)
+	snap.System = buildSystemSettings(a, cfg, ws, globalDir, projectRoot)
 	normalizeSnapshot(&snap)
 	return snap, nil
 }
@@ -477,7 +478,7 @@ func buildPermissionSettings(cfg *config.Config, manager *plugin.Manager) Permis
 	return out
 }
 
-func buildMemorySettings(cfg *config.Config, globalDir string) MemorySettings {
+func buildMemorySettings(cfg *config.Config, projectRoot string) MemorySettings {
 	out := MemorySettings{
 		Enabled:       true,
 		Gate:          config.GateAuto,
@@ -497,33 +498,12 @@ func buildMemorySettings(cfg *config.Config, globalDir string) MemorySettings {
 		out.MaxResults = cfg.Memory.MaxResultsValue()
 		out.Consolidate = cfg.Memory.ConsolidateValue()
 	}
-	out.Entries, out.LastEntry = memoryStats(filepath.Join(globalDir, "memory"))
-	return out
-}
-
-func memoryStats(dir string) (int, string) {
-	var count int
-	var newest time.Time
-	var newestName string
-	_ = filepath.WalkDir(dir, func(path string, entry os.DirEntry, err error) error {
-		if err != nil || entry.IsDir() {
-			return nil
-		}
-		if !strings.HasSuffix(strings.ToLower(entry.Name()), ".md") {
-			return nil
-		}
-		count++
-		if info, err := entry.Info(); err == nil && info.ModTime().After(newest) {
-			newest = info.ModTime()
-			rel, _ := filepath.Rel(dir, path)
-			newestName = rel
-		}
-		return nil
-	})
-	if !newest.IsZero() {
-		return count, newest.Format("2006-01-02 15:04") + " · " + newestName
+	count, lastDate, lastFile := memorystore.ReadStats(projectRoot)
+	out.Entries = count
+	if lastDate != "" {
+		out.LastEntry = lastDate + " · " + lastFile
 	}
-	return count, ""
+	return out
 }
 
 func buildMCPSettings(cfg *config.Config) []MCPServerSetting {
@@ -621,7 +601,7 @@ func buildPluginSettings(cfg *config.Config, globalDir string) []PluginSetting {
 	return out
 }
 
-func buildSystemSettings(a *App, cfg *config.Config, workspace, globalDir string) SystemSettings {
+func buildSystemSettings(a *App, cfg *config.Config, workspace, globalDir, projectRoot string) SystemSettings {
 	agentVersion := ""
 	a.mu.Lock()
 	if a.initRes != nil && a.initRes.AgentInfo != nil {
@@ -630,6 +610,10 @@ func buildSystemSettings(a *App, cfg *config.Config, workspace, globalDir string
 	binary := a.binary
 	a.mu.Unlock()
 	configPath, _ := config.GetConfigPath("pegg.json")
+	memoryDir := ""
+	if projectRoot != "" {
+		memoryDir = memorystore.Dir(projectRoot)
+	}
 	return SystemSettings{
 		AppVersion:    appVersion,
 		AgentVersion:  agentVersion,
@@ -642,7 +626,7 @@ func buildSystemSettings(a *App, cfg *config.Config, workspace, globalDir string
 		ConfigDir:     globalDir,
 		ProjectDir:    filepath.Join(workspace, ".pegg"),
 		LogPath:       a.LogPath(),
-		MemoryDir:     filepath.Join(globalDir, "memory"),
+		MemoryDir:     memoryDir,
 		SkillsDir:     filepath.Join(workspace, ".pegg", "skills"),
 		RulesDir:      filepath.Join(workspace, ".pegg", "rules"),
 		PluginsDir:    filepath.Join(globalDir, "plugins"),
