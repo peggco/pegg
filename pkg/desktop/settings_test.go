@@ -153,3 +153,91 @@ func TestAddCustomProviderPreservesModels(t *testing.T) {
 		t.Fatalf("models = %+v", provider.Models)
 	}
 }
+
+func TestBuildMemorySettingsMigratesLegacyFields(t *testing.T) {
+	cfg := config.DefaultConfig()
+	cfg.Memory.Provider = "openai"
+	cfg.Memory.Model = "gpt-5"
+	got := buildMemorySettings(cfg, t.TempDir())
+	if got.Observer == nil || got.Observer.Provider != "openai" || got.Observer.Model != "gpt-5" {
+		t.Fatalf("observer = %+v, want migrated legacy LLM", got.Observer)
+	}
+	if got.Relevance != nil {
+		t.Fatalf("relevance = %+v, want nil", got.Relevance)
+	}
+
+	cfg2 := config.DefaultConfig()
+	cfg2.Memory.Provider = "openrouter"
+	cfg2.Memory.Model = "typesafe/jev-1.14"
+	got2 := buildMemorySettings(cfg2, t.TempDir())
+	if got2.Observer != nil {
+		t.Fatalf("observer = %+v, want nil", got2.Observer)
+	}
+	if got2.Relevance == nil || got2.Relevance.Provider != "openrouter" || got2.Relevance.Model != "typesafe/jev-1.14" {
+		t.Fatalf("relevance = %+v, want migrated legacy decision", got2.Relevance)
+	}
+}
+
+func TestSaveMemorySettingsPersistsObserverRelevanceAndGate(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	cfg := config.DefaultConfig()
+	cfg.Memory.SkipTools = []string{"websearch"}
+	if err := config.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	a := &App{}
+	if err := a.SaveMemorySettings(MemorySettings{
+		Enabled:       true,
+		Observer:      &MemoryModelRef{Provider: "openai", Model: "gpt-5"},
+		Relevance:     &MemoryModelRef{Provider: "opencode-go", Model: "jev-1.16"},
+		Gate:          config.GateLLM,
+		Threshold:     0.7,
+		ContextBudget: 9000,
+		MaxResults:    6,
+		Consolidate:   true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	loaded, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := loaded.Memory
+	if m == nil || m.Observer == nil || m.Observer.Provider != "openai" || m.Observer.Model != "gpt-5" {
+		t.Fatalf("observer = %+v", m)
+	}
+	if m.Relevance == nil || m.Relevance.Provider != "opencode-go" || m.Relevance.Model != "jev-1.16" {
+		t.Fatalf("relevance = %+v", m.Relevance)
+	}
+	if m.Gate != config.GateLLM || m.Provider != "" || m.Model != "" {
+		t.Fatalf("gate/legacy = %q %q/%q", m.Gate, m.Provider, m.Model)
+	}
+	if len(m.SkipTools) != 1 || m.SkipTools[0] != "websearch" {
+		t.Fatalf("skip_tools lost: %+v", m.SkipTools)
+	}
+	if m.ThresholdValue() != 0.7 || m.BudgetValue() != 9000 || m.MaxResultsValue() != 6 {
+		t.Fatalf("memory values lost: %+v", m)
+	}
+
+	if err := a.SaveMemorySettings(MemorySettings{
+		Enabled:       true,
+		Observer:      &MemoryModelRef{Provider: "openai", Model: "gpt-5"},
+		Relevance:     &MemoryModelRef{Provider: "opencode-go", Model: "jev-1.16"},
+		Gate:          config.GateScore,
+		Threshold:     0.7,
+		ContextBudget: 9000,
+		MaxResults:    6,
+		Consolidate:   true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err = config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.Memory.Gate != config.GateScore || loaded.Memory.Relevance != nil {
+		t.Fatalf("score gate = %q relevance=%+v, want relevance cleared", loaded.Memory.Gate, loaded.Memory.Relevance)
+	}
+}

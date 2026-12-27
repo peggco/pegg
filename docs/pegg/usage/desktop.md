@@ -219,7 +219,7 @@ The desktop settings page mirrors the TUI settings layout, backed by the same `~
 - **Appearance** — auto/light/dark color mode, sidebar mode, layout density, direction, chat history mode, and interface scale.
 - **Session** — active session details, rename/delete/new chat, and context compaction (strategies, threshold, message and tool-output limits).
 - **Permissions** — Auto/Manual/Judge/Recommended presets, per-tool rules, one judge model picker (decision models first, then LLM models, with the provider shown muted), and the judge threshold.
-- **Memory** — enable/consolidate, gate, threshold, context budget, max results, entry stats.
+- **Memory** — enable/consolidate, Observer and Relevance model pickers (model name with muted provider; Relevance lists score/off first, then decision models, then LLM models and derives the gate automatically), threshold, context budget, max results, entry stats.
 - **MCP** — configured stdio, SSE, and Streamable HTTP servers with their transport labels, plus a link to the config file.
 - **Skills** — global, project, and plugin-provided skills with reveal actions; the same list feeds the composer `/` skill menu. Plugin skills appear after the agent has loaded the plugin, so restart the desktop once after installing a plugin.
 - **Rules** — global/project Markdown rules with a preview.

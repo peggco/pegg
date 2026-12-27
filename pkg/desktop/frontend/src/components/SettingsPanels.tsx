@@ -4,8 +4,15 @@ import { api } from '../lib/bridge';
 import { changeMode, errorText, loadModels, startNewChat } from '../state/actions';
 import { store, useStore } from '../state/store';
 import { useT } from '../lib/i18n';
-import type { CompactionSettings, ModelEntry, PermissionsSettings, SettingsSnapshot } from '../types';
+import type {
+  CompactionSettings,
+  MemoryModelRef,
+  ModelEntry,
+  PermissionsSettings,
+  SettingsSnapshot,
+} from '../types';
 import { Card, Empty, Field, PageHead, Range, SaveBar, Segmented, Switch } from './SettingsUI';
+import { ModelSelect, type ModelSelectOption } from './ModelSelect';
 import { MCPModal } from './MCPModal';
 
 export interface PanelProps {
@@ -535,12 +542,203 @@ export function PermissionsPanel({ snap, refresh }: PanelProps) {
   );
 }
 
+interface MemoryRelevancePick {
+  kind: 'gate' | 'model';
+  gate: 'score' | 'off' | 'decision' | 'llm';
+  provider?: string;
+  model?: string;
+}
+
+export function buildMemoryObserverOptions(
+  models: ModelEntry[],
+  observer?: MemoryModelRef,
+): ModelSelectOption[] {
+  const options: ModelSelectOption[] = [
+    { key: '__default__', label: 'Default (agent model)', active: !observer, data: null },
+  ];
+  const seen = new Set<string>();
+  for (const entry of models) {
+    const key = `llm:${entry.provider}\u0000${entry.model.id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const ref: MemoryModelRef = { provider: entry.provider, model: entry.model.id };
+    options.push({
+      key,
+      label: entry.model.name || entry.model.id,
+      provider: entry.provider,
+      group: 'LLM models',
+      active: observer?.provider === ref.provider && observer?.model === ref.model,
+      data: ref,
+    });
+  }
+  if (observer && !seen.has(`llm:${observer.provider}\u0000${observer.model}`)) {
+    options.push({
+      key: `llm:${observer.provider}\u0000${observer.model}`,
+      label: observer.model,
+      provider: observer.provider,
+      group: 'LLM models',
+      active: true,
+      data: { ...observer },
+    });
+  }
+  return options;
+}
+
+export function buildMemoryRelevanceOptions(
+  decisionModels: ModelEntry[],
+  models: ModelEntry[],
+  gate: string,
+  relevance?: MemoryModelRef,
+): ModelSelectOption[] {
+  const scorePick: MemoryRelevancePick = { kind: 'gate', gate: 'score' };
+  const offPick: MemoryRelevancePick = { kind: 'gate', gate: 'off' };
+  const options: ModelSelectOption[] = [
+    {
+      key: 'gate:score',
+      label: 'Score-based',
+      group: 'Relevance gating',
+      active: gate === 'score',
+      data: scorePick,
+    },
+    {
+      key: 'gate:off',
+      label: 'Off',
+      group: 'Relevance gating',
+      active: gate === 'off',
+      data: offPick,
+    },
+  ];
+  const seen = new Set<string>();
+  const add = (entry: ModelEntry, group: string, optionGate: 'decision' | 'llm') => {
+    const key = `${optionGate}:${entry.provider}\u0000${entry.model.id}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    const pick: MemoryRelevancePick = {
+      kind: 'model',
+      gate: optionGate,
+      provider: entry.provider,
+      model: entry.model.id,
+    };
+    options.push({
+      key,
+      label: entry.model.name || entry.model.id,
+      provider: entry.provider,
+      group,
+      active:
+        gate === optionGate &&
+        relevance?.provider === entry.provider &&
+        relevance?.model === entry.model.id,
+      data: pick,
+    });
+  };
+  for (const entry of decisionModels) add(entry, 'Decisions', 'decision');
+  for (const entry of models) add(entry, 'LLM models', 'llm');
+  if (relevance?.model) {
+    const optionGate = gate === 'decision' ? 'decision' : 'llm';
+    const key = `${optionGate}:${relevance.provider}\u0000${relevance.model}`;
+    if (!seen.has(key)) {
+      const pick: MemoryRelevancePick = {
+        kind: 'model',
+        gate: optionGate,
+        provider: relevance.provider,
+        model: relevance.model,
+      };
+      options.push({
+        key,
+        label: relevance.model,
+        provider: relevance.provider,
+        group: optionGate === 'decision' ? 'Decisions' : 'LLM models',
+        active: true,
+        data: pick,
+      });
+    }
+  }
+  return options;
+}
+
+function memoryObserverSelection(
+  observer: MemoryModelRef | undefined,
+  options: ModelSelectOption[],
+): { label: string; provider?: string } {
+  if (!observer) return { label: 'Default (agent model)' };
+  const match = options.find((option) => {
+    const ref = option.data as MemoryModelRef | null | undefined;
+    return ref?.provider === observer.provider && ref.model === observer.model;
+  });
+  return { label: match?.label ?? observer.model, provider: observer.provider };
+}
+
+function memoryRelevanceSelection(
+  gate: string,
+  relevance: MemoryModelRef | undefined,
+  options: ModelSelectOption[],
+): { label: string; provider?: string } {
+  if (gate === 'score') return { label: 'Score-based' };
+  if (gate === 'off') return { label: 'Off' };
+  if (relevance?.model) {
+    const match = options.find((option) => {
+      const pick = option.data as MemoryRelevancePick | undefined;
+      return (
+        pick?.kind === 'model' &&
+        pick.provider === relevance.provider &&
+        pick.model === relevance.model
+      );
+    });
+    return { label: match?.label ?? relevance.model, provider: relevance.provider };
+  }
+  if (gate === 'decision') return { label: 'Decision' };
+  if (gate === 'llm') return { label: 'LLM' };
+  return { label: 'Auto' };
+}
+
 export function MemoryPanel({ snap, refresh }: PanelProps) {
   const t = useT();
   const system = snap.system;
   const [draft, setDraft] = useState(snap.memory);
   const [saving, setSaving] = useState(false);
+  const decisionModels = useStore((s) => s.decisionModels);
+  const llmModels = useStore((s) => s.models);
+  const modelsLoading = useStore((s) => s.modelsLoading);
   useEffect(() => setDraft(snap.memory), [snap.memory]);
+
+  useEffect(() => {
+    if (!decisionModels.length && !llmModels.length && !modelsLoading) {
+      void loadModels();
+    }
+  }, [decisionModels.length, llmModels.length, modelsLoading]);
+
+  const observerOptions = useMemo(
+    () => buildMemoryObserverOptions(llmModels, draft.observer),
+    [llmModels, draft.observer],
+  );
+  const relevanceOptions = useMemo(
+    () => buildMemoryRelevanceOptions(decisionModels, llmModels, draft.gate, draft.relevance),
+    [decisionModels, llmModels, draft.gate, draft.relevance],
+  );
+  const observerSelection = memoryObserverSelection(draft.observer, observerOptions);
+  const relevanceSelection = memoryRelevanceSelection(draft.gate, draft.relevance, relevanceOptions);
+
+  const loadOptions = () => {
+    if (!modelsLoading && !decisionModels.length && !llmModels.length) void loadModels();
+  };
+
+  const selectObserver = (option: ModelSelectOption) => {
+    const ref = option.data as MemoryModelRef | null | undefined;
+    setDraft((current) => ({ ...current, observer: ref ?? undefined }));
+  };
+
+  const selectRelevance = (option: ModelSelectOption) => {
+    const pick = option.data as MemoryRelevancePick | undefined;
+    if (!pick) return;
+    setDraft((current) => ({
+      ...current,
+      gate: pick.gate,
+      relevance:
+        pick.kind === 'model' && pick.provider && pick.model
+          ? { provider: pick.provider, model: pick.model }
+          : undefined,
+    }));
+  };
 
   const save = async () => {
     setSaving(true);
@@ -587,16 +785,25 @@ export function MemoryPanel({ snap, refresh }: PanelProps) {
               />
             </div>
           </div>
-          <Field label="Gate" hint="How memory is selected before a run.">
-            <select
-              className="select"
-              value={draft.gate}
-              onChange={(event) => setDraft((current) => ({ ...current, gate: event.target.value }))}
-            >
-              {draft.gates.map((gate) => (
-                <option key={gate} value={gate}>{gate}</option>
-              ))}
-            </select>
+          <Field label="Observer" hint="Default uses the running agent model.">
+            <ModelSelect
+              selectedLabel={observerSelection.label}
+              selectedProvider={observerSelection.provider}
+              options={observerOptions}
+              onSelect={selectObserver}
+              onOpen={loadOptions}
+              loading={modelsLoading}
+            />
+          </Field>
+          <Field label="Relevance" hint="Selects the gating mode and model together.">
+            <ModelSelect
+              selectedLabel={relevanceSelection.label}
+              selectedProvider={relevanceSelection.provider}
+              options={relevanceOptions}
+              onSelect={selectRelevance}
+              onOpen={loadOptions}
+              loading={modelsLoading}
+            />
           </Field>
           <Field label="Threshold">
             <Range
@@ -629,22 +836,6 @@ export function MemoryPanel({ snap, refresh }: PanelProps) {
               onChange={(event) =>
                 setDraft((current) => ({ ...current, maxResults: Number(event.target.value) }))
               }
-            />
-          </Field>
-          <Field label="Provider">
-            <input
-              className="input"
-              value={draft.provider}
-              placeholder="Provider default"
-              onChange={(event) => setDraft((current) => ({ ...current, provider: event.target.value }))}
-            />
-          </Field>
-          <Field label="Model">
-            <input
-              className="input"
-              value={draft.model}
-              placeholder="Provider default"
-              onChange={(event) => setDraft((current) => ({ ...current, model: event.target.value }))}
             />
           </Field>
         </div>
