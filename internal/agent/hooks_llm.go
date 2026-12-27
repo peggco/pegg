@@ -59,6 +59,9 @@ func (a *Agent) applyResponseHook(ctx context.Context, req *llm.Request, resp *l
 }
 
 func (a *Agent) applyChunkHook(ctx context.Context, model string, chunk llm.StreamChunk) llm.StreamChunk {
+	if !corehook.HasFilter(llm.HookStreamChunk) {
+		return chunk
+	}
 	chunkCtx, cancel := context.WithTimeout(ctx, streamChunkHookTimeout)
 	defer cancel()
 	hooked, errs := corehook.ApplyFilter(chunkCtx, llm.HookStreamChunk, llm.StreamChunkHook{

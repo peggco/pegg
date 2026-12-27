@@ -504,6 +504,10 @@ func (a *Agent) ContinueStream(ctx context.Context, history []llm.Message, handl
 	return a.loop(ctx, state, prov)
 }
 
+func (a *Agent) debugEnabled() bool {
+	return a.log != nil && a.log.MinLevel() <= logger.LevelDebug
+}
+
 func (a *Agent) debugf(format string, args ...any) {
 	if a.log == nil {
 		return
@@ -512,7 +516,7 @@ func (a *Agent) debugf(format string, args ...any) {
 }
 
 func (a *Agent) resolveToolNames(ctx context.Context) error {
-	if ctx != nil {
+	if ctx != nil && tools.HasDynamicReady() {
 		waitCtx, cancel := context.WithTimeout(ctx, dynamicToolWait)
 		_ = tools.WaitDynamicReady(waitCtx)
 		cancel()

@@ -381,6 +381,32 @@ func normalizeToolCalls(state *runState, calls []llm.ToolCall) []llm.ToolCall {
 			}
 		}
 	}
+	valid := true
+	for i := range calls {
+		id := calls[i].ID
+		if id == "" || state.usedCallIDs[id] {
+			valid = false
+			break
+		}
+		for j := 0; j < i; j++ {
+			if calls[j].ID == id {
+				valid = false
+				break
+			}
+		}
+		if !valid {
+			break
+		}
+	}
+	if valid {
+		for i := range calls {
+			state.usedCallIDs[calls[i].ID] = true
+		}
+		out := make([]llm.ToolCall, len(calls))
+		copy(out, calls)
+		return out
+	}
+
 	out := make([]llm.ToolCall, len(calls))
 	copy(out, calls)
 	keep := make([]bool, len(out))
@@ -688,12 +714,12 @@ func (a *Agent) iterateStream(ctx context.Context, state *runState, prov llm.Pro
 		return nil
 	}, prov.ChatStream)
 	if err != nil {
-		if acc.content == "" && len(acc.order) == 0 && acc.reasoning == "" {
+		if acc.content.Len() == 0 && len(acc.order) == 0 && acc.reasoning.Len() == 0 {
 			return llm.Message{}, nil, err
 		}
-		msg := llm.AssistantMessage(acc.content)
-		if acc.reasoning != "" {
-			msg.Reasoning = acc.reasoning
+		msg := llm.AssistantMessage(acc.content.String())
+		if acc.reasoning.Len() > 0 {
+			msg.Reasoning = acc.reasoning.String()
 		}
 		calls := acc.toolCalls()
 		calls = normalizeToolCalls(state, calls)
@@ -703,10 +729,10 @@ func (a *Agent) iterateStream(ctx context.Context, state *runState, prov llm.Pro
 		return msg, calls, err
 	}
 
-	state.output = acc.content
-	msg := llm.AssistantMessage(acc.content)
-	if acc.reasoning != "" {
-		msg.Reasoning = acc.reasoning
+	state.output = acc.content.String()
+	msg := llm.AssistantMessage(acc.content.String())
+	if acc.reasoning.Len() > 0 {
+		msg.Reasoning = acc.reasoning.String()
 	}
 	calls := acc.toolCalls()
 	if len(calls) > 0 {
@@ -750,7 +776,7 @@ func (a *Agent) iterateStream(ctx context.Context, state *runState, prov llm.Pro
 		AgentID:   a.ID,
 		AgentName: a.Name,
 		Model:     a.Model,
-		Content:   acc.content,
+		Content:   acc.content.String(),
 		Usage:     &state.usage,
 	}); err != nil {
 		return llm.Message{}, nil, err
@@ -817,10 +843,7 @@ func (a *Agent) runTool(ctx context.Context, state *runState, call llm.ToolCall)
 		return res
 	}
 
-	sink := tool.NewAttachmentSink()
-	toolCtx := tool.WithAttachmentSink(ctx, sink)
-	toolCtx = tool.WithCallID(toolCtx, call.ID)
-	outputSink := tool.NewOutputSink(func(stream, chunk string) {
+	emitOutput := func(stream, chunk string) {
 		a.publish(TopicAgentToolOutput, AgentToolOutput{
 			AgentID:   a.ID,
 			AgentName: a.Name,
@@ -844,9 +867,9 @@ func (a *Agent) runTool(ctx context.Context, state *runState, call llm.ToolCall)
 			a.streamMu.Unlock()
 			_ = err
 		}
-	})
-	toolCtx = tool.WithOutputSink(toolCtx, outputSink)
-	defer outputSink.Close()
+	}
+	toolCtx, rt := tool.WithRuntime(ctx, call.ID, emitOutput)
+	defer rt.Close()
 	output, toolErr := a.chain.InvokeTool(toolCtx, call, func(ctx context.Context, call llm.ToolCall) (string, error) {
 		return t.Execute(ctx, call.Function.Arguments)
 	})
@@ -855,7 +878,7 @@ func (a *Agent) runTool(ctx context.Context, state *runState, call llm.ToolCall)
 		res.toolErr = fmt.Errorf("%w: %s: %w", ErrToolExecutionFailed, t.Name(), toolErr)
 	} else {
 		res.output = output
-		res.attachments = sink.Attachments()
+		res.attachments = rt.Attachments()
 	}
 
 	if after, errs := corehook.ApplyFilter(ctx, HookToolAfter, ToolAfterHook{
@@ -889,13 +912,17 @@ func (a *Agent) executeTools(ctx context.Context, state *runState, calls []llm.T
 	}
 
 	for _, call := range calls {
-		a.debugf("agent %q tool call %q (%s)", a.Name, call.Function.Name, call.ID)
-		a.publish(TopicAgentToolCall, AgentToolCall{
-			AgentID:   a.ID,
-			AgentName: a.Name,
-			Model:     a.Model,
-			Call:      call,
-		})
+		if a.debugEnabled() {
+			a.debugf("agent %q tool call %q (%s)", a.Name, call.Function.Name, call.ID)
+		}
+		if a.Bus != nil {
+			a.publish(TopicAgentToolCall, AgentToolCall{
+				AgentID:   a.ID,
+				AgentName: a.Name,
+				Model:     a.Model,
+				Call:      call,
+			})
+		}
 	}
 
 	results := make([]toolExecResult, len(calls))
@@ -917,6 +944,11 @@ func (a *Agent) executeTools(ctx context.Context, state *runState, calls []llm.T
 		wg.Wait()
 	}
 
+	if cap(state.history)-len(state.history) < len(calls) {
+		history := make([]llm.Message, len(state.history), len(state.history)+len(calls))
+		copy(history, state.history)
+		state.history = history
+	}
 	for _, res := range results {
 		state.history = append(state.history, llm.ToolMessage(res.output, res.call.ID))
 		state.pendingAttachments = append(state.pendingAttachments, res.attachments...)
@@ -925,17 +957,19 @@ func (a *Agent) executeTools(ctx context.Context, state *runState, calls []llm.T
 }
 
 func (a *Agent) emitToolResult(state *runState, call llm.ToolCall, output string, attachments []llm.Attachment, toolErr error, duration time.Duration) {
-	a.publish(TopicAgentToolResult, AgentToolResult{
-		AgentID:     a.ID,
-		AgentName:   a.Name,
-		Model:       a.Model,
-		CallID:      call.ID,
-		ToolName:    call.Function.Name,
-		Output:      output,
-		Attachments: attachments,
-		Err:         toolErr,
-		Duration:    duration,
-	})
+	if a.Bus != nil {
+		a.publish(TopicAgentToolResult, AgentToolResult{
+			AgentID:     a.ID,
+			AgentName:   a.Name,
+			Model:       a.Model,
+			CallID:      call.ID,
+			ToolName:    call.Function.Name,
+			Output:      output,
+			Attachments: attachments,
+			Err:         toolErr,
+			Duration:    duration,
+		})
+	}
 	if state.stream != nil {
 		callCopy := call
 		_ = state.stream(StreamEvent{
@@ -1010,12 +1044,12 @@ type accToolCall struct {
 	id        string
 	name      string
 	typ       string
-	arguments string
+	arguments strings.Builder
 }
 
 type streamAccumulator struct {
-	content   string
-	reasoning string
+	content   strings.Builder
+	reasoning strings.Builder
 	calls     map[int]*accToolCall
 	order     []int
 }
@@ -1025,8 +1059,8 @@ func newStreamAccumulator() *streamAccumulator {
 }
 
 func (a *streamAccumulator) append(chunk llm.StreamChunk) {
-	a.content += chunk.Content
-	a.reasoning += chunk.Reasoning
+	a.content.WriteString(chunk.Content)
+	a.reasoning.WriteString(chunk.Reasoning)
 	for _, tc := range chunk.ToolCalls {
 		acc, ok := a.calls[tc.Index]
 		if !ok {
@@ -1035,15 +1069,15 @@ func (a *streamAccumulator) append(chunk llm.StreamChunk) {
 			a.order = append(a.order, tc.Index)
 		}
 		if tc.ID != "" {
-			acc.id = string([]byte(tc.ID))
+			acc.id = tc.ID
 		}
 		if tc.Type != "" {
-			acc.typ = string([]byte(tc.Type))
+			acc.typ = tc.Type
 		}
 		if tc.Function.Name != "" {
-			acc.name = string([]byte(tc.Function.Name))
+			acc.name = tc.Function.Name
 		}
-		acc.arguments += tc.Function.Arguments
+		acc.arguments.WriteString(tc.Function.Arguments)
 	}
 }
 
@@ -1057,7 +1091,7 @@ func (a *streamAccumulator) toolCalls() []llm.ToolCall {
 			Type:  acc.typ,
 			Function: llm.Function{
 				Name:      acc.name,
-				Arguments: acc.arguments,
+				Arguments: acc.arguments.String(),
 			},
 		})
 	}
