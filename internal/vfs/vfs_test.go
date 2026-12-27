@@ -1001,3 +1001,33 @@ func TestSymlinkedProjectRootResolves(t *testing.T) {
 		t.Fatalf("expected file under the real project root: %v", err)
 	}
 }
+
+func TestRestoreWritePreservesFileMode(t *testing.T) {
+	root := t.TempDir()
+	fs := newTestVFS(t, root)
+	path := filepath.Join(root, "script.sh")
+	if err := os.WriteFile(path, []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx := WithoutSync(WithoutMutationHooks(context.Background()))
+	if _, err := fs.WriteCtx(ctx, "script.sh", []byte("new")); err != nil {
+		t.Fatal(err)
+	}
+	fi, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.Mode().Perm() != 0o755 {
+		t.Fatalf("mode = %v, want 0755", fi.Mode().Perm())
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != "new" {
+		t.Fatalf("content = %q, want new", data)
+	}
+}

@@ -20,12 +20,85 @@ func (v *VFS) Write(vpath string, data []byte) (string, error) {
 	return v.WriteCtx(context.Background(), vpath, data)
 }
 
+type skipMutationHooksKey struct{}
+type skipSyncKey struct{}
+
+func WithoutMutationHooks(ctx context.Context) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return context.WithValue(ctx, skipMutationHooksKey{}, true)
+}
+
+func mutationHooksSkipped(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	v, _ := ctx.Value(skipMutationHooksKey{}).(bool)
+	return v
+}
+
+func WithoutSync(ctx context.Context) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return context.WithValue(ctx, skipSyncKey{}, true)
+}
+
+func syncSkipped(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	v, _ := ctx.Value(skipSyncKey{}).(bool)
+	return v
+}
+
+func IsRestore(ctx context.Context) bool {
+	return mutationHooksSkipped(ctx) && syncSkipped(ctx)
+}
+
+func writeRestoreFile(phys string, data []byte) error {
+	dir := filepath.Dir(phys)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, ".pegg-*")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	defer func() {
+		if tmpName != "" {
+			_ = os.Remove(tmpName)
+		}
+	}()
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	mode := os.FileMode(0o644)
+	if fi, err := os.Stat(phys); err == nil {
+		mode = fi.Mode().Perm()
+	}
+	if err := os.Chmod(tmpName, mode); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpName, phys); err != nil {
+		return err
+	}
+	tmpName = ""
+	return nil
+}
+
 func (v *VFS) WriteCtx(ctx context.Context, vpath string, data []byte) (string, error) {
 	phys, rel, _, err := v.resolveWriteCheckedCtx(ctx, OpWrite, vpath)
 	if err != nil {
 		return "", err
 	}
-	track := v.wantsMutations()
+	track := v.wantsMutations() && !mutationHooksSkipped(ctx)
 	before := mutationState{}
 	if track {
 		before = v.captureMutation(phys)
@@ -45,7 +118,11 @@ func (v *VFS) WriteCtx(ctx context.Context, vpath string, data []byte) (string, 
 	if track {
 		v.hooks.beforeMutation.Apply(ev)
 	}
-	if err := v.atomicWrite(phys, data); err != nil {
+	if IsRestore(ctx) {
+		if err := writeRestoreFile(phys, data); err != nil {
+			return "", err
+		}
+	} else if err := v.atomicWrite(phys, data, !syncSkipped(ctx)); err != nil {
 		return "", err
 	}
 	hash := hashBytes(data)
@@ -60,7 +137,7 @@ func (v *VFS) WriteCtx(ctx context.Context, vpath string, data []byte) (string, 
 	}
 
 	out := ""
-	tc := v.hooks.afterWrite.Apply(TransformContext{Path: rel, Content: out})
+	tc := v.hooks.afterWrite.Apply(TransformContext{Path: rel, Content: out, Ctx: ctx})
 	return tc.Content, nil
 }
 
@@ -106,7 +183,7 @@ func (v *VFS) EditCtx(ctx context.Context, vpath, oldString, newString string, r
 	if !changed {
 		return "", ErrNoMatch
 	}
-	track := v.wantsMutations()
+	track := v.wantsMutations() && !mutationHooksSkipped(ctx)
 	ev := FileMutation{
 		Ctx:        ctx,
 		Op:         MutationModify,
@@ -118,7 +195,11 @@ func (v *VFS) EditCtx(ctx context.Context, vpath, oldString, newString string, r
 	if track {
 		v.hooks.beforeMutation.Apply(ev)
 	}
-	if err := v.atomicWrite(phys, []byte(content)); err != nil {
+	if IsRestore(ctx) {
+		if err := writeRestoreFile(phys, []byte(content)); err != nil {
+			return "", err
+		}
+	} else if err := v.atomicWrite(phys, []byte(content), !syncSkipped(ctx)); err != nil {
 		return "", err
 	}
 
@@ -135,7 +216,7 @@ func (v *VFS) EditCtx(ctx context.Context, vpath, oldString, newString string, r
 	}
 
 	out := ""
-	tc := v.hooks.afterWrite.Apply(TransformContext{Path: rel, Content: out})
+	tc := v.hooks.afterWrite.Apply(TransformContext{Path: rel, Content: out, Ctx: ctx})
 	return tc.Content, nil
 }
 
@@ -157,7 +238,7 @@ func (v *VFS) DeleteCtx(ctx context.Context, vpath string) error {
 		}
 	}
 
-	track := v.wantsMutations()
+	track := v.wantsMutations() && !mutationHooksSkipped(ctx)
 	before := mutationState{}
 	if track {
 		before = v.captureMutation(phys)
@@ -220,7 +301,7 @@ func (v *VFS) captureMutation(phys string) mutationState {
 	return st
 }
 
-func (v *VFS) atomicWrite(phys string, data []byte) error {
+func (v *VFS) atomicWrite(phys string, data []byte, syncFile bool) error {
 	dir := filepath.Dir(phys)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
@@ -240,9 +321,11 @@ func (v *VFS) atomicWrite(phys string, data []byte) error {
 		_ = tmp.Close()
 		return err
 	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		return err
+	if syncFile {
+		if err := tmp.Sync(); err != nil {
+			_ = tmp.Close()
+			return err
+		}
 	}
 	if err := tmp.Close(); err != nil {
 		return err
