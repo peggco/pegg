@@ -1,8 +1,8 @@
 package plugin
 
 import (
-	"encoding/json"
 	"errors"
+	json "github.com/goccy/go-json"
 	"net/rpc"
 	"sync/atomic"
 

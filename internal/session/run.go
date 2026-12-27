@@ -1,8 +1,8 @@
 package session
 
 import (
-	"encoding/json"
 	"errors"
+	json "github.com/goccy/go-json"
 	"time"
 )
 

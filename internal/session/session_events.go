@@ -2,7 +2,7 @@ package session
 
 import (
 	"context"
-	"encoding/json"
+	json "github.com/goccy/go-json"
 	"time"
 
 	"github.com/peggco/pegg/internal/core/event"

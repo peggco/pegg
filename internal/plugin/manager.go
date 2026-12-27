@@ -2,9 +2,9 @@ package plugin
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
+	json "github.com/goccy/go-json"
 	"os"
 	"os/exec"
 	"path/filepath"

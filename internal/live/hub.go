@@ -3,7 +3,7 @@ package live
 import (
 	"container/list"
 	"context"
-	"encoding/json"
+	json "github.com/goccy/go-json"
 	"sync"
 	"sync/atomic"
 	"time"
