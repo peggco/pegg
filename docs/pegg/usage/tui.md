@@ -445,7 +445,7 @@ Press ++down++ to enter the rows, ++up++/++down++ to navigate, and ++enter++ or
 |---|---|
 | **Enabled** | Master switch for memory capture and panel injection (on/off) |
 | **Observer** | Provider/model for memory LLM calls, or *default (agent model)*. ++enter++ opens a searchable picker with LLM models |
-| **Relevance gating** | Cycle `auto` → `decision` → `llm` → `score` → `off` with ++left++/++right++ |
+| **Relevance** | ++enter++ opens one picker: `score`/`off` options first, then decision models (sets `gate=decision`), then LLM models (sets `gate=llm`) |
 | **Relevance threshold** | `0.05`–`1.0`, stepped by `0.05`. Only active for `decision` gating (labeled *decision only* otherwise) |
 | **Context budget** | `500`–`100000` chars, stepped by `500` |
 | **Max results** | `1`–`10` |

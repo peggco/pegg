@@ -54,6 +54,26 @@ func (m *Manager) observerModel() (llm.Provider, llm.Model, error) {
 	return prov, res.Model, nil
 }
 
+func (m *Manager) relevanceLLMModel() (llm.Provider, llm.Model, error) {
+	if m.deps.LLM == nil {
+		return nil, llm.Model{}, errNoLLM
+	}
+	cfg := m.cfg
+	if cfg != nil && cfg.Relevance != nil && cfg.Relevance.Model != "" {
+		res := m.deps.LLM.Select(llm.SelectRequest{
+			Mode:     llm.SelectModeExact,
+			Provider: cfg.Relevance.Provider,
+			Model:    cfg.Relevance.Model,
+		})
+		if res.Err == nil && res.Model.ID != "" {
+			if prov, err := m.deps.LLM.Provider(res.Provider); err == nil {
+				return prov, res.Model, nil
+			}
+		}
+	}
+	return m.observerModel()
+}
+
 func (m *Manager) decider() (decisionapi.Provider, string, bool) {
 	if m.deps.Decision == nil {
 		return nil, "", false

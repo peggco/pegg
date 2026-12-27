@@ -394,7 +394,7 @@ var tr = map[string]string{
 	"settings.memory.enabled":             "Etkin",
 	"settings.memory.observer":            "Gözlemci",
 	"settings.memory.gate":                "Alaka filtresi",
-	"settings.memory.relevanceModel":      "Alaka modeli",
+	"settings.memory.relevanceModel":      "Alaka",
 	"settings.memory.relevanceTitle":      "Bellek alakası",
 	"settings.memory.relevanceDefault":    "Varsayılan (tercih edilen karar)",
 	"settings.memory.relevanceDetail":     "tercih edilen karar sağlayıcısını kullanır",

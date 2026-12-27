@@ -10,11 +10,22 @@ import (
 	"github.com/peggco/pegg/internal/llm"
 )
 
-type gateProvider struct{}
+type gateProvider struct {
+	name string
+	used chan<- string
+}
 
-func (p *gateProvider) Name() string { return "gate-llm" }
+func (p *gateProvider) Name() string {
+	if p.name != "" {
+		return p.name
+	}
+	return "gate-llm"
+}
 
 func (p *gateProvider) Chat(_ context.Context, req *llm.Request) (*llm.Response, error) {
+	if p.used != nil {
+		p.used <- p.Name()
+	}
 	var last string
 	for i := len(req.Messages) - 1; i >= 0; i-- {
 		if last = llm.MessageText(req.Messages[i]); last != "" {
@@ -38,7 +49,7 @@ func (p *gateProvider) ChatStream(_ context.Context, _ *llm.Request, _ llm.Strea
 }
 
 func (p *gateProvider) ListModels(_ context.Context) ([]llm.Model, error) {
-	return []llm.Model{{ID: "gate-1"}}, nil
+	return []llm.Model{{ID: p.Name() + "-model"}}, nil
 }
 
 func TestGateByScoreKeepsTopCluster(t *testing.T) {
@@ -174,5 +185,69 @@ func TestGateLLMMode(t *testing.T) {
 	got := m.gateHits(context.Background(), "auth", hits)
 	if len(got) != 2 || got[0].ID != "a" || got[1].ID != "c" {
 		t.Fatalf("llm gate = %+v, want [a c]", got)
+	}
+}
+
+func TestGateLLMUsesRelevanceLLMModel(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	bus := event.New()
+	llmMgr := llm.NewManager(bus, testLogger(), testCache(t))
+	if err := llmMgr.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(llmMgr.Shutdown)
+
+	obsUsed := make(chan string, 1)
+	relUsed := make(chan string, 1)
+	llm.RegisterProvider("gate-obs", func(config.LLMConfig) (llm.Provider, error) {
+		return &gateProvider{name: "gate-obs", used: obsUsed}, nil
+	})
+	llm.RegisterProvider("gate-rel", func(config.LLMConfig) (llm.Provider, error) {
+		return &gateProvider{name: "gate-rel", used: relUsed}, nil
+	})
+	llmMgr.Sync(context.Background(), []config.LLMConfig{
+		{Provider: "gate-obs"},
+		{Provider: "gate-rel"},
+	})
+
+	hits := []SearchHit{
+		{ID: "a", Title: "auth token", Score: 20},
+		{ID: "b", Title: "cache eviction", Score: 10},
+		{ID: "c", Title: "deploy notes", Score: 8},
+	}
+
+	cfg := defaultCfg()
+	cfg.Gate = config.GateLLM
+	cfg.Observer = &config.ModelRef{Provider: "gate-obs", Model: "gate-obs-model"}
+	cfg.Relevance = &config.ModelRef{Provider: "gate-rel", Model: "gate-rel-model"}
+	m := newManager(Deps{Config: cfg, LLM: llmMgr, Bus: bus}, t.TempDir())
+
+	_ = m.gateHits(context.Background(), "auth", hits)
+	select {
+	case used := <-relUsed:
+		if used != "gate-rel" {
+			t.Fatalf("gate used %q, want gate-rel", used)
+		}
+	default:
+		t.Fatal("relevance LLM model was not used")
+	}
+	select {
+	case used := <-obsUsed:
+		t.Fatalf("observer provider was unexpectedly used: %q", used)
+	default:
+	}
+
+	cfgFallback := defaultCfg()
+	cfgFallback.Gate = config.GateLLM
+	cfgFallback.Observer = &config.ModelRef{Provider: "gate-obs", Model: "gate-obs-model"}
+	mFallback := newManager(Deps{Config: cfgFallback, LLM: llmMgr, Bus: bus}, t.TempDir())
+	_ = mFallback.gateHits(context.Background(), "auth", hits)
+	select {
+	case used := <-obsUsed:
+		if used != "gate-obs" {
+			t.Fatalf("fallback gate used %q, want gate-obs", used)
+		}
+	default:
+		t.Fatal("observer fallback was not used when relevance is empty")
 	}
 }

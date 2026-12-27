@@ -247,7 +247,7 @@ being returned:
 |---|---|
 | `auto` (default) | Use the decision model when a discovered decision model is available, otherwise fall back to score-based gating |
 | `decision` | Ask the decision model one boolean question per candidate ("is this relevant?") and keep hits at or above `threshold` |
-| `llm` | Ask the observer LLM to return the comma-separated numbers of relevant candidates (or `none`) |
+| `llm` | Ask the configured relevance LLM model to return the comma-separated numbers of relevant candidates (or `none`); when `relevance` is unset it falls back to the observer LLM |
 | `score` | Keep only hits whose score is at least half of the best score (free, no model calls) |
 | `off` | Return every keyword hit unfiltered |
 
@@ -279,7 +279,7 @@ Memory is configured under the `memory` key in `~/.peggco/pegg.json`:
 |---|---|---|---|
 | `enabled` | bool | `true` | Master switch for capture, storage, and panel injection |
 | `observer` | object | — | `{ "provider": "...", "model": "..." }` for the observer/summarizer/librarian LLM calls. Empty uses the running agent's model (recommended) |
-| `relevance` | object | — | `{ "provider": "...", "model": "..." }` for decision-model relevance gating. Empty uses the preferred discovered decision model |
+| `relevance` | object | — | `{ "provider": "...", "model": "..." }` for relevance gating: a decision model when `gate` is `decision`/`auto`, or an LLM model when `gate` is `llm` |
 | `provider` | string | — | Legacy observer provider. Prefer `observer.provider` |
 | `model` | string | — | Legacy observer model. Prefer `observer.model` |
 | `gate` | string | `"auto"` | Relevance gate for `mem-search`: `auto`, `decision`, `llm`, `score`, or `off` |
@@ -290,11 +290,11 @@ Memory is configured under the `memory` key in `~/.peggco/pegg.json`:
 | `skip_tools` | string[] | — | Additional tools whose results are never captured |
 
 The observer and relevance models are independent. The observer uses an LLM model
-for observation, summarization and librarian calls; the relevance model uses a
-discovered decision model (for example JEV through `pegg-forever` or OpenRouter)
-for `decision` gating. If `relevance` is unset, the preferred discovered decision
-model is used. If the configured relevance provider is unavailable, gating falls
-back to the preferred discovered decision model rather than disabling filtering.
+for observation, summarization and librarian calls; the relevance model can be a
+discovered decision model (for `decision` gating, for example JEV through
+`pegg-forever` or OpenRouter) or an LLM model (for `llm` gating). If the configured
+relevance model is unavailable, gating falls back to the preferred discovered
+decision model rather than disabling filtering.
 
 The legacy `provider`/`model` pair still works: a non-decision model is used for
 the observer, and a decision model is used for relevance gating. New configs
@@ -309,8 +309,7 @@ Open Settings with ++ctrl+p++ and switch to the **Memory** tab. Navigate with
 |---|---|
 | **Enabled** | Master switch (on/off) |
 | **Observer** | LLM provider/model for memory LLM calls, or "default (agent model)". Opens a searchable picker with LLM models |
-| **Relevance gating** | Cycle `auto` → `decision` → `llm` → `score` → `off` |
-| **Relevance model** | Discovered decision model used for `decision` gating, or the preferred decision model |
+| **Relevance** | Pick a gating mode or model: `score`/`off`, a discovered decision model (sets `gate=decision`), or an LLM model (sets `gate=llm`) |
 | **Relevance threshold** | `0.05`–`1.0` (only active for decision gating) |
 | **Context budget** | `500`–`100000` chars |
 | **Max results** | `1`–`10` |

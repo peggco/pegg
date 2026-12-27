@@ -19,7 +19,6 @@ type memoryFocus int
 const (
 	memoryFocusEnabled memoryFocus = iota
 	memoryFocusObserver
-	memoryFocusGate
 	memoryFocusRelevance
 	memoryFocusThreshold
 	memoryFocusBudget
@@ -33,6 +32,7 @@ const (
 type memoryPick struct {
 	provider string
 	model    string
+	gate     string
 }
 
 type memoryTab struct {
@@ -134,18 +134,6 @@ func (t *memoryTab) gateUsesThreshold() bool {
 	return t.gate == config.GateAuto && t.decisionAvailable()
 }
 
-func (t *memoryTab) cycleGate(dir int) {
-	modes := config.GateModes()
-	idx := 0
-	for i, m := range modes {
-		if m == t.gate {
-			idx = i
-			break
-		}
-	}
-	t.gate = modes[(idx+dir+len(modes))%len(modes)]
-}
-
 func (t *memoryTab) HandleKey(ev *tcell.EventKey) bool {
 	t.loadIfNeeded()
 
@@ -168,8 +156,6 @@ func (t *memoryTab) HandleKey(ev *tcell.EventKey) bool {
 		switch t.focus {
 		case memoryFocusEnabled:
 			t.enabled = !t.enabled
-		case memoryFocusGate:
-			t.cycleGate(-1)
 		case memoryFocusThreshold:
 			if t.gateUsesThreshold() {
 				t.adjustThreshold(-0.05)
@@ -191,8 +177,6 @@ func (t *memoryTab) HandleKey(ev *tcell.EventKey) bool {
 		switch t.focus {
 		case memoryFocusEnabled:
 			t.enabled = !t.enabled
-		case memoryFocusGate:
-			t.cycleGate(1)
 		case memoryFocusThreshold:
 			if t.gateUsesThreshold() {
 				t.adjustThreshold(0.05)
@@ -219,9 +203,6 @@ func (t *memoryTab) HandleKey(ev *tcell.EventKey) bool {
 			t.openObserverModels()
 		case memoryFocusRelevance:
 			t.openRelevanceModels()
-		case memoryFocusGate:
-			t.cycleGate(1)
-			t.save()
 		case memoryFocusConsolidate:
 			t.consolidate = !t.consolidate
 			t.save()
@@ -232,21 +213,13 @@ func (t *memoryTab) HandleKey(ev *tcell.EventKey) bool {
 	case tcell.KeyRune:
 		switch ev.Rune() {
 		case 'h':
-			switch {
-			case t.focus == memoryFocusGate:
-				t.cycleGate(-1)
-				t.save()
-			case t.focus == memoryFocusThreshold && t.gateUsesThreshold():
+			if t.focus == memoryFocusThreshold && t.gateUsesThreshold() {
 				t.adjustThreshold(-0.05)
 				t.save()
 			}
 			return true
 		case 'l':
-			switch {
-			case t.focus == memoryFocusGate:
-				t.cycleGate(1)
-				t.save()
-			case t.focus == memoryFocusThreshold && t.gateUsesThreshold():
+			if t.focus == memoryFocusThreshold && t.gateUsesThreshold() {
 				t.adjustThreshold(0.05)
 				t.save()
 			}
@@ -266,12 +239,6 @@ func (t *memoryTab) HandleMouse(x, y int, bounds layout.Region, buttons tcell.Bu
 		switch f {
 		case memoryFocusEnabled:
 			t.enabled = !t.enabled
-		case memoryFocusGate:
-			dir := 1
-			if up {
-				dir = -1
-			}
-			t.cycleGate(dir)
 		case memoryFocusThreshold:
 			if !t.gateUsesThreshold() {
 				return false
@@ -302,7 +269,7 @@ func (t *memoryTab) HandleMouse(x, y int, bounds layout.Region, buttons tcell.Bu
 		return true
 	}
 
-	if row >= 0 && row < 8 {
+	if row >= 0 && row < 7 {
 		f := memoryFocus(row)
 		t.focus = f
 		if wheel {
@@ -323,13 +290,13 @@ func (t *memoryTab) HandleMouse(x, y int, bounds layout.Region, buttons tcell.Bu
 		return true
 	}
 	switch row {
-	case 10:
+	case 9:
 		t.focus = memoryFocusEntries
 		return true
-	case 11:
+	case 10:
 		t.focus = memoryFocusLastEntry
 		return true
-	case 12:
+	case 11:
 		t.focus = memoryFocusClear
 		if buttons&tcell.ButtonPrimary != 0 {
 			t.openClearConfirm()
@@ -349,7 +316,6 @@ func (t *memoryTab) Draw(screen tcell.Screen, bounds layout.Region, focused bool
 	}{
 		{i18n.T("settings.memory.enabled"), t.boolLabel(t.enabled)},
 		{i18n.T("settings.memory.observer"), t.observerDisplay()},
-		{i18n.T("settings.memory.gate"), t.gateDisplay()},
 		{i18n.T("settings.memory.relevanceModel"), t.relevanceDisplay()},
 		{i18n.T("settings.memory.threshold"), t.thresholdDisplay()},
 		{i18n.T("settings.memory.budget"), i18n.Tf("settings.memory.chars", t.budget)},
@@ -431,8 +397,14 @@ func (t *memoryTab) observerDisplay() string {
 }
 
 func (t *memoryTab) relevanceDisplay() string {
+	if t.gate == config.GateScore {
+		return i18n.T("settings.memory.gate.score")
+	}
+	if t.gate == config.GateOff {
+		return i18n.T("settings.memory.gate.off")
+	}
 	if t.relProvider == "" {
-		return i18n.T("settings.memory.relevanceDefault")
+		return t.gateDisplay()
 	}
 	if t.relModel != "" {
 		return t.relProvider + "/" + t.relModel
@@ -601,11 +573,21 @@ func (t *memoryTab) openObserverModels() {
 	})
 }
 
-func (t *memoryTab) openRelevanceModels() {
-	l := components.NewList(i18n.T("settings.memory.selectRelevance"))
-	l.SetSearchable(true)
+func (t *memoryTab) relevanceModelItems() []components.ListItem {
+	items := []components.ListItem{
+		{Label: i18n.T("settings.memory.gate"), Disabled: true},
+		{
+			Label:  i18n.T("settings.memory.gate.score"),
+			Marked: t.gate == config.GateScore,
+			Data:   memoryPick{gate: config.GateScore},
+		},
+		{
+			Label:  i18n.T("settings.memory.gate.off"),
+			Marked: t.gate == config.GateOff,
+			Data:   memoryPick{gate: config.GateOff},
+		},
+	}
 
-	var items []components.ListItem
 	var decisionItems []components.ListItem
 	if t.settings.deps.Decision != nil {
 		for _, info := range t.settings.deps.Decision.Models() {
@@ -616,55 +598,116 @@ func (t *memoryTab) openRelevanceModels() {
 				Label:  model,
 				Detail: i18n.Tf("common.decisionDetail", info.Provider),
 				Marked: marked,
-				Data:   memoryPick{provider: info.Provider, model: model},
+				Data:   memoryPick{provider: info.Provider, model: model, gate: config.GateDecision},
 			})
 		}
-		if t.relProvider != "" && t.relModel != "" {
-			found := false
-			for _, item := range decisionItems {
-				if pick, ok := item.Data.(memoryPick); ok && pick.provider == t.relProvider && pick.model == t.relModel {
-					found = true
-					break
-				}
-			}
-			if !found {
-				decisionItems = append(decisionItems, components.ListItem{
-					Label:  t.relModel,
-					Detail: i18n.Tf("common.decisionDetail", t.relProvider),
-					Marked: true,
-					Data:   memoryPick{provider: t.relProvider, model: t.relModel},
-				})
+	}
+	if t.relProvider != "" && t.relModel != "" && (t.gate == config.GateDecision || decision.IsDecisionModel(t.relModel, "")) {
+		found := false
+		for _, item := range decisionItems {
+			if pick, ok := item.Data.(memoryPick); ok && pick.provider == t.relProvider && pick.model == t.relModel {
+				found = true
+				break
 			}
 		}
+		if !found {
+			decisionItems = append(decisionItems, components.ListItem{
+				Label:  t.relModel,
+				Detail: i18n.Tf("common.decisionDetail", t.relProvider),
+				Marked: t.gate == config.GateDecision,
+				Data:   memoryPick{provider: t.relProvider, model: t.relModel, gate: config.GateDecision},
+			})
+		}
 	}
-
-	items = append(items, components.ListItem{
-		Label:  i18n.T("settings.memory.relevanceDefault"),
-		Detail: i18n.T("settings.memory.relevanceDetail"),
-		Marked: t.relProvider == "",
-		Data:   memoryPick{provider: "", model: ""},
-	})
 	if len(decisionItems) > 0 {
 		items = append(items, components.ListItem{Label: i18n.T("common.decisions"), Disabled: true})
 		items = append(items, decisionItems...)
 	}
-	if len(items) == 1 {
-		items = append(items, components.ListItem{Label: i18n.T("common.noModels")})
-	}
 
-	l.SetItems(items)
+	var llmItems []components.ListItem
+	if t.settings.deps.LLM != nil && t.settings.deps.Config != nil {
+		for _, p := range t.settings.deps.Config.Providers {
+			models, ok := t.settings.deps.LLM.ModelsNow(p.Provider)
+			if !ok {
+				continue
+			}
+			for _, m := range models {
+				label := m.ID
+				if m.Name != "" {
+					label = m.Name
+				}
+				marked := t.gate == config.GateLLM && t.relProvider == p.Provider && t.relModel == m.ID
+				llmItems = append(llmItems, components.ListItem{
+					Label:  label,
+					Detail: p.Provider,
+					Marked: marked,
+					Data:   memoryPick{provider: p.Provider, model: m.ID, gate: config.GateLLM},
+				})
+			}
+		}
+	}
+	if t.gate == config.GateLLM && t.relProvider != "" && t.relModel != "" {
+		found := false
+		for _, item := range llmItems {
+			if pick, ok := item.Data.(memoryPick); ok && pick.provider == t.relProvider && pick.model == t.relModel {
+				found = true
+				break
+			}
+		}
+		if !found {
+			llmItems = append(llmItems, components.ListItem{
+				Label:  t.relModel,
+				Detail: t.relProvider,
+				Marked: true,
+				Data:   memoryPick{provider: t.relProvider, model: t.relModel, gate: config.GateLLM},
+			})
+		}
+	}
+	if len(llmItems) > 0 {
+		items = append(items, components.ListItem{Label: i18n.T("common.llmModels"), Disabled: true})
+		items = append(items, llmItems...)
+	}
+	return items
+}
+
+func (t *memoryTab) applyRelevancePick(pick memoryPick) {
+	switch pick.gate {
+	case config.GateScore, config.GateOff:
+		t.gate = pick.gate
+		t.relProvider = ""
+		t.relModel = ""
+	case config.GateDecision, config.GateLLM:
+		t.gate = pick.gate
+		t.relProvider = pick.provider
+		t.relModel = pick.model
+	default:
+		return
+	}
+	t.save()
+}
+
+func (t *memoryTab) openRelevanceModels() {
+	l := components.NewList(i18n.T("settings.memory.selectRelevance"))
+	l.SetSearchable(true)
+	l.SetItems(t.relevanceModelItems())
 	l.SetOnSelect(func(_ int, item components.ListItem) {
 		if item.Disabled {
 			return
 		}
 		if pick, ok := item.Data.(memoryPick); ok {
-			t.relProvider = pick.provider
-			t.relModel = pick.model
-			t.save()
+			t.applyRelevancePick(pick)
 		}
 		t.settings.back()
 	})
-	t.settings.openSub(&listModal{title: i18n.T("settings.memory.relevanceTitle"), list: l, onBack: t.settings.back})
+	modal := &listModal{title: i18n.T("settings.memory.relevanceTitle"), list: l, onBack: t.settings.back}
+	t.settings.openSub(modal)
+	t.settings.refreshModels(func() {
+		if t.settings.isClosed() || t.settings.sub != modal {
+			return
+		}
+		l.SetItems(t.relevanceModelItems())
+		t.settings.redraw()
+	})
 }
 
 func (t *memoryTab) openClearConfirm() {

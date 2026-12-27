@@ -662,7 +662,7 @@ func gateByScore(hits []SearchHit) []SearchHit {
 }
 
 func (m *Manager) gateLLM(ctx context.Context, query string, hits []SearchHit) []SearchHit {
-	prov, model, err := m.observerModel()
+	prov, model, err := m.relevanceLLMModel()
 	if err != nil {
 		return hits
 	}
