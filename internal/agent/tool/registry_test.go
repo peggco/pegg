@@ -118,3 +118,50 @@ func TestSpecExecute(t *testing.T) {
 		t.Fatalf("want ErrNilTool, got %v", err)
 	}
 }
+
+type cachedParamsTool struct {
+	name   string
+	params map[string]any
+	calls  *int
+	dyn    bool
+}
+
+func (c *cachedParamsTool) Name() string        { return c.name }
+func (c *cachedParamsTool) Description() string { return "desc-" + c.name }
+func (c *cachedParamsTool) Parameters() any {
+	if c.calls != nil {
+		*c.calls = *c.calls + 1
+	}
+	if c.dyn {
+		return map[string]any{"type": "object", "dynamic": true}
+	}
+	return c.params
+}
+func (c *cachedParamsTool) Execute(context.Context, string) (string, error) { return "", nil }
+func (c *cachedParamsTool) IsDynamic() bool                                 { return c.dyn }
+
+func TestLLMToolsCacheIsolation(t *testing.T) {
+	r := NewRegistry()
+	if err := r.Register(&cachedParamsTool{name: "static", params: map[string]any{"type": "object"}}); err != nil {
+		t.Fatal(err)
+	}
+	tools := r.LLMTools()
+	tools[0].Function.Parameters.(map[string]any)["type"] = "mutated"
+	again := r.LLMTools()
+	if again[0].Function.Parameters.(map[string]any)["type"] != "object" {
+		t.Fatalf("cached parameters mutated: %#v", again[0].Function.Parameters)
+	}
+}
+
+func TestLLMToolsDynamicNotCached(t *testing.T) {
+	r := NewRegistry()
+	calls := 0
+	if err := r.Register(&cachedParamsTool{name: "dyn", calls: &calls, dyn: true}); err != nil {
+		t.Fatal(err)
+	}
+	_ = r.LLMTools()
+	_ = r.LLMTools()
+	if calls != 2 {
+		t.Fatalf("dynamic Parameters called %d times, want 2", calls)
+	}
+}

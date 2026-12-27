@@ -45,7 +45,6 @@ func newOutputSink(emit OutputFunc, interval time.Duration, now func() time.Time
 	}
 	return &OutputSink{
 		emit:     emit,
-		streams:  make(map[string]*outputStream),
 		interval: interval,
 		now:      now,
 	}
@@ -62,6 +61,9 @@ func (s *OutputSink) Write(stream, chunk string) {
 	}
 	st := s.streams[stream]
 	if st == nil {
+		if s.streams == nil {
+			s.streams = make(map[string]*outputStream)
+		}
 		st = &outputStream{}
 		s.streams[stream] = st
 	}
@@ -189,8 +191,13 @@ func WithOutputSink(ctx context.Context, sink *OutputSink) context.Context {
 }
 
 func OutputSinkFromContext(ctx context.Context) *OutputSink {
-	sink, _ := ctx.Value(outputSinkKey{}).(*OutputSink)
-	return sink
+	if sink, _ := ctx.Value(outputSinkKey{}).(*OutputSink); sink != nil {
+		return sink
+	}
+	if rt := runtimeFrom(ctx); rt != nil {
+		return rt.OutputSink()
+	}
+	return nil
 }
 
 func OutputWriter(ctx context.Context, stream string) io.Writer {
