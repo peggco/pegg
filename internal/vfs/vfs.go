@@ -1,6 +1,7 @@
 package vfs
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -8,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -31,8 +33,53 @@ type VFS struct {
 	mu               sync.RWMutex
 	snapshots        *snapshotStore
 	ignorer          *Ignorer
+	dirs             *dirCache
 	hooks            vfsHooks
 	log              *logger.Logger
+}
+
+type dirCacheEntry struct {
+	resolved string
+	info     os.FileInfo
+}
+
+type dirCache struct {
+	mu      sync.RWMutex
+	entries map[string]dirCacheEntry
+}
+
+const dirCacheLimit = 4096
+
+func newDirCache() *dirCache {
+	return &dirCache{entries: make(map[string]dirCacheEntry)}
+}
+
+func (c *dirCache) get(dir string) (string, bool) {
+	c.mu.RLock()
+	entry, ok := c.entries[dir]
+	c.mu.RUnlock()
+	if !ok {
+		return "", false
+	}
+	fi, err := os.Stat(dir)
+	if err != nil || !os.SameFile(fi, entry.info) {
+		c.mu.Lock()
+		if current, exists := c.entries[dir]; exists && os.SameFile(entry.info, current.info) {
+			delete(c.entries, dir)
+		}
+		c.mu.Unlock()
+		return "", false
+	}
+	return entry.resolved, true
+}
+
+func (c *dirCache) put(dir, resolved string, info os.FileInfo) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.entries) >= dirCacheLimit {
+		c.entries = make(map[string]dirCacheEntry)
+	}
+	c.entries[dir] = dirCacheEntry{resolved: resolved, info: info}
 }
 
 func New(root string, opts Options) (*VFS, error) {
@@ -64,6 +111,7 @@ func New(root string, opts Options) (*VFS, error) {
 		canonProjectRoot: canonical(projectRoot),
 		snapshots:        newSnapshotStore(opts.SnapshotPath, root, opts.Log),
 		ignorer:          newIgnorer(root),
+		dirs:             newDirCache(),
 		hooks:            newHooks(),
 		log:              opts.Log,
 	}, nil
@@ -139,6 +187,7 @@ func (v *VFS) Scoped(relScope string) (*VFS, error) {
 		canonProjectRoot: v.canonProjectRoot,
 		snapshots:        v.snapshots,
 		ignorer:          v.ignorer,
+		dirs:             v.dirs,
 		hooks:            v.hooks,
 		log:              v.log,
 	}, nil
@@ -163,6 +212,7 @@ func (v *VFS) WriteScope(relScope string) (*VFS, error) {
 		canonProjectRoot: v.canonProjectRoot,
 		snapshots:        v.snapshots,
 		ignorer:          v.ignorer,
+		dirs:             v.dirs,
 		hooks:            v.hooks,
 		log:              v.log,
 	}, nil
@@ -298,23 +348,75 @@ func (v *VFS) evalWithinRoot(phys string) (string, error) {
 }
 
 func (v *VFS) evalWithinRootCtx(ctx context.Context, phys string) (string, error) {
+	full, ok := v.fastResolve(phys)
+	if !ok {
+		var err error
+		full, err = v.slowResolve(phys)
+		if err != nil {
+			return "", err
+		}
+	}
+	if !v.within(full) {
+		req := AccessRequest{Op: OpResolve, Path: full, Ctx: ctx}
+		verdict := v.checkAccess(req)
+		if verdict.Allow {
+			if verdict.Path != "" {
+				return verdict.Path, nil
+			}
+			return full, nil
+		}
+		return "", v.denyAccess(req, verdict)
+	}
+	return full, nil
+}
+
+func (v *VFS) fastResolve(phys string) (string, bool) {
+	clean := filepath.Clean(phys)
+	parent := filepath.Dir(clean)
+	base := filepath.Base(clean)
+	if base == "." || base == string(filepath.Separator) {
+		resolved, ok := v.resolveDirPath(clean)
+		if !ok {
+			return "", false
+		}
+		return v.unresolve(resolved), true
+	}
+	resolvedParent, ok := v.resolveDirPath(parent)
+	if !ok {
+		return "", false
+	}
+	target := filepath.Join(resolvedParent, base)
+	fi, err := os.Lstat(target)
+	if err == nil && fi.Mode()&os.ModeSymlink != 0 {
+		return "", false
+	}
+	if err != nil && !os.IsNotExist(err) {
+		return "", false
+	}
+	return v.unresolve(filepath.Clean(target)), true
+}
+
+func (v *VFS) resolveDirPath(dir string) (string, bool) {
+	if resolved, ok := v.dirs.get(dir); ok {
+		return resolved, true
+	}
+	resolved, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return "", false
+	}
+	if fi, err := os.Stat(dir); err == nil {
+		v.dirs.put(dir, resolved, fi)
+	}
+	return resolved, true
+}
+
+func (v *VFS) slowResolve(phys string) (string, error) {
 	var rest []string
 	probe := phys
 	for {
 		resolved, err := filepath.EvalSymlinks(probe)
 		if err == nil {
 			full := v.unresolve(filepath.Clean(filepath.Join(resolved, filepath.Join(rest...))))
-			if !v.within(full) {
-				req := AccessRequest{Op: OpResolve, Path: full, Ctx: ctx}
-				verdict := v.checkAccess(req)
-				if verdict.Allow {
-					if verdict.Path != "" {
-						return verdict.Path, nil
-					}
-					return full, nil
-				}
-				return "", v.denyAccess(req, verdict)
-			}
 			return full, nil
 		}
 		parent := filepath.Dir(probe)
@@ -499,38 +601,92 @@ func (v *VFS) readRange(ctx context.Context, vpath string, offset, limit int) (s
 	hash := hashBytes(data)
 	v.setSnapshot(rel, hash)
 
-	lines := strings.Split(string(data), "\n")
-	if len(lines) > 0 && lines[len(lines)-1] == "" {
-		lines = lines[:len(lines)-1]
-	}
-
+	total := countDataLines(data)
 	start := offset - 1
 	if start < 0 {
 		start = 0
 	}
-	if start > len(lines) {
-		start = len(lines)
+	if start > total {
+		start = total
 	}
-	end := len(lines)
+	end := total
 	if limit > 0 && start+limit < end {
 		end = start + limit
 	}
 
 	var b strings.Builder
-	fmt.Fprintf(&b, "Path: %s | Hash: %s | Size: %d bytes | Lines: %d\n", rel, hash, len(data), len(lines))
+	b.Grow(len(data) + total*8 + 160)
+	b.WriteString("Path: ")
+	b.WriteString(rel)
+	b.WriteString(" | Hash: ")
+	b.WriteString(hash)
+	b.WriteString(" | Size: ")
+	b.WriteString(strconv.Itoa(len(data)))
+	b.WriteString(" bytes | Lines: ")
+	b.WriteString(strconv.Itoa(total))
+	b.WriteByte('\n')
 	resOffset := start + 1
 	resLimit := end - start
 	if (resOffset > 1 || limit > 0) && resLimit > 0 {
-		fmt.Fprintf(&b, "Range: lines %d-%d\n", resOffset, resOffset+resLimit-1)
+		b.WriteString("Range: lines ")
+		b.WriteString(strconv.Itoa(resOffset))
+		b.WriteByte('-')
+		b.WriteString(strconv.Itoa(resOffset + resLimit - 1))
+		b.WriteByte('\n')
 	}
 	b.WriteString("---\n")
-	for i := start; i < end; i++ {
-		fmt.Fprintf(&b, "%6d: %s\n", i+1, lines[i])
-	}
+	writeNumberedLines(&b, data, start, end)
 
 	out := b.String()
-	tc := v.hooks.beforeRead.Apply(TransformContext{Path: rel, Content: out})
+	tc := v.hooks.beforeRead.Apply(TransformContext{Path: rel, Content: out, Ctx: ctx})
 	return tc.Content, nil
+}
+
+func countDataLines(data []byte) int {
+	if len(data) == 0 {
+		return 0
+	}
+	n := bytes.Count(data, []byte{'\n'})
+	if data[len(data)-1] != '\n' {
+		n++
+	}
+	return n
+}
+
+func writeNumberedLines(b *strings.Builder, data []byte, start, end int) {
+	if start >= end || len(data) == 0 {
+		return
+	}
+	line := 0
+	pos := 0
+	for pos < len(data) && line < end {
+		idx := bytes.IndexByte(data[pos:], '\n')
+		var content []byte
+		nextPos := len(data)
+		if idx < 0 {
+			content = data[pos:]
+		} else {
+			content = data[pos : pos+idx]
+			nextPos = pos + idx + 1
+		}
+		if line >= start {
+			writeLineNumber(b, line+1)
+			b.WriteString(": ")
+			b.Write(content)
+			b.WriteByte('\n')
+		}
+		line++
+		pos = nextPos
+	}
+}
+
+func writeLineNumber(b *strings.Builder, n int) {
+	var buf [24]byte
+	s := strconv.AppendInt(buf[:0], int64(n), 10)
+	for i := len(s); i < 6; i++ {
+		b.WriteByte(' ')
+	}
+	b.Write(s)
 }
 
 func (v *VFS) Stat(vpath string) (FileInfo, error) {
@@ -538,19 +694,23 @@ func (v *VFS) Stat(vpath string) (FileInfo, error) {
 }
 
 func (v *VFS) StatCtx(ctx context.Context, vpath string) (FileInfo, error) {
-	phys, rel, isDir, err := v.resolveCheckedCtx(ctx, vpath)
+	phys, err := v.ResolveCtx(ctx, vpath)
 	if err != nil {
 		return FileInfo{}, err
 	}
-	fi, err := os.Stat(phys)
-	if err != nil {
+	rel := v.Virtual(phys)
+	fi, statErr := os.Stat(phys)
+	if (v.within(phys) || v.projectMapped(phys)) && v.ignored(rel, statErr == nil && fi.IsDir()) {
+		return FileInfo{}, ErrIgnored
+	}
+	if statErr != nil {
 		return FileInfo{}, ErrNotFound
 	}
 	return FileInfo{
 		Path:    rel,
 		Name:    fi.Name(),
 		Size:    fi.Size(),
-		IsDir:   isDir,
+		IsDir:   fi.IsDir(),
 		ModTime: fi.ModTime(),
 	}, nil
 }
