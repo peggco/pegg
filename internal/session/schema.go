@@ -142,6 +142,9 @@ var (
 
 	sessionIndexes = []string{
 		"CREATE INDEX IF NOT EXISTS idx_session_messages_session_seq ON session_messages (session_id, seq)",
+		"CREATE INDEX IF NOT EXISTS idx_sessions_main_updated ON sessions (is_subagent, compaction_parent_id, updated_at DESC)",
+		"CREATE INDEX IF NOT EXISTS idx_sessions_project_main_updated ON sessions (project_dir, is_subagent, compaction_parent_id, updated_at DESC)",
+		"CREATE INDEX IF NOT EXISTS idx_sessions_compaction_parent ON sessions (compaction_parent_id, created_at)",
 		"CREATE UNIQUE INDEX IF NOT EXISTS idx_session_runs_active ON session_runs (session_id) WHERE state = 'running'",
 		"CREATE INDEX IF NOT EXISTS idx_session_runs_state ON session_runs (state)",
 		"CREATE INDEX IF NOT EXISTS idx_session_run_events_run_seq ON session_run_events (run_id, seq)",

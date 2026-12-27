@@ -98,6 +98,17 @@ func (s *SQLiteStore) Update(sess Session) error {
 	return nil
 }
 
+func (s *SQLiteStore) Touch(id string, at time.Time) error {
+	res, err := s.db.Exec("UPDATE sessions SET updated_at = ? WHERE id = ?", at, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 func (s *SQLiteStore) Get(id string) (*Session, error) {
 	row := s.db.QueryRow(
 		"SELECT id, title, provider, model, reasoning_effort, project_dir, parent_id, compaction_parent_id, is_subagent, created_at, updated_at, usage, mode, archived_by_snapshot_id FROM sessions WHERE id = ?", id,
@@ -141,13 +152,29 @@ func (s *SQLiteStore) List(q query.Query) ([]Session, int, error) {
 		return nil, 0, err
 	}
 
-	rows, err := s.db.Query(built.SelectSQL, built.SelectArgs...)
+	sessions, err := s.querySessions(built.SelectSQL, built.SelectArgs...)
 	if err != nil {
 		return nil, 0, err
 	}
+	return sessions, total, nil
+}
+
+func (s *SQLiteStore) ListWithoutCount(q query.Query) ([]Session, error) {
+	built, err := s.builder.Build(q)
+	if err != nil {
+		return nil, err
+	}
+	return s.querySessions(built.SelectSQL, built.SelectArgs...)
+}
+
+func (s *SQLiteStore) querySessions(querySQL string, args ...any) ([]Session, error) {
+	rows, err := s.db.Query(querySQL, args...)
+	if err != nil {
+		return nil, err
+	}
 	defer rows.Close()
 
-	sessions := make([]Session, 0, q.Page.Size)
+	sessions := make([]Session, 0)
 	for rows.Next() {
 		var sess Session
 		var usage string
@@ -155,18 +182,17 @@ func (s *SQLiteStore) List(q query.Query) ([]Session, int, error) {
 			&sess.ID, &sess.Title, &sess.Provider, &sess.Model, &sess.ReasoningEffort, &sess.ProjectDir,
 			&sess.ParentID, &sess.CompactionParentID, &sess.IsSubagent, &sess.CreatedAt, &sess.UpdatedAt, &usage, &sess.Mode, &sess.ArchivedBySnapshotID,
 		); err != nil {
-			return nil, 0, err
+			return nil, err
 		}
 		if err := unmarshalJSON(usage, &sess.Usage); err != nil {
-			return nil, 0, err
+			return nil, err
 		}
 		sessions = append(sessions, sess)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, 0, err
+		return nil, err
 	}
-
-	return sessions, total, nil
+	return sessions, nil
 }
 
 func (s *SQLiteStore) InsertMessage(m Message) error {
@@ -194,6 +220,12 @@ func (s *SQLiteStore) UpdateMessage(m Message) error {
 		return ErrMessageNotFound
 	}
 	return nil
+}
+
+func (s *SQLiteStore) LastMessageSeq(sessionID string) (int, error) {
+	var seq int
+	err := s.db.QueryRow("SELECT COALESCE(MAX(seq), 0) FROM session_messages WHERE session_id = ?", sessionID).Scan(&seq)
+	return seq, err
 }
 
 func (s *SQLiteStore) Messages(sessionID string) ([]Message, error) {

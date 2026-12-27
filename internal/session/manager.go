@@ -69,6 +69,16 @@ func (m *Manager) List(q query.Query) ([]Session, int, error) {
 	return m.store.List(q)
 }
 
+func (m *Manager) ListWithoutCount(q query.Query) ([]Session, error) {
+	if lister, ok := m.store.(interface {
+		ListWithoutCount(query.Query) ([]Session, error)
+	}); ok {
+		return lister.ListWithoutCount(q)
+	}
+	sessions, _, err := m.store.List(q)
+	return sessions, err
+}
+
 func (m *Manager) Delete(id string) error {
 	if rs, err := m.Runs(); err == nil {
 		if active, aerr := rs.ActiveRun(id); aerr == nil && active != nil {
@@ -180,21 +190,29 @@ func (m *Manager) AppendMessage(sessionID string, msg llm.Message) (*Message, er
 }
 
 func (m *Manager) AppendMessageWithDuration(sessionID string, msg llm.Message, duration time.Duration) (*Message, error) {
-	if _, err := m.store.Get(sessionID); err != nil {
+	_, err := m.store.Get(sessionID)
+	if err != nil {
 		return nil, err
 	}
 	if hooked, errs := corehook.ApplyFilter(context.Background(), HookMessageAppend, MessageAppendHook{SessionID: sessionID, Message: msg}); len(errs) == 0 {
 		msg = hooked.Message
 		msg.Normalize()
 	}
-	msgs, err := m.store.Messages(sessionID)
-	if err != nil {
-		return nil, err
-	}
 	seq := 0
-	for _, mm := range msgs {
-		if mm.Seq > seq {
-			seq = mm.Seq
+	if seqStore, ok := m.store.(interface{ LastMessageSeq(string) (int, error) }); ok {
+		seq, err = seqStore.LastMessageSeq(sessionID)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		msgs, err := m.store.Messages(sessionID)
+		if err != nil {
+			return nil, err
+		}
+		for _, mm := range msgs {
+			if mm.Seq > seq {
+				seq = mm.Seq
+			}
 		}
 	}
 	rec := Message{
@@ -213,12 +231,7 @@ func (m *Manager) AppendMessageWithDuration(sessionID string, msg llm.Message, d
 	if err := m.store.InsertMessage(rec); err != nil {
 		return nil, err
 	}
-	s, err := m.store.Get(sessionID)
-	if err != nil {
-		return nil, err
-	}
-	s.UpdatedAt = rec.CreatedAt
-	_ = m.store.Update(*s)
+	_ = m.store.Touch(sessionID, rec.CreatedAt)
 	m.publish(TopicSessionMessageAdded, SessionMessageAdded{SessionID: sessionID, Message: rec})
 	return &rec, nil
 }
@@ -352,21 +365,6 @@ func (m *Manager) Revert(sessionID, toMessageID string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	msgs, err := m.store.Messages(sessionID)
-	if err != nil {
-		return "", err
-	}
-	found := false
-	for _, mm := range msgs {
-		if mm.ID == toMessageID {
-			found = true
-			break
-		}
-	}
-	if !found {
-		return "", ErrMessageNotFound
-	}
-
 	removed, err := m.store.TruncateAfter(sessionID, toMessageID)
 	if err != nil {
 		return "", err
@@ -404,21 +402,6 @@ func (m *Manager) RevertFrom(sessionID, fromMessageID string) (string, []Message
 	if err != nil {
 		return "", nil, err
 	}
-	msgs, err := m.store.Messages(sessionID)
-	if err != nil {
-		return "", nil, err
-	}
-	found := false
-	for _, mm := range msgs {
-		if mm.ID == fromMessageID {
-			found = true
-			break
-		}
-	}
-	if !found {
-		return "", nil, ErrMessageNotFound
-	}
-
 	removed, err := m.store.TruncateFrom(sessionID, fromMessageID)
 	if err != nil {
 		return "", nil, err
@@ -515,6 +498,26 @@ func (m *Manager) restoreArchivedCompactionDescendants(sessionID, snapshotID str
 
 func (m *Manager) Snapshots(sessionID string) ([]Snapshot, error) {
 	return m.store.Snapshots(sessionID)
+}
+
+func (m *Manager) GetSnapshot(id string) (*Snapshot, error) {
+	return m.store.GetSnapshot(id)
+}
+
+func (m *Manager) GetSessionSnapshot(sessionID, id string) (*Snapshot, error) {
+	if scoped, ok := m.store.(interface {
+		GetSessionSnapshot(sessionID, id string) (*Snapshot, error)
+	}); ok {
+		return scoped.GetSessionSnapshot(sessionID, id)
+	}
+	snap, err := m.store.GetSnapshot(id)
+	if err != nil {
+		return nil, err
+	}
+	if snap == nil || snap.SessionID != sessionID {
+		return nil, ErrSnapshotNotFound
+	}
+	return snap, nil
 }
 
 func (m *Manager) Messages(sessionID string) ([]Message, error) {
