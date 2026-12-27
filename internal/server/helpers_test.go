@@ -3,6 +3,7 @@ package server
 import (
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/peggco/pegg/internal/core/config"
 	"github.com/peggco/pegg/internal/core/event"
@@ -29,6 +30,15 @@ func (m *mockStore) Create(s session.Session) error {
 
 func (m *mockStore) Update(s session.Session) error {
 	m.sessions[s.ID] = &s
+	return nil
+}
+
+func (m *mockStore) Touch(id string, at time.Time) error {
+	s, ok := m.sessions[id]
+	if !ok {
+		return session.ErrNotFound
+	}
+	s.UpdatedAt = at
 	return nil
 }
 

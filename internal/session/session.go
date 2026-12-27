@@ -76,6 +76,7 @@ type Snapshot struct {
 type Store interface {
 	Create(s Session) error
 	Update(s Session) error
+	Touch(id string, at time.Time) error
 	Get(id string) (*Session, error)
 	Delete(id string) error
 	List(q query.Query) ([]Session, int, error)

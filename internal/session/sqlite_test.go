@@ -420,3 +420,31 @@ func TestSQLiteStoreMigratesModeColumn(t *testing.T) {
 		t.Fatalf("list = %+v, want one session with mode plan", list)
 	}
 }
+
+func TestSQLiteTouchUpdatesOnlyTimestamp(t *testing.T) {
+	s := newTestSQLiteStore(t)
+	sess := testSession("touch-1")
+	sess.Title = "keep"
+	sess.Mode = "plan"
+	sess.Provider = "p"
+	sess.Model = "m"
+	old := time.Now().Add(-time.Hour)
+	sess.UpdatedAt = old
+	if err := s.Create(sess); err != nil {
+		t.Fatal(err)
+	}
+	at := old.Add(time.Minute)
+	if err := s.Touch(sess.ID, at); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Get(sess.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Title != "keep" || got.Mode != "plan" || got.Provider != "p" || got.Model != "m" {
+		t.Fatalf("fields clobbered: %+v", got)
+	}
+	if !got.UpdatedAt.After(old) {
+		t.Fatalf("updated_at = %v, want after %v", got.UpdatedAt, old)
+	}
+}
