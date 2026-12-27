@@ -324,6 +324,37 @@ func (s *Store) Stats() (count int, lastDate string, lastFile string) {
 	return count, lastDate, lastFile
 }
 
+func Dir(projectRoot string) string {
+	if projectRoot == "" {
+		return ""
+	}
+	return filepath.Join(projectRoot, dirName)
+}
+
+func ReadStats(projectRoot string) (count int, lastDate, lastFile string) {
+	if projectRoot == "" {
+		return 0, "", ""
+	}
+	data, err := os.ReadFile(filepath.Join(Dir(projectRoot), indexFile))
+	if err != nil {
+		return 0, "", ""
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		entry, ok := parseIndexRow(line)
+		if !ok {
+			continue
+		}
+		count++
+		lastDate = entry.Date
+		lastFile = entry.File
+	}
+	return count, lastDate, lastFile
+}
+
 func hashOf(parts ...string) string {
 	h := sha256.New()
 	for _, p := range parts {
