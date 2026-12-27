@@ -255,3 +255,28 @@ func TestRedactMessageToolCallsInContentFlag(t *testing.T) {
 		t.Errorf("tool_calls in content must be redacted when toolCalls=true")
 	}
 }
+
+func TestRedactUnicodeSimpleFoldKey(t *testing.T) {
+	r := newRedactor()
+	out := r.Redact("ſecret = hunter2value")
+	if strings.Contains(out, "hunter2value") {
+		t.Fatalf("unicode simple-fold key bypass: %q", out)
+	}
+}
+
+func TestRedactCustomKeyTrimsSpaceInRegexPath(t *testing.T) {
+	r := newRedactor(WithSensitiveKeys(" my secret "), WithDisableHighEntropy())
+	out := r.Redact("my secret: abcdef123456")
+	if strings.Contains(out, "abcdef123456") {
+		t.Fatalf("trimmed custom key not redacted: %q", out)
+	}
+}
+
+func TestHighEntropyMinLengthClampedToEight(t *testing.T) {
+	r := newRedactor(WithHighEntropyMinLength(4), WithHighEntropyMinEntropy(0))
+	short := "a1b2c3"
+	out := r.Redact(short)
+	if !strings.Contains(out, short) {
+		t.Fatalf("tokens shorter than 8 must not be redacted: %q", out)
+	}
+}
