@@ -176,7 +176,7 @@ func (m *Manager) record(ev vfs.FileMutation) {
 	entry.Additions, entry.Deletions = lineDiffStats(ev.Before, ev.After)
 	m.prepareEntryLocked(j, entry, ev)
 	j.Entries = append(j.Entries, entry)
-	if err := m.saveLocked(j); err != nil {
+	if err := m.appendLogLocked(j, entry); err != nil {
 		m.warn("changejournal: save %s: %v", sessionID, err)
 	}
 }
