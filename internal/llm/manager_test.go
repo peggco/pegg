@@ -559,9 +559,55 @@ func (p *blockingModelsProvider) ListModels(ctx context.Context) ([]Model, error
 	}
 }
 
+type testMemCache struct {
+	mu   sync.Mutex
+	data map[string][]byte
+}
+
+func newTestMemCache() *testMemCache {
+	return &testMemCache{data: make(map[string][]byte)}
+}
+
+func (c *testMemCache) Get(key string) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	v, ok := c.data[key]
+	if !ok {
+		return nil, cache.ErrNotFound
+	}
+	out := make([]byte, len(v))
+	copy(out, v)
+	return out, nil
+}
+
+func (c *testMemCache) Set(key string, value []byte) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := make([]byte, len(value))
+	copy(out, value)
+	c.data[key] = out
+	return nil
+}
+
+func (c *testMemCache) Delete(key string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.data, key)
+	return nil
+}
+
+func (c *testMemCache) Clear() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.data = make(map[string][]byte)
+	return nil
+}
+
+func (c *testMemCache) Close() error { return nil }
+
 func testManagerWithOpenReady(t *testing.T) *Manager {
 	t.Helper()
-	mgr := NewManager(event.New(), testLogger(), newTestCache(t))
+	mgr := NewManager(event.New(), testLogger(), newTestMemCache())
 	mgr.ready = make(chan struct{})
 	mgr.readyOnce = sync.Once{}
 	return mgr
