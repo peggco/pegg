@@ -46,6 +46,7 @@ type Session struct {
 	CompactionParentID   string
 	ArchivedBySnapshotID string
 	IsSubagent           bool
+	IsBtw                bool
 	CreatedAt            time.Time
 	UpdatedAt            time.Time
 	Usage                llm.Usage
@@ -108,6 +109,7 @@ type CreateOptions struct {
 	ProjectDir      string
 	ParentID        string
 	IsSubagent      bool
+	IsBtw           bool
 }
 
 func paginateMessages(msgs []Message, before, limit int) ([]Message, bool) {

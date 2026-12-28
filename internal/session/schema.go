@@ -47,6 +47,7 @@ var (
 		{"usage", "TEXT NOT NULL DEFAULT '{}'"},
 		{"mode", "TEXT NOT NULL DEFAULT ''"},
 		{"archived_by_snapshot_id", "TEXT NOT NULL DEFAULT ''"},
+		{"is_btw", "INTEGER NOT NULL DEFAULT 0"},
 	}
 
 	messageColumns = []columnDef{

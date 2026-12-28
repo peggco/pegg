@@ -47,6 +47,7 @@ func (m *Manager) Create(opts CreateOptions) (*Session, error) {
 		ProjectDir:      opts.ProjectDir,
 		ParentID:        opts.ParentID,
 		IsSubagent:      opts.IsSubagent,
+		IsBtw:           opts.IsBtw,
 		CreatedAt:       now,
 		UpdatedAt:       now,
 	}
@@ -531,6 +532,24 @@ func (m *Manager) MessagesPage(sessionID string, beforeSeq, limit int) ([]Messag
 
 func (m *Manager) CompactionChildren(sessionID string) ([]Session, error) {
 	return m.store.CompactionChildren(sessionID)
+}
+
+func (m *Manager) BtwChildren(parentSessionID string) ([]Session, error) {
+	if parentSessionID == "" {
+		return nil, nil
+	}
+	sessions, _, err := m.List(query.Query{
+		Page: query.Page{Number: 1, Size: 1000},
+		Sort: []query.Sort{{Column: "created_at", Dir: query.Asc}},
+		Filters: []query.Filter{
+			{Column: "parent_id", Operator: query.OpEqual, Value: parentSessionID},
+			{Column: "is_btw", Operator: query.OpEqual, Value: 1},
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+	return sessions, nil
 }
 
 func (m *Manager) LatestInChain(sessionID string) (*Session, error) {

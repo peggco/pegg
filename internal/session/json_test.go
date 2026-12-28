@@ -355,3 +355,56 @@ func TestJSONStoreListExcludeEmpty(t *testing.T) {
 		t.Fatalf("with filter: got %+v, total %d", got, total)
 	}
 }
+
+func TestJSONStoreIsBtwRoundTripAndFilter(t *testing.T) {
+	s := newTestJSONStore(t)
+
+	btw := testSession("btw-1")
+	btw.IsSubagent = true
+	btw.IsBtw = true
+	if err := s.Create(btw); err != nil {
+		t.Fatal(err)
+	}
+	normal := testSession("normal-1")
+	normal.IsSubagent = true
+	if err := s.Create(normal); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := s.Get("btw-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.IsBtw {
+		t.Fatalf("IsBtw = false, want true")
+	}
+	gotNormal, err := s.Get("normal-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotNormal.IsBtw {
+		t.Fatalf("normal IsBtw = true, want false")
+	}
+
+	list, total, err := s.List(query.Query{
+		Filters: []query.Filter{{Column: "is_btw", Operator: query.OpEqual, Value: 1}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total != 1 || len(list) != 1 || list[0].ID != "btw-1" {
+		t.Fatalf("list = %+v, total = %d", list, total)
+	}
+
+	got.IsBtw = false
+	if err := s.Update(*got); err != nil {
+		t.Fatal(err)
+	}
+	updated, err := s.Get("btw-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.IsBtw {
+		t.Fatalf("IsBtw after update = true, want false")
+	}
+}

@@ -351,6 +351,7 @@ object ChatStateOps {
                 output = if (nonNull(update.rawOutput) != null) elementString(update.rawOutput) else item.output,
                 error = update.metaError ?: item.error,
                 linkedTaskId = linked?.id ?: item.linkedTaskId,
+                historyReplay = item.historyReplay || update.historyReplay,
             )
         } else {
             state.items.add(
@@ -364,6 +365,7 @@ object ChatStateOps {
                     error = update.metaError,
                     linkedTaskId = linked?.id,
                     createdAt = now,
+                    historyReplay = update.historyReplay,
                 ),
             )
         }

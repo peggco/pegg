@@ -41,6 +41,9 @@ func (s *Server) handleSubagentInput(ev agent.AgentInput) {
 }
 
 func (s *Server) handleSubagentFinished(ev agent.AgentFinished) {
+	if s.subStreams != nil {
+		s.subStreams.resetAgent(ev.AgentID)
+	}
 	acpSess, ok := s.subagentSession(ev.AgentID)
 	if !ok {
 		return
@@ -70,6 +73,9 @@ func (s *Server) handleSubagentFinished(ev agent.AgentFinished) {
 }
 
 func (s *Server) handleSubagentError(ev agent.AgentError) {
+	if s.subStreams != nil {
+		s.subStreams.resetAgent(ev.AgentID)
+	}
 	acpSess, ok := s.subagentSession(ev.AgentID)
 	if !ok {
 		return

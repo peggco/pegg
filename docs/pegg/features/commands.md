@@ -55,8 +55,10 @@ The question is sent to a forked side agent that receives the parent's system
 prompt and conversation history, does not interrupt or block the main run, and
 cannot modify files or spawn work. The answer streams in a separate transcript
 view like a subagent screen, and the exchange is stored as a hidden child
-session (`is_subagent = 1`, `parent_id = <parent session id>`), leaving the main
-session history untouched.
+session (`is_subagent = 1`, `is_btw = 1`, `parent_id = <parent session id>`),
+leaving the main session history and agent context untouched. Reopening the
+parent session restores the btw exchange as a display-only history card whose
+transcript contains the side question and answer.
 
 ## Skills
 

@@ -20,6 +20,7 @@ type CreateHook struct {
 	Mode            string `json:"mode,omitempty"`
 	ProjectDir      string `json:"project_dir,omitempty"`
 	IsSubagent      bool   `json:"is_subagent,omitempty"`
+	IsBtw           bool   `json:"is_btw,omitempty"`
 }
 
 type OpenHook struct {
@@ -62,6 +63,7 @@ func createHookFromOptions(opts CreateOptions) CreateHook {
 		Mode:            opts.Mode,
 		ProjectDir:      opts.ProjectDir,
 		IsSubagent:      opts.IsSubagent,
+		IsBtw:           opts.IsBtw,
 	}
 }
 
@@ -73,5 +75,6 @@ func (h CreateHook) applyTo(opts CreateOptions) CreateOptions {
 	opts.Mode = h.Mode
 	opts.ProjectDir = h.ProjectDir
 	opts.IsSubagent = h.IsSubagent
+	opts.IsBtw = h.IsBtw
 	return opts
 }

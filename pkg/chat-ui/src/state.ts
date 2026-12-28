@@ -77,6 +77,7 @@ export type ChatItem = (
       error?: string;
       linkedTaskId?: string;
       createdAt: number;
+      historyReplay?: boolean;
     }
   | { kind: 'notice'; id: string; text: string; level: 'info' | 'warn' | 'error'; createdAt: number; key?: string }
   | { kind: 'error'; id: string; text: string; createdAt: number }
@@ -544,6 +545,7 @@ export function applyUpdate(input: ChatState, update: SessionUpdate): ChatState 
       const status: 'running' | 'finished' | 'error' =
         update.status === 'finished' ? 'finished' : update.status === 'error' ? 'error' : 'running';
       const taskName = metaString(meta, 'com.pegg/taskName');
+      const historyReplay = meta?.['com.pegg/historyReplay'] === true;
       const linked = findSubagentTask(state, subagentId, taskName);
       const linkedTaskId = linked?.id;
       const existing = state.items.find(
@@ -560,6 +562,7 @@ export function applyUpdate(input: ChatState, update: SessionUpdate): ChatState 
         if (update.rawOutput !== undefined) existing.output = String(update.rawOutput ?? '');
         if (metaError) existing.error = metaError;
         if (linkedTaskId) existing.linkedTaskId = linkedTaskId;
+        if (historyReplay) existing.historyReplay = true;
       } else {
         state.items.push({
           kind: 'subagent',
@@ -572,6 +575,7 @@ export function applyUpdate(input: ChatState, update: SessionUpdate): ChatState 
           error: metaError,
           linkedTaskId,
           createdAt: now,
+          ...(historyReplay ? { historyReplay: true } : {}),
         });
         if (update.title) pushSubagentPrompt(state, subagentId, update.title, now);
       }

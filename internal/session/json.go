@@ -461,7 +461,7 @@ func (s *JSONStore) Close() error {
 
 var allowedColumns = map[string]struct{}{
 	"id": {}, "title": {}, "provider": {}, "model": {}, "mode": {},
-	"project_dir": {}, "parent_id": {}, "compaction_parent_id": {}, "archived_by_snapshot_id": {}, "is_subagent": {}, "created_at": {}, "updated_at": {},
+	"project_dir": {}, "parent_id": {}, "compaction_parent_id": {}, "archived_by_snapshot_id": {}, "is_subagent": {}, "is_btw": {}, "created_at": {}, "updated_at": {},
 }
 
 func filterSessions(all []Session, q query.Query) ([]Session, error) {
@@ -563,6 +563,11 @@ func columnValue(s Session, col string) (any, bool) {
 		return s.ArchivedBySnapshotID, true
 	case "is_subagent":
 		if s.IsSubagent {
+			return 1, true
+		}
+		return 0, true
+	case "is_btw":
+		if s.IsBtw {
 			return 1, true
 		}
 		return 0, true

@@ -2276,7 +2276,22 @@ func (a *App) loadParentSessionLocked() {
 	}
 }
 
+type timedHistoryItem struct {
+	at   time.Time
+	item *components.ChatItem
+}
+
 func messagesToItems(msgs []session.Message) []*components.ChatItem {
+	return messagesToItemsWithInsertions(msgs, nil)
+}
+
+func messagesToItemsWithInsertions(msgs []session.Message, insertions []timedHistoryItem) []*components.ChatItem {
+	if len(insertions) > 1 {
+		sort.SliceStable(insertions, func(i, j int) bool {
+			return insertions[i].at.Before(insertions[j].at)
+		})
+	}
+	insertionIdx := 0
 	var out []*components.ChatItem
 	toolByID := make(map[string]*components.ChatItem)
 	pendingToolResults := make(map[string]string)
@@ -2330,8 +2345,19 @@ func messagesToItems(msgs []session.Message) []*components.ChatItem {
 		pendingText = ""
 		pendingToolCalls = nil
 	}
+	flushInsertionsBefore := func(t time.Time) {
+		if t.IsZero() {
+			return
+		}
+		for insertionIdx < len(insertions) && !insertions[insertionIdx].at.After(t) {
+			flushAssistant()
+			out = append(out, insertions[insertionIdx].item)
+			insertionIdx++
+		}
+	}
 
 	for _, m := range msgs {
+		flushInsertionsBefore(m.CreatedAt)
 		switch m.Role {
 		case llm.RoleUser:
 			flushAssistant()
@@ -2370,6 +2396,9 @@ func messagesToItems(msgs []session.Message) []*components.ChatItem {
 		}
 	}
 	flushAssistant()
+	for ; insertionIdx < len(insertions); insertionIdx++ {
+		out = append(out, insertions[insertionIdx].item)
+	}
 	for _, it := range out {
 		if it.Kind == components.ItemTool {
 			it.ToolDone = true

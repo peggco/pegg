@@ -378,4 +378,93 @@ describe('chat-ui prompt history', () => {
     expect(container.querySelector('.agent-view-bar')).not.toBeNull();
     expect(container.querySelector('.agent-view-task')?.textContent).toBe('second side question');
   });
+
+  it('does not auto-open replayed btw cards but still opens them on click', () => {
+    const { container } = mount();
+    pushState(
+      {
+        ...session(),
+        items: [
+          { kind: 'user', id: 'u1', text: 'main question', createdAt: 1 },
+          {
+            kind: 'subagent',
+            id: 'subagent-btw-history',
+            agentId: 'btw-history',
+            agentName: 'btw',
+            status: 'finished',
+            task: 'past side question',
+            output: 'past side answer',
+            historyReplay: true,
+            createdAt: 2,
+          },
+          {
+            kind: 'assistant',
+            id: 'a-history',
+            text: 'past side answer',
+            agentId: 'btw-history',
+            agentName: 'btw',
+            createdAt: 3,
+          },
+        ],
+      },
+      'detailed',
+    );
+
+    expect(container.querySelector('.agent-view-bar')).toBeNull();
+    expect(container.querySelector('.messages')?.textContent).toContain('main question');
+
+    const card = container.querySelector('.subagent-card .subagent-head');
+    expect(card).not.toBeNull();
+    fireEvent.click(card!);
+
+    expect(container.querySelector('.agent-view-bar')).not.toBeNull();
+    expect(container.querySelector('.agent-view-name')?.textContent).toBe('btw');
+    expect(container.querySelector('.messages')?.textContent).toContain('past side answer');
+    expect(container.querySelector('.messages')?.textContent).not.toContain('main question');
+  });
+
+  it('still auto-opens a later live btw after replayed history', () => {
+    const { container } = mount();
+    const replayState: ChatState = {
+      ...session(),
+      items: [
+        { kind: 'user', id: 'u1', text: 'main question', createdAt: 1 },
+        {
+          kind: 'subagent',
+          id: 'subagent-btw-history',
+          agentId: 'btw-history',
+          agentName: 'btw',
+          status: 'finished',
+          task: 'past side question',
+          output: 'past side answer',
+          historyReplay: true,
+          createdAt: 2,
+        },
+      ],
+    };
+    pushState(replayState, 'detailed');
+    expect(container.querySelector('.agent-view-bar')).toBeNull();
+
+    pushState(
+      {
+        ...replayState,
+        items: [
+          ...replayState.items,
+          {
+            kind: 'subagent',
+            id: 'subagent-btw-live',
+            agentId: 'btw-live',
+            agentName: 'btw',
+            status: 'running',
+            task: 'live side question',
+            createdAt: 4,
+          },
+        ],
+      },
+      'detailed',
+    );
+
+    expect(container.querySelector('.agent-view-bar')).not.toBeNull();
+    expect(container.querySelector('.agent-view-task')?.textContent).toBe('live side question');
+  });
 });

@@ -1282,7 +1282,7 @@ func (a *App) loadSessionIntoChatLocked() {
 	if len(msgs) > initialChatMessages {
 		msgs = msgs[len(msgs)-initialChatMessages:]
 	}
-	items := messagesToItems(msgs)
+	items := messagesToItemsWithInsertions(msgs, a.loadBtwHistoryLocked(a.session.info.ID))
 	items = a.mergeLiveTaskItemsLocked(items)
 	a.main.items = items
 	a.main.toolByID = make(map[string]*components.ChatItem, len(items))
@@ -1311,6 +1311,71 @@ func (a *App) loadSessionIntoChatLocked() {
 	if rt := a.runtimes[a.session.info.ID]; rt != nil {
 		rt.history = a.history
 	}
+}
+
+func (a *App) loadBtwHistoryLocked(parentSessionID string) []timedHistoryItem {
+	if a.deps.Sessions == nil || parentSessionID == "" {
+		return nil
+	}
+	children, err := a.deps.Sessions.BtwChildren(parentSessionID)
+	if err != nil || len(children) == 0 {
+		return nil
+	}
+	if a.subs == nil {
+		a.subs = make(map[string]*agentTranscript)
+	}
+	entries := make([]timedHistoryItem, 0, len(children))
+	for _, child := range children {
+		msgs, err := a.deps.Sessions.Messages(child.ID)
+		if err != nil || len(msgs) == 0 {
+			continue
+		}
+		items := messagesToItems(msgs)
+		if len(items) == 0 {
+			continue
+		}
+		question, answer := "", ""
+		for _, m := range msgs {
+			if m.Role != llm.RoleUser {
+				continue
+			}
+			if text := strings.TrimSpace(messageText(m)); text != "" {
+				question = text
+				break
+			}
+		}
+		for i := len(msgs) - 1; i >= 0; i-- {
+			if msgs[i].Role != llm.RoleAssistant {
+				continue
+			}
+			if text := strings.TrimSpace(messageText(msgs[i])); text != "" {
+				answer = text
+				break
+			}
+		}
+		card := &components.ChatItem{
+			Kind:           components.ItemSubagent,
+			ID:             "btw-" + child.ID,
+			AgentID:        child.ID,
+			SubagentName:   "btw",
+			SubagentStatus: "finished",
+			SubagentTask:   question,
+			SubagentOutput: answer,
+		}
+		t := newTranscript(child.ID, "btw")
+		t.started = true
+		t.done = true
+		t.items = items
+		t.toolByID = make(map[string]*components.ChatItem)
+		for _, it := range items {
+			if it.Kind == components.ItemTool && it.ID != "" {
+				t.toolByID[it.ID] = it
+			}
+		}
+		a.subs[child.ID] = t
+		entries = append(entries, timedHistoryItem{at: child.CreatedAt, item: card})
+	}
+	return entries
 }
 
 func (a *App) mergeLiveTaskItemsLocked(items []*components.ChatItem) []*components.ChatItem {

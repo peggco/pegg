@@ -1220,8 +1220,22 @@ export function handleUpdates(
     u.sessionUpdate === "agent_thought_chunk" ||
     u.sessionUpdate === "tool_call" ||
     u.sessionUpdate === "tool_call_update";
-  const isHistory = (u: SessionUpdate) =>
-    u._meta?.["com.pegg/historyPage"] === true || (chat.loading && historyUpdate(u));
+  const isHistory = (u: SessionUpdate) => {
+    const meta = u._meta;
+    if (
+      meta?.["com.pegg/historyPage"] === true ||
+      meta?.["com.pegg/historyReplay"] === true ||
+      meta?.["com.pegg/historyLoad"] === true
+    ) {
+      return true;
+    }
+    if (!chat.loading || !historyUpdate(u)) return false;
+    const agentId =
+      typeof meta?.["com.pegg/agentId"] === "string"
+        ? meta["com.pegg/agentId"]
+        : "";
+    return !(agentId && chat.subagents[agentId]);
+  };
   const history = updates.filter(isHistory);
   const live = updates.filter((u) => !isHistory(u));
   for (const update of live) {
@@ -1247,14 +1261,26 @@ export function handleUpdates(
   store.setChat((c) => {
     let next = live.length ? applyUpdates(c, live) : c;
     if (history.length) {
+      const prependHistory = history.some(
+        (u) => u._meta?.["com.pegg/historyPage"] === true,
+      );
       const temp = applyUpdates(
-        { ...c, items: [], plan: [], permissions: [], asks: [], subagents: {} },
+        {
+          ...c,
+          items: [],
+          plan: [],
+          permissions: [],
+          asks: [],
+          subagents: { ...c.subagents },
+        },
         history,
       );
+      const restored = finalizeRestoredTasks(temp.items);
       next = {
         ...next,
-        items: [...finalizeRestoredTasks(temp.items), ...next.items],
+        items: prependHistory ? [...restored, ...next.items] : [...next.items, ...restored],
         counter: Math.max(next.counter, temp.counter),
+        subagents: { ...temp.subagents, ...next.subagents },
         historyLoading: false,
       };
     }
