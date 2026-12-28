@@ -193,17 +193,23 @@ func TestCLIChangeJournalRecordsEdit(t *testing.T) {
 		t.Fatalf("edited file missing: %v", err)
 	}
 	journalRoot := filepath.Join(ws.Home, config.GlobalConfigDirName, "changejournal")
+	patterns := []string{
+		filepath.Join(journalRoot, "*", "sessions", "*.json"),
+		filepath.Join(journalRoot, "*", "sessions", "*", "journal.log"),
+	}
 	var found bool
 	waitFor(t, 5*time.Second, "change journal session file", func() bool {
-		matches, _ := filepath.Glob(filepath.Join(journalRoot, "*", "sessions", "*.json"))
-		for _, path := range matches {
-			data, err := os.ReadFile(path)
-			if err != nil {
-				continue
-			}
-			if strings.Contains(string(data), fixtures.EditedFileName) && strings.Contains(string(data), `"tracked":true`) {
-				found = true
-				return true
+		for _, pattern := range patterns {
+			matches, _ := filepath.Glob(pattern)
+			for _, path := range matches {
+				data, err := os.ReadFile(path)
+				if err != nil {
+					continue
+				}
+				if strings.Contains(string(data), fixtures.EditedFileName) && strings.Contains(string(data), `"tracked":true`) {
+					found = true
+					return true
+				}
 			}
 		}
 		return false
