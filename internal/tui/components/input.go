@@ -1429,7 +1429,6 @@ func (in *Input) HandleKey(ev *tcell.EventKey) bool {
 		}
 		return true
 	case tcell.KeyCtrlJ:
-		in.EndOfInput()
 		in.Newline()
 		return true
 	case tcell.KeyUp:

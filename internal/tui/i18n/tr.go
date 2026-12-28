@@ -188,7 +188,7 @@ var tr = map[string]string{
 	"home.hint.attach":   "eklemek için bir dosyayı sürükleyin veya yapıştırın",
 	"home.hint.focus":    "Mesajda ek varsa odak değiştirmek için 'Shift+Tab' kullanın",
 	"home.hint.history":  "Önceki mesajları geri getirmek için Alt+Yukarı/Alt+Aşağı kullanın",
-	"home.hint.newline":  "Sona yeni satır eklemek için Ctrl+J'ye basın",
+	"home.hint.newline":  "Yeni satır eklemek için Ctrl+J'ye basın",
 	"home.hint.clear":    "Girdiyi temizlemek için Ctrl+C'ye basın (çıkmak için iki kez)",
 
 	"queue.title":       "Sırada (%d)",

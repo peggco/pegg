@@ -911,18 +911,45 @@ func TestInputAltUpRecallsFromMultiline(t *testing.T) {
 	}
 }
 
-func TestInputCtrlJAppendsNewlineAtBottom(t *testing.T) {
+func TestInputCtrlJInsertsNewlineAtCursor(t *testing.T) {
+	in := NewInput()
+	in.Focus()
+	in.SetValue("hello world")
+	in.Home()
+	for i := 0; i < 6; i++ {
+		in.MoveRight()
+	}
+
+	in.HandleKey(tcell.NewEventKey(tcell.KeyCtrlJ, 0, tcell.ModCtrl))
+	if got := in.Value(); got != "hello \nworld" {
+		t.Fatalf("value = %q, want %q", got, "hello \nworld")
+	}
+	if in.Row() != 1 || in.Col() != 0 {
+		t.Fatalf("cursor = %d,%d, want 1,0", in.Row(), in.Col())
+	}
+
+	in.InsertRune('X')
+	if got := in.Value(); got != "hello \nXworld" {
+		t.Fatalf("value after typing = %q, want %q", got, "hello \nXworld")
+	}
+}
+
+func TestInputCtrlJPreservesLinesBelow(t *testing.T) {
 	in := NewInput()
 	in.Focus()
 	in.SetValue("line1\nline2")
+	in.MoveUp()
 	in.Home()
+	for i := 0; i < 3; i++ {
+		in.MoveRight()
+	}
 
 	in.HandleKey(tcell.NewEventKey(tcell.KeyCtrlJ, 0, tcell.ModCtrl))
-	if got := in.Value(); got != "line1\nline2\n" {
-		t.Fatalf("value = %q, want a trailing newline", got)
+	if got := in.Value(); got != "lin\ne1\nline2" {
+		t.Fatalf("value = %q, want %q", got, "lin\ne1\nline2")
 	}
-	if in.Row() != 2 || in.Col() != 0 {
-		t.Fatalf("cursor = %d,%d, want 2,0", in.Row(), in.Col())
+	if in.Row() != 1 || in.Col() != 0 {
+		t.Fatalf("cursor = %d,%d, want 1,0", in.Row(), in.Col())
 	}
 }
 
