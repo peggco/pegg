@@ -14,6 +14,7 @@ import (
 	"github.com/peggco/pegg/internal/core/config"
 	"github.com/peggco/pegg/internal/e2e/fixtures"
 	"github.com/peggco/pegg/internal/e2e/harness"
+	"github.com/peggco/pegg/internal/lsp"
 	"github.com/peggco/pegg/internal/memory"
 )
 
@@ -39,14 +40,19 @@ func TestLSPIntegration(t *testing.T) {
 
 	ws := newWorkspace(t, func(cfg *config.Config) {
 		fixture := harness.FixtureBinPath(t)
-		cfg.LanguageServers = map[string]config.LanguageServerConfig{
-			"mock": {
-				Command:      fixture,
-				Args:         []string{"mock-lsp"},
-				FileTypes:    []string{"go"},
-				RootMarkers:  []string{"go.mod"},
-				IdleMessages: 2,
-			},
+		if cfg.LanguageServers == nil {
+			cfg.LanguageServers = map[string]config.LanguageServerConfig{}
+		}
+		disabled := false
+		for name := range lsp.Registered() {
+			cfg.LanguageServers[name] = config.LanguageServerConfig{Enabled: &disabled}
+		}
+		cfg.LanguageServers["mock"] = config.LanguageServerConfig{
+			Command:      fixture,
+			Args:         []string{"mock-lsp"},
+			FileTypes:    []string{"go"},
+			RootMarkers:  []string{"go.mod"},
+			IdleMessages: 2,
 		}
 	})
 	out := runScenario(t, ws, fixtures.ModelLSP, "write the lsp probe")
