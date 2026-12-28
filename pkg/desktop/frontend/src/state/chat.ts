@@ -106,6 +106,7 @@ export interface SubagentRun {
   linkedTaskId?: string;
   items: ChatItem[];
   counter: number;
+  autoOpened?: boolean;
 }
 
 export interface PendingPermission {

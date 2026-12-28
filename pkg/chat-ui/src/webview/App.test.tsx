@@ -283,4 +283,99 @@ describe('chat-ui prompt history', () => {
 
     expect(postMessage).toHaveBeenCalledWith({ type: 'send', text: '/review fix this' });
   });
+
+  it('auto-opens a btw subagent transcript once and returns to main on back', () => {
+    const { container } = mount();
+    const btwState: ChatState = {
+      ...session(),
+      items: [
+        { kind: 'user', id: 'u1', text: 'main question', createdAt: 1 },
+        {
+          kind: 'subagent',
+          id: 'subagent-btw-1',
+          agentId: 'btw-1',
+          agentName: 'btw',
+          status: 'running',
+          task: 'side question',
+          createdAt: 2,
+        },
+        {
+          kind: 'assistant',
+          id: 'a-btw-1',
+          text: 'btw answer',
+          agentId: 'btw-1',
+          agentName: 'btw',
+          createdAt: 3,
+        },
+      ],
+    };
+
+    pushState(btwState, 'detailed');
+
+    expect(container.querySelector('.agent-view-bar')).not.toBeNull();
+    expect(container.querySelector('.agent-view-name')?.textContent).toBe('btw');
+    expect(container.querySelector('.messages')?.textContent).toContain('btw answer');
+    expect(container.querySelector('.messages')?.textContent).not.toContain('main question');
+
+    fireEvent.click(container.querySelector('.agent-back')!);
+
+    expect(container.querySelector('.agent-view-bar')).toBeNull();
+    expect(container.querySelector('.messages')?.textContent).toContain('main question');
+  });
+
+  it('does not auto-open the same btw subagent again on later updates', () => {
+    const { container } = mount();
+    const btwState: ChatState = {
+      ...session(),
+      items: [
+        { kind: 'user', id: 'u1', text: 'main question', createdAt: 1 },
+        {
+          kind: 'subagent',
+          id: 'subagent-btw-1',
+          agentId: 'btw-1',
+          agentName: 'btw',
+          status: 'running',
+          task: 'side question',
+          createdAt: 2,
+        },
+      ],
+    };
+    pushState(btwState, 'detailed');
+    expect(container.querySelector('.agent-view-bar')).not.toBeNull();
+
+    fireEvent.click(container.querySelector('.agent-back')!);
+    expect(container.querySelector('.agent-view-bar')).toBeNull();
+
+    pushState(
+      {
+        ...btwState,
+        items: btwState.items.map((item) =>
+          item.kind === 'subagent' ? { ...item, status: 'finished' } : item,
+        ),
+      },
+      'detailed',
+    );
+    expect(container.querySelector('.agent-view-bar')).toBeNull();
+
+    pushState(
+      {
+        ...btwState,
+        items: [
+          ...btwState.items,
+          {
+            kind: 'subagent',
+            id: 'subagent-btw-2',
+            agentId: 'btw-2',
+            agentName: 'btw',
+            status: 'running',
+            task: 'second side question',
+            createdAt: 4,
+          },
+        ],
+      },
+      'detailed',
+    );
+    expect(container.querySelector('.agent-view-bar')).not.toBeNull();
+    expect(container.querySelector('.agent-view-task')?.textContent).toBe('second side question');
+  });
 });

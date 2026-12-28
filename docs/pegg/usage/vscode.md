@@ -121,7 +121,7 @@ The sidebar chat supports:
 |---|---|
 | Attach files | `+` button, drag and drop, or paste an image |
 | Mention a file | Type `@` and pick from the fuzzy file list |
-| Run a skill or command | Type `/` and pick from the menu; built-in commands like `/rename` run without being sent to the agent |
+| Run a skill or command | Type `/` and pick from the menu; built-in commands like `/rename` and `/btw` (while working) run without being sent to the agent |
 | Voice input | Mic button |
 | Change mode | Mode chip: Auto, Plan, or Build |
 | Change model | Model chip |

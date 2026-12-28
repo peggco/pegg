@@ -171,6 +171,10 @@ compacted view plus everything said afterwards.
 | Delete | — | Settings → Session → Delete | **Pegg: Delete Session** | `DELETE /api/sessions/{id}` | `session/delete` |
 | Resume | `run --session` | Load session | `POST /api/run` | `session/resume` / `session/load` |
 
+Any chat client (TUI, desktop, VS Code, IntelliJ, CLI `run --chat`) can also
+rename the current session with the `/rename <new title>` slash command; it runs
+without sending a message or queueing anything.
+
 Deleting a session permanently removes its messages and usage from the store.
 
 ## Forking and reverting

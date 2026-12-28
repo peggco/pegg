@@ -74,11 +74,19 @@ func TestAppSlashPickerListsCommandsAboveSkills(t *testing.T) {
 	if len(items) < 2 {
 		t.Fatalf("picker items = %d, want commands and skills", len(items))
 	}
-	if items[0].Label != "rename" || items[0].Data != "command" {
-		t.Fatalf("first item = %+v, want rename command", items[0])
+	if items[0].Data != "command" {
+		t.Fatalf("first item = %+v, want a command", items[0])
 	}
 	renameIdx, goalIdx := -1, -1
+	firstSkillIdx := -1
 	for i, it := range items {
+		if it.Data == "command" {
+			if firstSkillIdx >= 0 {
+				t.Errorf("command %q at index %d appears after skill at index %d", it.Label, i, firstSkillIdx)
+			}
+		} else if firstSkillIdx < 0 {
+			firstSkillIdx = i
+		}
 		switch it.Label {
 		case "rename":
 			renameIdx = i

@@ -3,10 +3,13 @@ package acp
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/peggco/pegg/internal/agent"
 	"github.com/peggco/pegg/internal/builtin/commands"
 	"github.com/peggco/pegg/internal/command"
 	"github.com/peggco/pegg/internal/skill"
@@ -53,11 +56,11 @@ func TestAvailableCommandsOrderingAndMetadata(t *testing.T) {
 	}
 
 	list := availableCommands()
-	if len(list) == 0 || list[0].Name != "rename" {
-		t.Fatalf("available commands = %#v, want rename first", list)
+	if len(list) < 2 || list[0].Name != "btw" || list[1].Name != "rename" {
+		t.Fatalf("available commands = %#v, want builtin btw then rename first", list)
 	}
 
-	var rename *AvailableCommand
+	var btwCmd, rename *AvailableCommand
 	seenSkill := false
 	visibleSkillIndex := -1
 	shadowedCount := 0
@@ -71,6 +74,9 @@ func TestAvailableCommandsOrderingAndMetadata(t *testing.T) {
 		}
 		if item.Name == "rename" {
 			rename = item
+		}
+		if item.Name == "btw" {
+			btwCmd = item
 		}
 		if item.Name == "acp-visible-skill" {
 			visibleSkillIndex = i
@@ -87,6 +93,9 @@ func TestAvailableCommandsOrderingAndMetadata(t *testing.T) {
 	}
 	if rename == nil {
 		t.Fatal("rename command not listed")
+	}
+	if btwCmd == nil {
+		t.Fatal("btw command not listed")
 	}
 	if rename.Description != "Rename the current session" {
 		t.Fatalf("rename description = %q", rename.Description)
@@ -109,6 +118,27 @@ func TestAvailableCommandsOrderingAndMetadata(t *testing.T) {
 			t.Fatalf("rename meta[%q] = %#v, want %#v", k, got, want)
 		}
 	}
+	if btwCmd.Description != "Ask the running agent a side question without interrupting it" {
+		t.Fatalf("btw description = %q", btwCmd.Description)
+	}
+	if btwCmd.Input != nil {
+		t.Fatal("btw input should be nil")
+	}
+	wantBtwMeta := map[string]any{
+		"com.pegg/command":         true,
+		"com.pegg/source":          "builtin",
+		"com.pegg/requiresSession": true,
+		"com.pegg/allowIdle":       false,
+		"com.pegg/allowRunning":    true,
+	}
+	if len(btwCmd.Meta) != len(wantBtwMeta) {
+		t.Fatalf("btw meta = %#v, want keys %#v", btwCmd.Meta, wantBtwMeta)
+	}
+	for k, want := range wantBtwMeta {
+		if got := btwCmd.Meta[k]; got != want {
+			t.Fatalf("btw meta[%q] = %#v, want %#v", k, got, want)
+		}
+	}
 	if visibleSkillIndex <= 0 {
 		t.Fatalf("visible skill index = %d, want after commands", visibleSkillIndex)
 	}
@@ -124,8 +154,12 @@ func TestCommandsListHandler(t *testing.T) {
 	if !ok {
 		t.Fatalf("unexpected result type %T", raw)
 	}
-	if len(res.Commands) == 0 || res.Commands[0].Name != "rename" {
-		t.Fatalf("commands = %#v, want rename", res.Commands)
+	names := make(map[string]bool, len(res.Commands))
+	for _, item := range res.Commands {
+		names[item.Name] = true
+	}
+	if !names["rename"] || !names["btw"] {
+		t.Fatalf("commands = %#v, want rename and btw", res.Commands)
 	}
 }
 
@@ -265,6 +299,180 @@ func TestCommandRenameWhilePromptActive(t *testing.T) {
 	}
 	if got := prov.userTexts(); len(got) != 1 || got[0] != "hello" {
 		t.Fatalf("provider user texts = %#v, want [hello]", got)
+	}
+}
+
+func TestCommandBtwIdleRejected(t *testing.T) {
+	resetCommandsWithBuiltins(t)
+	prov := &queueProvider{}
+	srv, _, mgr := newQueueTestServer(t, prov)
+
+	raw, err := srv.handleSessionNew(context.Background(), toJSON(t, SessionNewParams{Cwd: t.TempDir()}))
+	if err != nil {
+		t.Fatalf("session/new: %v", err)
+	}
+	newResult := raw.(SessionNewResult)
+	acpID := string(newResult.SessionId)
+	peggID := peggSessionID(newResult)
+
+	res, err := srv.handleCommand(context.Background(), toJSON(t, commandParams{
+		SessionId: acpID,
+		Name:      "btw",
+		Args:      "what is the status?",
+	}))
+	if res != nil {
+		t.Fatalf("expected nil result, got %#v", res)
+	}
+	rpcErr, ok := err.(*RPCError)
+	if !ok {
+		t.Fatalf("error = %T %v, want *RPCError", err, err)
+	}
+	if rpcErr.Code != ErrCodeInvalidParams {
+		t.Fatalf("code = %d, want %d (%v)", rpcErr.Code, ErrCodeInvalidParams, rpcErr)
+	}
+	if !strings.Contains(rpcErr.Message, "only available while the agent is running") {
+		t.Fatalf("message = %q, want not-running error", rpcErr.Message)
+	}
+
+	msgs, err := mgr.Messages(peggID)
+	if err != nil {
+		t.Fatalf("messages: %v", err)
+	}
+	if len(msgs) != 0 {
+		t.Fatalf("messages = %#v, want none", msgs)
+	}
+	queue, err := mgr.Queue(peggID)
+	if err != nil {
+		t.Fatalf("queue: %v", err)
+	}
+	if len(queue) != 0 {
+		t.Fatalf("queue = %#v, want none", queue)
+	}
+	if got := prov.userTexts(); len(got) != 0 {
+		t.Fatalf("provider calls = %#v, want none", got)
+	}
+}
+
+func TestCommandBtwWhilePromptActive(t *testing.T) {
+	resetCommandsWithBuiltins(t)
+	parentStarted := make(chan struct{})
+	parentRelease := make(chan struct{})
+	var releaseOnce sync.Once
+	releaseParent := func() { releaseOnce.Do(func() { close(parentRelease) }) }
+	defer releaseParent()
+	sideStarted := make(chan struct{})
+	prov := &queueProvider{scripts: []queueScript{
+		{
+			text:    "parent answer",
+			onStart: func() { close(parentStarted) },
+			release: parentRelease,
+		},
+		{
+			text:    "side answer",
+			onStart: func() { close(sideStarted) },
+		},
+	}}
+	srv, _, mgr := newQueueTestServer(t, prov)
+
+	finished := make(chan agent.AgentFinished, 8)
+	handler := func(ev agent.AgentFinished) { finished <- ev }
+	if err := srv.bus.Subscribe(agent.TopicAgentFinished, handler); err != nil {
+		t.Fatalf("subscribe finished: %v", err)
+	}
+	t.Cleanup(func() { _ = srv.bus.Unsubscribe(agent.TopicAgentFinished, handler) })
+
+	raw, err := srv.handleSessionNew(context.Background(), toJSON(t, SessionNewParams{Cwd: t.TempDir()}))
+	if err != nil {
+		t.Fatalf("session/new: %v", err)
+	}
+	newResult := raw.(SessionNewResult)
+	acpID := newResult.SessionId
+	peggID := peggSessionID(newResult)
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := srv.handleSessionPrompt(context.Background(), toJSON(t, SessionPromptParams{
+			SessionId: acpID,
+			Prompt:    []ContentBlock{{Type: "text", Text: "hello"}},
+		}), "req-1")
+		done <- err
+	}()
+
+	select {
+	case <-parentStarted:
+	case <-time.After(3 * time.Second):
+		releaseParent()
+		t.Fatal("parent prompt did not start")
+	}
+
+	res, err := srv.handleCommand(context.Background(), toJSON(t, commandParams{
+		SessionId: string(acpID),
+		Name:      "btw",
+		Args:      "what is the status?",
+	}))
+	if err != nil {
+		releaseParent()
+		t.Fatalf("btw while active: %v", err)
+	}
+	out := res.(commandResult)
+	if out.AgentID == "" {
+		releaseParent()
+		t.Fatal("btw did not return a side agent id")
+	}
+
+	select {
+	case <-sideStarted:
+	case <-time.After(3 * time.Second):
+		releaseParent()
+		t.Fatal("side agent did not start")
+	}
+
+	sideDone := false
+	deadline := time.After(3 * time.Second)
+	for !sideDone {
+		select {
+		case ev := <-finished:
+			if ev.AgentID == out.AgentID {
+				sideDone = true
+			}
+		case <-deadline:
+			releaseParent()
+			t.Fatal("side agent did not finish")
+		}
+	}
+
+	releaseParent()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("parent prompt: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("parent prompt did not finish")
+	}
+
+	msgs, err := mgr.Messages(peggID)
+	if err != nil {
+		t.Fatalf("parent messages: %v", err)
+	}
+	if len(msgs) != 2 {
+		t.Fatalf("parent messages = %d, want 2 (hello user + parent answer)", len(msgs))
+	}
+	for _, m := range msgs {
+		text := fmt.Sprint(m.Content)
+		if strings.Contains(text, "what is the status?") || strings.Contains(text, "side answer") {
+			t.Fatalf("parent message contains btw content: %q", text)
+		}
+	}
+	foundSideQuestion := false
+	for _, text := range prov.userTexts() {
+		if strings.Contains(text, "what is the status?") {
+			foundSideQuestion = true
+			break
+		}
+	}
+	if !foundSideQuestion {
+		t.Fatalf("provider did not receive side question, user texts = %#v", prov.userTexts())
 	}
 }
 
