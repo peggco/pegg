@@ -245,4 +245,47 @@ describe('chat state', () => {
     expect(state.commands).toHaveLength(1);
     expect(state.commands[0]._meta).toEqual(meta);
   });
+
+  it('applies a replayed btw history sequence as a card and agent-scoped transcript', () => {
+    const replayMeta = {
+      'com.pegg/agentId': 'btw-1',
+      'com.pegg/agentName': 'btw',
+      'com.pegg/taskName': 'btw',
+      'com.pegg/historyReplay': true,
+    };
+    let state = applyUpdate(initialState(), {
+      sessionUpdate: 'subagent',
+      status: 'running',
+      title: 'Why is the sky blue?',
+      _meta: replayMeta,
+    });
+    state = applyUpdate(state, {
+      sessionUpdate: 'agent_message_chunk',
+      messageId: 'btw-message-1',
+      content: { type: 'text', text: 'Rayleigh scattering.' },
+      _meta: replayMeta,
+    });
+    state = applyUpdate(state, {
+      sessionUpdate: 'subagent',
+      status: 'finished',
+      title: 'Why is the sky blue?',
+      rawOutput: 'Rayleigh scattering.',
+      _meta: replayMeta,
+    });
+
+    const cards = state.items.filter((item) => item.kind === 'subagent');
+    expect(cards).toHaveLength(1);
+    expect(cards[0]).toMatchObject({
+      agentId: 'btw-1',
+      agentName: 'btw',
+      status: 'finished',
+      task: 'Why is the sky blue?',
+      output: 'Rayleigh scattering.',
+      historyReplay: true,
+    });
+    const answer = state.items.find(
+      (item) => item.kind === 'assistant' && item.agentId === 'btw-1',
+    );
+    expect(answer).toMatchObject({ kind: 'assistant', text: 'Rayleigh scattering.' });
+  });
 });

@@ -648,6 +648,55 @@ class ChatStateOpsTest {
         assertEquals("warn", notice.level)
     }
 
+    @Test
+    fun `replays btw subagent history with agent-scoped transcript and history flag`() {
+        val replayMeta = meta(
+            "com.pegg/agentId" to JsonPrimitive("btw-1"),
+            "com.pegg/agentName" to JsonPrimitive("btw"),
+            "com.pegg/taskName" to JsonPrimitive("btw"),
+            "com.pegg/historyReplay" to JsonPrimitive(true),
+        )
+        var state = ChatStateOps.applyUpdate(ChatStateOps.initialState(), update("subagent") {
+            copy(
+                status = "running",
+                title = "Why is the sky blue?",
+                meta = replayMeta,
+            )
+        })
+        state = ChatStateOps.applyUpdate(state, update("agent_message_chunk") {
+            copy(
+                messageId = "btw-message-1",
+                content = text("Rayleigh scattering."),
+                meta = meta(
+                    "com.pegg/agentId" to JsonPrimitive("btw-1"),
+                    "com.pegg/agentName" to JsonPrimitive("btw"),
+                ),
+            )
+        })
+        state = ChatStateOps.applyUpdate(state, update("subagent") {
+            copy(
+                status = "finished",
+                title = "Why is the sky blue?",
+                rawOutput = JsonPrimitive("Rayleigh scattering."),
+                meta = meta(
+                    "com.pegg/agentId" to JsonPrimitive("btw-1"),
+                    "com.pegg/agentName" to JsonPrimitive("btw"),
+                    "com.pegg/taskName" to JsonPrimitive("btw"),
+                ),
+            )
+        })
+
+        val card = state.items.filterIsInstance<ChatItem.Subagent>().single()
+        assertTrue(card.historyReplay)
+        assertEquals("finished", card.status)
+        assertEquals("Why is the sky blue?", card.task)
+        assertEquals("Rayleigh scattering.", card.output)
+        assertEquals("btw-1", card.agentId)
+        val answer = state.items.filterIsInstance<ChatItem.Assistant>().single()
+        assertEquals("btw-1", answer.agentId)
+        assertEquals("Rayleigh scattering.", answer.text)
+    }
+
     private fun ChatItem.kindName(): String = when (this) {
         is ChatItem.User -> "user"
         is ChatItem.Assistant -> "assistant"

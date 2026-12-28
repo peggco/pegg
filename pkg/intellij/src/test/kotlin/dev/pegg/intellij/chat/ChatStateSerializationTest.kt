@@ -125,4 +125,26 @@ class ChatStateSerializationTest {
         assertEquals("true", meta["com.pegg/command"]?.jsonPrimitive?.content)
         assertEquals("builtin", meta["com.pegg/source"]?.jsonPrimitive?.content)
     }
+
+    @Test
+    fun `serializes btw history replay flag on subagent cards`() {
+        val state = ChatState(
+            items = mutableListOf(
+                ChatItem.Subagent(
+                    id = "subagent-btw-1",
+                    agentId = "btw-1",
+                    agentName = "btw",
+                    status = "finished",
+                    task = "Why is the sky blue?",
+                    output = "Rayleigh scattering.",
+                    createdAt = 1,
+                    historyReplay = true,
+                ),
+            ),
+        )
+        val json = ACP_JSON.encodeToString(ChatState.serializer(), state)
+        val obj = ACP_JSON.parseToJsonElement(json).jsonObject
+        val item = obj["items"]?.jsonArray?.single()?.jsonObject ?: error("missing item")
+        assertEquals("true", item["historyReplay"]?.jsonPrimitive?.content)
+    }
 }

@@ -196,7 +196,9 @@ replayable.
 
 The `/btw` slash command uses the same child-session mechanism for side
 questions asked while a run is active, with `parent_id` pointing at the parent
-session and `is_subagent = 1`. See [Commands](commands.md#btw).
+session, `is_subagent = 1`, and `is_btw = 1`. On session reload, btw children
+are restored as read-only history cards whose transcripts are not added to the
+parent session's model context. See [Commands](commands.md#btw).
 
 ## `/batch` orchestration
 

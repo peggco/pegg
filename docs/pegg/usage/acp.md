@@ -341,7 +341,11 @@ enter session history or the prompt queue. If a client sends a registered
 command through `session/prompt` anyway, the server intercepts it, runs the
 command, and returns without starting an agent turn. `/btw` starts a side agent
 and returns its `agentId`; the answer streams through the normal `subagent` and
-chunk updates.
+chunk updates as tokens arrive (not only on the final message). When
+`session/load` replays history, persisted btw child sessions are emitted as
+synthetic `subagent` and child-agent chunk updates carrying
+`_meta["com.pegg/historyReplay"] = true`; clients render them as history cards
+without auto-opening the btw transcript.
 
 ### Message queue
 

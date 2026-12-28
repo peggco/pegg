@@ -17,9 +17,86 @@ type subagentEdit struct {
 }
 
 type subagentStreamState struct {
-	mu      sync.Mutex
-	edits   map[string]subagentEdit
-	partial map[string]*strings.Builder
+	mu         sync.Mutex
+	edits      map[string]subagentEdit
+	partial    map[string]*strings.Builder
+	textIDs    map[string]string
+	thoughtIDs map[string]string
+	callAgents map[string]string
+}
+
+func (st *subagentStreamState) textID(agentID string) string {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.textIDs == nil {
+		st.textIDs = make(map[string]string)
+	}
+	id := st.textIDs[agentID]
+	if id == "" {
+		id = uuid.NewString()
+		st.textIDs[agentID] = id
+	}
+	return id
+}
+
+func (st *subagentStreamState) thoughtID(agentID string) string {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.thoughtIDs == nil {
+		st.thoughtIDs = make(map[string]string)
+	}
+	id := st.thoughtIDs[agentID]
+	if id == "" {
+		id = "thought-" + uuid.NewString()
+		st.thoughtIDs[agentID] = id
+	}
+	return id
+}
+
+func (st *subagentStreamState) takeText(agentID string) bool {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	_, ok := st.textIDs[agentID]
+	delete(st.textIDs, agentID)
+	return ok
+}
+
+func (st *subagentStreamState) takeThought(agentID string) bool {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	_, ok := st.thoughtIDs[agentID]
+	delete(st.thoughtIDs, agentID)
+	return ok
+}
+
+func (st *subagentStreamState) bindCall(agentID, callID string) {
+	if agentID == "" || callID == "" {
+		return
+	}
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.callAgents == nil {
+		st.callAgents = make(map[string]string)
+	}
+	st.callAgents[callID] = agentID
+}
+
+func (st *subagentStreamState) resetAgent(agentID string) {
+	if agentID == "" {
+		return
+	}
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	delete(st.textIDs, agentID)
+	delete(st.thoughtIDs, agentID)
+	for callID, owner := range st.callAgents {
+		if owner != agentID {
+			continue
+		}
+		delete(st.partial, callID)
+		delete(st.edits, callID)
+		delete(st.callAgents, callID)
+	}
 }
 
 func (st *subagentStreamState) appendOutput(callID, chunk string) string {
@@ -40,6 +117,7 @@ func (st *subagentStreamState) appendOutput(callID, chunk string) string {
 func (st *subagentStreamState) clearOutput(callID string) {
 	st.mu.Lock()
 	delete(st.partial, callID)
+	delete(st.callAgents, callID)
 	st.mu.Unlock()
 }
 
@@ -71,11 +149,42 @@ func (s *Server) subscribeSubagentStream() {
 	if s.bus == nil {
 		return
 	}
-	s.subStreams = &subagentStreamState{edits: make(map[string]subagentEdit), partial: make(map[string]*strings.Builder)}
+	s.subStreams = &subagentStreamState{
+		edits:      make(map[string]subagentEdit),
+		partial:    make(map[string]*strings.Builder),
+		textIDs:    make(map[string]string),
+		thoughtIDs: make(map[string]string),
+		callAgents: make(map[string]string),
+	}
+	_ = s.bus.Subscribe(agent.TopicAgentToken, s.handleSubagentToken)
 	_ = s.bus.Subscribe(agent.TopicAgentMessage, s.handleSubagentMessage)
 	_ = s.bus.Subscribe(agent.TopicAgentToolCall, s.handleSubagentToolCall)
 	_ = s.bus.Subscribe(agent.TopicAgentToolOutput, s.handleSubagentToolOutput)
 	_ = s.bus.Subscribe(agent.TopicAgentToolResult, s.handleSubagentToolResult)
+}
+
+func (s *Server) handleSubagentToken(ev agent.AgentToken) {
+	acpSess, ok := s.subagentSession(ev.AgentID)
+	if !ok || s.subStreams == nil {
+		return
+	}
+	meta := Meta{"com.pegg/agentId": ev.AgentID, "com.pegg/agentName": ev.AgentName}
+	if ev.Reasoning != "" {
+		s.notify(acpSess.ID, SessionUpdate{
+			SessionUpdate: "agent_thought_chunk",
+			MessageID:     MessageId(s.subStreams.thoughtID(ev.AgentID)),
+			Content:       &ContentBlock{Type: "text", Text: ev.Reasoning},
+			Meta:          meta,
+		})
+	}
+	if ev.Content != "" {
+		s.notify(acpSess.ID, SessionUpdate{
+			SessionUpdate: "agent_message_chunk",
+			MessageID:     MessageId(s.subStreams.textID(ev.AgentID)),
+			Content:       &ContentBlock{Type: "text", Text: ev.Content},
+			Meta:          meta,
+		})
+	}
 }
 
 func (s *Server) handleSubagentMessage(ev agent.AgentMessage) {
@@ -84,8 +193,10 @@ func (s *Server) handleSubagentMessage(ev agent.AgentMessage) {
 		return
 	}
 	meta := Meta{"com.pegg/agentId": ev.AgentID, "com.pegg/agentName": ev.AgentName}
+	textStreamed := s.subStreams != nil && s.subStreams.takeText(ev.AgentID)
+	thoughtStreamed := s.subStreams != nil && s.subStreams.takeThought(ev.AgentID)
 	msg := ev.Message
-	if reasoning, ok := msg.Reasoning.(string); ok && strings.TrimSpace(reasoning) != "" {
+	if reasoning, ok := msg.Reasoning.(string); ok && strings.TrimSpace(reasoning) != "" && !thoughtStreamed {
 		s.notify(acpSess.ID, SessionUpdate{
 			SessionUpdate: "agent_thought_chunk",
 			MessageID:     MessageId("thought-" + uuid.NewString()),
@@ -94,7 +205,7 @@ func (s *Server) handleSubagentMessage(ev agent.AgentMessage) {
 		})
 	}
 	text := llm.MessageText(msg)
-	if strings.TrimSpace(text) == "" {
+	if strings.TrimSpace(text) == "" || textStreamed {
 		return
 	}
 	s.notify(acpSess.ID, SessionUpdate{
@@ -112,6 +223,9 @@ func (s *Server) handleSubagentToolCall(ev agent.AgentToolCall) {
 	}
 	call := ev.Call
 	args := parseArgs(call.Function.Arguments)
+	if s.subStreams != nil {
+		s.subStreams.bindCall(ev.AgentID, call.ID)
+	}
 	if path, ok := toolPath(args); ok && isEditTool(call.Function.Name) && s.subStreams != nil {
 		s.subStreams.remember(call, absPath(acpSess.Cwd, path))
 	}
@@ -133,6 +247,7 @@ func (s *Server) handleSubagentToolOutput(ev agent.AgentToolOutput) {
 	if !ok || ev.CallID == "" || ev.Chunk == "" || s.subStreams == nil {
 		return
 	}
+	s.subStreams.bindCall(ev.AgentID, ev.CallID)
 	raw := truncate(s.subStreams.appendOutput(ev.CallID, ev.Chunk), 128*1024)
 	s.notify(acpSess.ID, SessionUpdate{
 		SessionUpdate: "tool_call_update",

@@ -124,6 +124,186 @@ type subagentTestError struct{}
 
 func (e *subagentTestError) Error() string { return "subagent failed: boom" }
 
+type chunkUpdate struct {
+	SessionUpdate string
+	MessageID     string
+	Text          string
+	Meta          Meta
+}
+
+func collectChunkUpdates(t *testing.T, transport *bufferTransport) []chunkUpdate {
+	t.Helper()
+	transport.mu.Lock()
+	defer transport.mu.Unlock()
+	out := make([]chunkUpdate, 0, len(transport.sends))
+	for _, raw := range transport.sends {
+		var envelope struct {
+			Params struct {
+				Update struct {
+					SessionUpdate string `json:"sessionUpdate"`
+					MessageID     string `json:"messageId"`
+					Content       *struct {
+						Text string `json:"text"`
+					} `json:"content"`
+					Meta Meta `json:"_meta"`
+				} `json:"update"`
+			} `json:"params"`
+		}
+		if err := json.Unmarshal([]byte(raw), &envelope); err != nil {
+			t.Fatalf("decode notification: %v", err)
+		}
+		u := envelope.Params.Update
+		if u.SessionUpdate != "agent_message_chunk" && u.SessionUpdate != "agent_thought_chunk" {
+			continue
+		}
+		chunk := chunkUpdate{
+			SessionUpdate: u.SessionUpdate,
+			MessageID:     u.MessageID,
+			Meta:          u.Meta,
+		}
+		if u.Content != nil {
+			chunk.Text = u.Content.Text
+		}
+		out = append(out, chunk)
+	}
+	return out
+}
+
+func TestSubagentStreamForwardsTokens(t *testing.T) {
+	srv := newTestServer(t)
+	transport := newBufferTransport()
+	srv.transport = transport
+
+	orch, err := srv.newAgentFn()
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.addSession(&ACPSession{ID: "acp-1", Agent: orch, Cwd: "/tmp", PeggSessionID: "pegg-1"})
+	srv.bus.Publish(agent.TopicAgentStarted, agent.AgentStarted{
+		AgentID: "sub-1", AgentName: "explorer", ParentAgentID: orch.ID,
+	})
+
+	srv.bus.Publish(agent.TopicAgentToken, agent.AgentToken{
+		AgentID: orch.ID, AgentName: "orchestrator", Content: "main token",
+	})
+	srv.bus.Publish(agent.TopicAgentToken, agent.AgentToken{
+		AgentID: "sub-1", AgentName: "explorer", Reasoning: "plan ",
+	})
+	srv.bus.Publish(agent.TopicAgentToken, agent.AgentToken{
+		AgentID: "sub-1", AgentName: "explorer", Reasoning: "more",
+	})
+	srv.bus.Publish(agent.TopicAgentToken, agent.AgentToken{
+		AgentID: "sub-1", AgentName: "explorer", Content: "Hel",
+	})
+	srv.bus.Publish(agent.TopicAgentToken, agent.AgentToken{
+		AgentID: "sub-1", AgentName: "explorer", Content: "lo ",
+	})
+	srv.bus.Publish(agent.TopicAgentToken, agent.AgentToken{
+		AgentID: "sub-1", AgentName: "explorer", Content: "world",
+	})
+	srv.bus.Publish(agent.TopicAgentMessage, agent.AgentMessage{
+		AgentID:   "sub-1",
+		AgentName: "explorer",
+		Message: llm.Message{
+			Role:      llm.RoleAssistant,
+			Content:   "Hello world",
+			Reasoning: "plan more",
+		},
+	})
+
+	chunks := collectChunkUpdates(t, transport)
+	var thoughts, texts []chunkUpdate
+	for _, chunk := range chunks {
+		agentID, _ := chunk.Meta["com.pegg/agentId"].(string)
+		if agentID == orch.ID {
+			t.Fatalf("main agent token must not be forwarded: %+v", chunk)
+		}
+		if agentID != "sub-1" {
+			continue
+		}
+		if name, _ := chunk.Meta["com.pegg/agentName"].(string); name != "explorer" {
+			t.Fatalf("chunk meta agentName = %q, want explorer", name)
+		}
+		switch chunk.SessionUpdate {
+		case "agent_thought_chunk":
+			thoughts = append(thoughts, chunk)
+		case "agent_message_chunk":
+			texts = append(texts, chunk)
+		}
+	}
+
+	if len(thoughts) != 2 {
+		t.Fatalf("thought chunks = %d, want 2: %+v", len(thoughts), thoughts)
+	}
+	if thoughts[0].MessageID == "" || thoughts[0].MessageID != thoughts[1].MessageID {
+		t.Fatalf("thought message ids = %q, %q", thoughts[0].MessageID, thoughts[1].MessageID)
+	}
+	if got := thoughts[0].Text + thoughts[1].Text; got != "plan more" {
+		t.Fatalf("thought text = %q, want plan more", got)
+	}
+
+	if len(texts) != 3 {
+		t.Fatalf("text chunks = %d, want 3: %+v", len(texts), texts)
+	}
+	if texts[0].MessageID == "" {
+		t.Fatal("text chunk missing message id")
+	}
+	for _, chunk := range texts[1:] {
+		if chunk.MessageID != texts[0].MessageID {
+			t.Fatalf("text message ids = %q, %q", texts[0].MessageID, chunk.MessageID)
+		}
+	}
+	if got := texts[0].Text + texts[1].Text + texts[2].Text; got != "Hello world" {
+		t.Fatalf("text = %q, want Hello world", got)
+	}
+}
+
+func TestSubagentStreamFallsBackToFinalMessage(t *testing.T) {
+	srv := newTestServer(t)
+	transport := newBufferTransport()
+	srv.transport = transport
+
+	orch, err := srv.newAgentFn()
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.addSession(&ACPSession{ID: "acp-1", Agent: orch, Cwd: "/tmp", PeggSessionID: "pegg-1"})
+	srv.bus.Publish(agent.TopicAgentStarted, agent.AgentStarted{
+		AgentID: "sub-1", AgentName: "explorer", ParentAgentID: orch.ID,
+	})
+	srv.bus.Publish(agent.TopicAgentMessage, agent.AgentMessage{
+		AgentID:   "sub-1",
+		AgentName: "explorer",
+		Message: llm.Message{
+			Role:      llm.RoleAssistant,
+			Content:   "final answer",
+			Reasoning: "reason",
+		},
+	})
+
+	chunks := collectChunkUpdates(t, transport)
+	if len(chunks) != 2 {
+		t.Fatalf("chunks = %d, want 2: %+v", len(chunks), chunks)
+	}
+	if chunks[0].SessionUpdate != "agent_thought_chunk" || chunks[0].Text != "reason" {
+		t.Fatalf("thought chunk = %+v", chunks[0])
+	}
+	if chunks[1].SessionUpdate != "agent_message_chunk" || chunks[1].Text != "final answer" {
+		t.Fatalf("message chunk = %+v", chunks[1])
+	}
+	for _, chunk := range chunks {
+		if chunk.MessageID == "" {
+			t.Fatalf("missing message id: %+v", chunk)
+		}
+		if got, _ := chunk.Meta["com.pegg/agentId"].(string); got != "sub-1" {
+			t.Fatalf("agentId = %q, want sub-1", got)
+		}
+		if got, _ := chunk.Meta["com.pegg/agentName"].(string); got != "explorer" {
+			t.Fatalf("agentName = %q, want explorer", got)
+		}
+	}
+}
+
 func TestSubagentStreamIsForwarded(t *testing.T) {
 	srv := newTestServer(t)
 	transport := newBufferTransport()

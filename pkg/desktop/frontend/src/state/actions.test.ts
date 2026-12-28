@@ -502,6 +502,227 @@ describe('btw subagent auto-open', () => {
   });
 });
 
+describe('btw history replay', () => {
+  const replayMeta = (agentId: string) => ({
+    'com.pegg/agentId': agentId,
+    'com.pegg/agentName': 'btw',
+    'com.pegg/taskName': 'btw',
+    'com.pegg/historyReplay': true,
+  });
+
+  beforeEach(() => {
+    store.set({ subagentView: null });
+    seed({
+      acpId: 'acp-1',
+      peggId: 'pegg-1',
+      loading: true,
+      items: [],
+      subagents: {},
+    });
+  });
+
+  it('rehydrates a replayed /btw transcript without auto-opening', () => {
+    handleUpdates('acp-1', [
+      {
+        sessionUpdate: 'subagent',
+        _meta: replayMeta('btw-hist'),
+        status: 'running',
+        title: 'why is the sky blue?',
+      },
+      {
+        sessionUpdate: 'agent_message_chunk',
+        _meta: replayMeta('btw-hist'),
+        content: { type: 'text', text: 'Rayleigh' },
+      },
+      {
+        sessionUpdate: 'subagent',
+        _meta: replayMeta('btw-hist'),
+        status: 'finished',
+        title: 'why is the sky blue?',
+        rawOutput: 'Rayleigh scattering',
+      },
+    ]);
+
+    const chat = store.get().chat;
+    const cards = chat.items.filter(
+      (item) => item.kind === 'subagent' && item.agentId === 'btw-hist',
+    );
+    expect(cards).toHaveLength(1);
+    const run = chat.subagents['btw-hist'];
+    expect(run).toBeDefined();
+    expect(run.status).toBe('finished');
+    expect(run.output).toBe('Rayleigh scattering');
+    expect(run.items).toHaveLength(1);
+    expect(run.items[0]).toMatchObject({ kind: 'assistant', text: 'Rayleigh' });
+    expect(store.get().subagentView).toBeNull();
+
+    store.set({ subagentView: 'btw-hist' });
+    expect(store.get().subagentView).toBe('btw-hist');
+    closeSubagent();
+
+    handleUpdates('acp-1', [
+      {
+        sessionUpdate: 'agent_message_chunk',
+        _meta: { 'com.pegg/agentId': 'btw-hist', 'com.pegg/agentName': 'btw' },
+        content: { type: 'text', text: ' scattering' },
+      },
+    ]);
+
+    expect(store.get().chat.subagents['btw-hist'].items[0]).toMatchObject({
+      kind: 'assistant',
+      text: 'Rayleigh scattering',
+    });
+    expect(
+      store
+        .get()
+        .chat.items.filter(
+          (item) => item.kind === 'subagent' && item.agentId === 'btw-hist',
+        ),
+    ).toHaveLength(1);
+    expect(store.get().subagentView).toBeNull();
+  });
+
+  it('treats historyReplay as history even when the chat is not loading', () => {
+    seed({
+      acpId: 'acp-1',
+      peggId: 'pegg-1',
+      loading: false,
+      items: [],
+      subagents: {},
+    });
+
+    handleUpdates('acp-1', [
+      {
+        sessionUpdate: 'subagent',
+        _meta: replayMeta('btw-page'),
+        status: 'running',
+        title: 'older question',
+      },
+      {
+        sessionUpdate: 'agent_message_chunk',
+        _meta: replayMeta('btw-page'),
+        content: { type: 'text', text: 'older answer' },
+      },
+    ]);
+
+    const run = store.get().chat.subagents['btw-page'];
+    expect(run.items[0]).toMatchObject({
+      kind: 'assistant',
+      text: 'older answer',
+    });
+    expect(store.get().subagentView).toBeNull();
+  });
+
+  it('keeps a replayed btw card between historyLoad messages', () => {
+    seed({
+      acpId: 'acp-1',
+      peggId: 'pegg-1',
+      loading: false,
+      items: [],
+      subagents: {},
+    });
+    const loadMeta = (seq: number) => ({
+      'com.pegg/seq': seq,
+      'com.pegg/historyLoad': true,
+    });
+    const replayWithLoad = (agentId: string) => ({
+      ...replayMeta(agentId),
+      'com.pegg/historyLoad': true,
+    });
+    handleUpdates('acp-1', [
+      {
+        sessionUpdate: 'user_message_chunk',
+        content: { type: 'text', text: 'before' },
+        _meta: loadMeta(1),
+      },
+      {
+        sessionUpdate: 'subagent',
+        _meta: replayWithLoad('btw-mid'),
+        status: 'running',
+        title: 'mid question',
+      },
+      {
+        sessionUpdate: 'agent_message_chunk',
+        _meta: replayWithLoad('btw-mid'),
+        content: { type: 'text', text: 'mid answer' },
+      },
+      {
+        sessionUpdate: 'subagent',
+        _meta: replayWithLoad('btw-mid'),
+        status: 'finished',
+        title: 'mid question',
+        rawOutput: 'mid answer',
+      },
+      {
+        sessionUpdate: 'user_message_chunk',
+        content: { type: 'text', text: 'after' },
+        _meta: loadMeta(2),
+      },
+    ]);
+
+    const items = store.get().chat.items;
+    expect(items).toHaveLength(3);
+    expect(items[0]).toMatchObject({ kind: 'user', text: 'before' });
+    expect(items[1]).toMatchObject({ kind: 'subagent', agentId: 'btw-mid' });
+    expect(items[2]).toMatchObject({ kind: 'user', text: 'after' });
+    expect(store.get().subagentView).toBeNull();
+  });
+
+  it('preserves order when historyLoad and btw replay arrive in separate batches', () => {
+    seed({
+      acpId: 'acp-1',
+      peggId: 'pegg-1',
+      loading: false,
+      items: [],
+      subagents: {},
+    });
+    const loadMeta = (seq: number) => ({
+      'com.pegg/seq': seq,
+      'com.pegg/historyLoad': true,
+    });
+    handleUpdates('acp-1', [
+      {
+        sessionUpdate: 'user_message_chunk',
+        content: { type: 'text', text: 'before' },
+        _meta: loadMeta(1),
+      },
+    ]);
+    handleUpdates('acp-1', [
+      {
+        sessionUpdate: 'subagent',
+        _meta: { ...replayMeta('btw-split'), 'com.pegg/historyLoad': true },
+        status: 'running',
+        title: 'split question',
+      },
+      {
+        sessionUpdate: 'agent_message_chunk',
+        _meta: { ...replayMeta('btw-split'), 'com.pegg/historyLoad': true },
+        content: { type: 'text', text: 'split answer' },
+      },
+      {
+        sessionUpdate: 'subagent',
+        _meta: { ...replayMeta('btw-split'), 'com.pegg/historyLoad': true },
+        status: 'finished',
+        title: 'split question',
+        rawOutput: 'split answer',
+      },
+    ]);
+    handleUpdates('acp-1', [
+      {
+        sessionUpdate: 'user_message_chunk',
+        content: { type: 'text', text: 'after' },
+        _meta: loadMeta(2),
+      },
+    ]);
+
+    const items = store.get().chat.items;
+    expect(items).toHaveLength(3);
+    expect(items[0]).toMatchObject({ kind: 'user', text: 'before' });
+    expect(items[1]).toMatchObject({ kind: 'subagent', agentId: 'btw-split' });
+    expect(items[2]).toMatchObject({ kind: 'user', text: 'after' });
+  });
+});
+
 describe('catalog actions', () => {
   it('delegates search parameters to the bridge', async () => {
     searchCatalog.mockResolvedValue({ items: [], nextCursor: 2 });

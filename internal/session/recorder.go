@@ -67,6 +67,7 @@ type Recorder struct {
 const (
 	chunksPerCommit     = 10
 	maxPendingRunEvents = 100000
+	btwAgentName        = "btw"
 )
 
 type pendingMessage struct {
@@ -317,6 +318,7 @@ func (r *Recorder) handleStarted(e agent.AgentStarted) {
 			opts.ProjectDir = dir
 		}
 		opts.IsSubagent = subagent
+		opts.IsBtw = subagent && e.AgentName == btwAgentName
 		if subagent {
 			opts.ParentID = parentSessionID
 			parentTitle := r.sessionTitle(parentSessionID)

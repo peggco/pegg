@@ -207,6 +207,7 @@ data class SessionUpdate(
     val seq: Int? get() = metaInt(meta, "com.pegg/seq")
     val baseSeq: Int? get() = metaInt(meta, "com.pegg/baseSeq")
     val historyPage: Boolean get() = metaBool(meta, "com.pegg/historyPage") == true
+    val historyReplay: Boolean get() = metaBool(meta, "com.pegg/historyReplay") == true
     val attachments: List<AttachmentInfo>? get() = metaAttachments(meta)
     val metaError: String? get() = metaString(meta, "com.pegg/error")
     val runId: String? get() = metaString(meta, "com.pegg/runId")
@@ -657,6 +658,7 @@ sealed class ChatItem {
         val error: String? = null,
         val linkedTaskId: String? = null,
         override val createdAt: Long,
+        val historyReplay: Boolean = false,
     ) : ChatItem()
 
     @Serializable

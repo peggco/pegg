@@ -260,6 +260,7 @@ export function App() {
       if (item.kind !== 'subagent') continue;
       const name = (item.agentName ?? (item as { name?: string }).name ?? '').toLowerCase();
       if (name !== 'btw') continue;
+      if (item.historyReplay === true) continue;
       if (autoOpenedBtw.current.has(item.agentId)) continue;
       autoOpenedBtw.current.add(item.agentId);
       target = item;

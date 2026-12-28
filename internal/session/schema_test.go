@@ -28,6 +28,14 @@ func TestMigrateSchemaAddsMissingColumns(t *testing.T) {
 	assertHasColumns(t, db, "sessions", sessionColumns)
 	assertHasColumns(t, db, "session_messages", messageColumns)
 	assertHasColumns(t, db, "session_snapshots", snapshotColumns)
+
+	cols, err := tableColumns(db, "sessions")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cols["is_btw"] {
+		t.Fatal("sessions missing is_btw column after migration")
+	}
 }
 
 func assertHasColumns(t *testing.T, db *sql.DB, table string, want []columnDef) {

@@ -448,3 +448,103 @@ func TestSQLiteTouchUpdatesOnlyTimestamp(t *testing.T) {
 		t.Fatalf("updated_at = %v, want after %v", got.UpdatedAt, old)
 	}
 }
+
+func TestSQLiteStoreIsBtwRoundTripAndFilter(t *testing.T) {
+	s := newTestSQLiteStore(t)
+
+	btw := testSession("btw-1")
+	btw.IsSubagent = true
+	btw.IsBtw = true
+	if err := s.Create(btw); err != nil {
+		t.Fatal(err)
+	}
+	normal := testSession("normal-1")
+	normal.IsSubagent = true
+	if err := s.Create(normal); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := s.Get("btw-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.IsBtw {
+		t.Fatalf("IsBtw = false, want true")
+	}
+	gotNormal, err := s.Get("normal-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotNormal.IsBtw {
+		t.Fatalf("normal IsBtw = true, want false")
+	}
+
+	list, total, err := s.List(query.Query{
+		Filters: []query.Filter{{Column: "is_btw", Operator: query.OpEqual, Value: 1}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total != 1 || len(list) != 1 || list[0].ID != "btw-1" {
+		t.Fatalf("list = %+v, total = %d", list, total)
+	}
+
+	got.IsBtw = false
+	if err := s.Update(*got); err != nil {
+		t.Fatal(err)
+	}
+	updated, err := s.Get("btw-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.IsBtw {
+		t.Fatalf("IsBtw after update = true, want false")
+	}
+}
+
+func TestSQLiteStoreMigratesIsBtwColumn(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+
+	_, err = db.Exec("CREATE TABLE sessions (" +
+		"id TEXT PRIMARY KEY, title TEXT NOT NULL DEFAULT '', provider TEXT NOT NULL DEFAULT '', " +
+		"model TEXT NOT NULL DEFAULT '', reasoning_effort TEXT NOT NULL DEFAULT '', " +
+		"project_dir TEXT NOT NULL DEFAULT '', parent_id TEXT NOT NULL DEFAULT '', " +
+		"compaction_parent_id TEXT NOT NULL DEFAULT '', is_subagent INTEGER NOT NULL DEFAULT 0, " +
+		"created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL, usage TEXT NOT NULL DEFAULT '{}', " +
+		"mode TEXT NOT NULL DEFAULT '', archived_by_snapshot_id TEXT NOT NULL DEFAULT '')")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("INSERT INTO sessions (id, title, created_at, updated_at) VALUES ('old', 'old', ?, ?)", time.Now(), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+
+	s, err := newSQLiteStore(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, err := s.Get("old")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if old.IsBtw {
+		t.Fatalf("migrated old session IsBtw = true, want false")
+	}
+
+	btw := testSession("new-btw")
+	btw.IsBtw = true
+	if err := s.Create(btw); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Get("new-btw")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.IsBtw {
+		t.Fatalf("new-btw IsBtw = false, want true")
+	}
+}

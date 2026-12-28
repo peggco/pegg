@@ -9,6 +9,8 @@
   being sent as chat messages or added to the queue.
 - `/btw` side questions now automatically open the side agent's transcript when
   the side run starts, and **Back** returns to the main conversation.
+- `/btw` exchanges now reload in history as transcript cards, keeping each side
+  question and answer available after reopening a session.
 - Added deterministic `e2eTest` Gradle test task against the real Pegg binary
   and local mock LLM, covering the ACP client/controller prompt, tool,
   permission, cancel, and session flows.

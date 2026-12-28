@@ -247,7 +247,7 @@ func (s *Server) handleSessionLoad(ctx context.Context, params json.RawMessage) 
 
 	oldest, hasMore := 0, false
 	if page, o, more, err := s.historyPage(vs.ID, req.HistoryBefore, req.HistoryLimit); err == nil {
-		s.emitHistoryMessages(string(req.SessionId), req.Cwd, page, false)
+		s.emitHistoryWithBtw(string(req.SessionId), req.Cwd, vs.ID, page)
 		oldest, hasMore = o, more
 	}
 	acpSess := &ACPSession{
@@ -332,99 +332,239 @@ func historyToolContent(cwd string, call llm.ToolCall, args map[string]any) ([]T
 	return content, []ToolCallLocation{{Path: absPath(cwd, path)}}
 }
 
+type historyEmitOptions struct {
+	historyPage bool
+	historyLoad bool
+	includeSeq  bool
+	skipUser    bool
+	extra       Meta
+}
+
 func (s *Server) emitHistoryMessages(sessionID, cwd string, msgs []session.Message, historyPage bool) {
+	s.emitHistoryMessagesWithOptions(sessionID, cwd, msgs, historyEmitOptions{
+		historyPage: historyPage,
+		includeSeq:  true,
+	})
+}
+
+func buildHistoryMeta(opts historyEmitOptions, seq int) Meta {
+	m := Meta{}
+	if opts.includeSeq {
+		m["com.pegg/seq"] = seq
+	}
+	if opts.historyPage {
+		m["com.pegg/historyPage"] = true
+	}
+	if opts.historyLoad {
+		m["com.pegg/historyLoad"] = true
+	}
+	for k, v := range opts.extra {
+		m[k] = v
+	}
+	return m
+}
+
+func (s *Server) emitHistoryMessagesWithOptions(sessionID, cwd string, msgs []session.Message, opts historyEmitOptions) {
 	for _, msg := range msgs {
-		updateType := "agent_message_chunk"
-		if msg.Role == llm.RoleUser {
-			updateType = "user_message_chunk"
-		}
-		meta := Meta{"com.pegg/seq": msg.Seq}
-		if historyPage {
-			meta["com.pegg/historyPage"] = true
-		}
-		if msg.Reasoning != nil && msg.Role == llm.RoleAssistant {
-			if text, ok := msg.Reasoning.(string); ok && text != "" {
-				s.notify(sessionID, SessionUpdate{
-					SessionUpdate: "agent_thought_chunk",
-					MessageID:     MessageId("thought-" + msg.ID),
-					Content:       &ContentBlock{Type: "text", Text: text},
-					Meta:          meta,
-				})
-			}
-		}
-		if msg.Role == llm.RoleUser || msg.Role == llm.RoleAssistant {
-			content := extractContent(msg)
-			var atts []AttachmentInfo
-			if msg.Role == llm.RoleUser {
-				atts = attachmentInfos(session.AttachmentsOf(msg))
-			}
-			if content != nil || len(atts) > 0 {
-				if content == nil {
-					content = &ContentBlock{Type: "text"}
-				}
-				m := Meta{"com.pegg/seq": msg.Seq}
-				if historyPage {
-					m["com.pegg/historyPage"] = true
-				}
-				if len(atts) > 0 {
-					m["com.pegg/attachments"] = atts
-				}
-				s.notify(sessionID, SessionUpdate{
-					SessionUpdate: updateType,
-					MessageID:     MessageId(msg.ID),
-					Content:       content,
-					Meta:          m,
-				})
-			}
-		}
-		for _, call := range msg.ToolCalls {
-			callArgs := parseArgs(call.Function.Arguments)
-			content, locations := historyToolContent(cwd, call, callArgs)
-			if len(locations) == 0 {
-				locations = toolLocations(cwd, callArgs)
-			}
+		s.emitHistoryMessageWithOptions(sessionID, cwd, msg, opts)
+	}
+}
+
+func (s *Server) emitHistoryMessageWithOptions(sessionID, cwd string, msg session.Message, opts historyEmitOptions) {
+	if opts.skipUser && msg.Role == llm.RoleUser {
+		return
+	}
+	updateType := "agent_message_chunk"
+	if msg.Role == llm.RoleUser {
+		updateType = "user_message_chunk"
+	}
+	meta := buildHistoryMeta(opts, msg.Seq)
+	if msg.Reasoning != nil && msg.Role == llm.RoleAssistant {
+		if text, ok := msg.Reasoning.(string); ok && text != "" {
 			s.notify(sessionID, SessionUpdate{
-				SessionUpdate: "tool_call",
-				ToolCallID:    ToolCallId(call.ID),
-				Title:         toolTitle(call.Function.Name, callArgs),
-				Name:          call.Function.Name,
-				Kind:          toolKind(call.Function.Name),
-				Status:        string(ToolCallCompleted),
-				RawInput:      callArgs,
-				Locations:     locations,
-				Content:       content,
-				Meta:          meta,
+				SessionUpdate: "agent_thought_chunk",
+				MessageID:     MessageId("thought-" + msg.ID),
+				Content:       &ContentBlock{Type: "text", Text: text},
+				Meta:          buildHistoryMeta(opts, msg.Seq),
 			})
 		}
-		if msg.Role == llm.RoleTool && msg.ToolCallID != "" {
-			out := ""
-			if block := rawContent(msg); block != nil {
-				out = block.Text
+	}
+	if msg.Role == llm.RoleUser || msg.Role == llm.RoleAssistant {
+		content := extractContent(msg)
+		var atts []AttachmentInfo
+		if msg.Role == llm.RoleUser {
+			atts = attachmentInfos(session.AttachmentsOf(msg))
+		}
+		if content != nil || len(atts) > 0 {
+			if content == nil {
+				content = &ContentBlock{Type: "text"}
 			}
-			m := Meta{"com.pegg/seq": msg.Seq}
-			if historyPage {
-				m["com.pegg/historyPage"] = true
-			}
-			if atts := fileAttachments(session.AttachmentsOf(msg)); len(atts) > 0 {
+			m := buildHistoryMeta(opts, msg.Seq)
+			if len(atts) > 0 {
 				m["com.pegg/attachments"] = atts
 			}
-			status := ToolCallCompleted
-			if strings.HasPrefix(strings.TrimSpace(out), "Error: ") || strings.Contains(out, " failed: ") {
-				status = ToolCallFailed
-				m["com.pegg/error"] = out
-			}
-			if msg.Duration > 0 {
-				m["com.pegg/durationMs"] = msg.Duration.Milliseconds()
-			}
 			s.notify(sessionID, SessionUpdate{
-				SessionUpdate: "tool_call_update",
-				ToolCallID:    ToolCallId(msg.ToolCallID),
-				Status:        string(status),
-				RawOutput:     truncate(out, 64*1024),
+				SessionUpdate: updateType,
+				MessageID:     MessageId(msg.ID),
+				Content:       content,
 				Meta:          m,
 			})
 		}
 	}
+	for _, call := range msg.ToolCalls {
+		callArgs := parseArgs(call.Function.Arguments)
+		content, locations := historyToolContent(cwd, call, callArgs)
+		if len(locations) == 0 {
+			locations = toolLocations(cwd, callArgs)
+		}
+		s.notify(sessionID, SessionUpdate{
+			SessionUpdate: "tool_call",
+			ToolCallID:    ToolCallId(call.ID),
+			Title:         toolTitle(call.Function.Name, callArgs),
+			Name:          call.Function.Name,
+			Kind:          toolKind(call.Function.Name),
+			Status:        string(ToolCallCompleted),
+			RawInput:      callArgs,
+			Locations:     locations,
+			Content:       content,
+			Meta:          meta,
+		})
+	}
+	if msg.Role == llm.RoleTool && msg.ToolCallID != "" {
+		out := ""
+		if block := rawContent(msg); block != nil {
+			out = block.Text
+		}
+		m := buildHistoryMeta(opts, msg.Seq)
+		if atts := fileAttachments(session.AttachmentsOf(msg)); len(atts) > 0 {
+			m["com.pegg/attachments"] = atts
+		}
+		status := ToolCallCompleted
+		if strings.HasPrefix(strings.TrimSpace(out), "Error: ") || strings.Contains(out, " failed: ") {
+			status = ToolCallFailed
+			m["com.pegg/error"] = out
+		}
+		if msg.Duration > 0 {
+			m["com.pegg/durationMs"] = msg.Duration.Milliseconds()
+		}
+		s.notify(sessionID, SessionUpdate{
+			SessionUpdate: "tool_call_update",
+			ToolCallID:    ToolCallId(msg.ToolCallID),
+			Status:        string(status),
+			RawOutput:     truncate(out, 64*1024),
+			Meta:          m,
+		})
+	}
+}
+
+type btwHistoryEntry struct {
+	child    session.Session
+	msgs     []session.Message
+	question string
+	answer   string
+}
+
+func (s *Server) loadBtwHistoryEntries(parentSessionID string) []btwHistoryEntry {
+	if s.sessions == nil || parentSessionID == "" {
+		return nil
+	}
+	children, err := s.sessions.BtwChildren(parentSessionID)
+	if err != nil || len(children) == 0 {
+		return nil
+	}
+	entries := make([]btwHistoryEntry, 0, len(children))
+	for _, child := range children {
+		msgs, err := s.sessions.Messages(child.ID)
+		if err != nil || len(msgs) == 0 {
+			continue
+		}
+		question, answer := btwHistoryQuestionAnswer(msgs)
+		if question == "" && answer == "" {
+			continue
+		}
+		entries = append(entries, btwHistoryEntry{
+			child:    child,
+			msgs:     msgs,
+			question: question,
+			answer:   answer,
+		})
+	}
+	return entries
+}
+
+func (s *Server) emitBtwHistoryEntry(sessionID, cwd string, entry btwHistoryEntry) {
+	meta := Meta{
+		"com.pegg/agentId":       entry.child.ID,
+		"com.pegg/agentName":     "btw",
+		"com.pegg/taskName":      "btw",
+		"com.pegg/historyReplay": true,
+		"com.pegg/historyLoad":   true,
+	}
+	s.notifyPegg(sessionID, SessionUpdate{
+		SessionUpdate: "subagent",
+		Status:        "running",
+		Title:         entry.question,
+		Meta:          meta,
+	})
+	s.emitHistoryMessagesWithOptions(sessionID, cwd, entry.msgs, historyEmitOptions{
+		historyLoad: true,
+		skipUser:    true,
+		extra:       meta,
+	})
+	s.notifyPegg(sessionID, SessionUpdate{
+		SessionUpdate: "subagent",
+		Status:        "finished",
+		Title:         entry.question,
+		RawOutput:     truncate(entry.answer, 64*1024),
+		Meta:          meta,
+	})
+}
+
+func (s *Server) emitHistoryWithBtw(sessionID, cwd, parentSessionID string, msgs []session.Message) {
+	opts := historyEmitOptions{includeSeq: true, historyLoad: true}
+	entries := s.loadBtwHistoryEntries(parentSessionID)
+	idx := 0
+	for _, msg := range msgs {
+		if !msg.CreatedAt.IsZero() {
+			for idx < len(entries) && !entries[idx].child.CreatedAt.After(msg.CreatedAt) {
+				s.emitBtwHistoryEntry(sessionID, cwd, entries[idx])
+				idx++
+			}
+		}
+		s.emitHistoryMessageWithOptions(sessionID, cwd, msg, opts)
+	}
+	for ; idx < len(entries); idx++ {
+		s.emitBtwHistoryEntry(sessionID, cwd, entries[idx])
+	}
+}
+
+func btwHistoryQuestionAnswer(msgs []session.Message) (string, string) {
+	var question, answer string
+	for _, m := range msgs {
+		text := sessionMessageText(m)
+		if text == "" {
+			continue
+		}
+		switch m.Role {
+		case llm.RoleUser:
+			if question == "" {
+				question = text
+			}
+		case llm.RoleAssistant:
+			answer = text
+		}
+	}
+	return question, answer
+}
+
+func sessionMessageText(m session.Message) string {
+	converted := session.MessagesToLLM([]session.Message{m})
+	for _, msg := range converted {
+		if text := llm.MessageText(msg); strings.TrimSpace(text) != "" {
+			return text
+		}
+	}
+	return ""
 }
 
 func (s *Server) handleSessionHistory(ctx context.Context, params json.RawMessage) (any, error) {
