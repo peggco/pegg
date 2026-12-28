@@ -6,18 +6,30 @@ import (
 	"github.com/peggco/pegg/internal/tui/i18n"
 )
 
-func (a *App) onChangesReverted(res changejournal.Result) {
+func revertFiles(res changejournal.Result) []components.RevertFile {
 	files := make([]components.RevertFile, 0, len(res.Files))
+	byPath := make(map[string]int, len(res.Files))
 	for _, change := range res.Files {
 		if change.Status != changejournal.StatusRestored && change.Status != changejournal.StatusDeleted {
 			continue
 		}
+		if idx, ok := byPath[change.Path]; ok {
+			files[idx].Additions += change.Additions
+			files[idx].Deletions += change.Deletions
+			continue
+		}
+		byPath[change.Path] = len(files)
 		files = append(files, components.RevertFile{
 			Path:      change.Path,
 			Additions: change.Additions,
 			Deletions: change.Deletions,
 		})
 	}
+	return files
+}
+
+func (a *App) onChangesReverted(res changejournal.Result) {
+	files := revertFiles(res)
 	if len(files) == 0 {
 		a.postUI(func() {
 			a.chatMu.Lock()

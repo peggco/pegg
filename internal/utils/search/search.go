@@ -27,6 +27,12 @@ func Score(query, text string) int {
 	if query == "" {
 		return 0
 	}
+	if score, matched, ok := scoreMatchASCII(query, text, nil); ok {
+		if !matched {
+			return -1
+		}
+		return score
+	}
 	m := findBestMatch(query, text)
 	if m == nil {
 		return -1
@@ -44,10 +50,29 @@ func Find(query string, items []string) []Match {
 	}
 	q := strings.ToLower(query)
 	result := make([]Match, 0, len(items))
+	var posBuf [64]int
+	var scratch []int
+	if len(q) <= len(posBuf) {
+		scratch = posBuf[:len(q)]
+	} else {
+		scratch = make([]int, len(q))
+	}
 	for _, item := range items {
-		if m := findBestMatch(q, item); m != nil {
-			result = append(result, *m)
+		positions := scratch
+		score, matched, ok := scoreMatchASCII(q, item, positions)
+		if !ok {
+			m := findBestMatch(q, item)
+			if m != nil {
+				result = append(result, *m)
+			}
+			continue
 		}
+		if !matched {
+			continue
+		}
+		mPositions := make([]int, len(positions))
+		copy(mPositions, positions)
+		result = append(result, Match{Score: score, Positions: mPositions})
 	}
 	sort.Slice(result, func(i, j int) bool {
 		return result[i].Score > result[j].Score
@@ -72,16 +97,23 @@ func Filter[T any](query string, items []T, getFields func(T) []string) []T {
 	for _, item := range items {
 		primary, secondary := -1, -1
 		for i, field := range getFields(item) {
-			m := findBestMatch(q, field)
-			if m == nil {
+			score, matched, ok := scoreMatchASCII(q, field, nil)
+			if !ok {
+				m := findBestMatch(q, field)
+				if m == nil {
+					continue
+				}
+				score, matched = m.Score, true
+			}
+			if !matched {
 				continue
 			}
 			if i == 0 {
-				if m.Score > primary {
-					primary = m.Score
+				if score > primary {
+					primary = score
 				}
-			} else if m.Score > secondary {
-				secondary = m.Score
+			} else if score > secondary {
+				secondary = score
 			}
 		}
 		switch {
@@ -103,6 +135,99 @@ func Filter[T any](query string, items []T, getFields func(T) []string) []T {
 		out[i] = e.item
 	}
 	return out
+}
+
+func scoreMatchASCII(query, text string, positions []int) (int, bool, bool) {
+	qLen := len(query)
+	if qLen == 0 {
+		return 0, true, true
+	}
+	for i := 0; i < qLen; i++ {
+		if query[i] >= 0x80 {
+			return 0, false, false
+		}
+	}
+	if qLen > len(text) {
+		return 0, false, true
+	}
+	score := 0
+	prevPos := -1
+	firstPos := -1
+	lastPos := -1
+	ti := 0
+	for qi := 0; qi < qLen; qi++ {
+		target := asciiLowerByte(query[qi])
+		found := false
+		for ti < len(text) {
+			c := text[ti]
+			if c >= 0x80 {
+				return 0, false, false
+			}
+			if asciiLowerByte(c) == target {
+				pos := ti
+				if qi == 0 {
+					firstPos = pos
+					score += scoreMatch + bonusFirstChar
+				} else {
+					score += scoreMatch + gapCost(prevPos, pos) + calculateCharBonusASCII(text, pos)
+				}
+				if positions != nil {
+					positions[qi] = pos
+				}
+				prevPos = pos
+				lastPos = pos
+				ti++
+				found = true
+				break
+			}
+			ti++
+		}
+		if !found {
+			return 0, false, true
+		}
+	}
+	if len(text) == qLen {
+		score += bonusExactMatch
+	} else if firstPos == 0 && lastPos < qLen {
+		score += bonusPrefixMatch
+	}
+	return score, true, true
+}
+
+func asciiLowerByte(c byte) byte {
+	if c >= 'A' && c <= 'Z' {
+		return c + ('a' - 'A')
+	}
+	return c
+}
+
+func isDelimiterByte(c byte) bool {
+	switch c {
+	case '-', '_', '/', '\\', '.', ' ', '\t':
+		return true
+	}
+	return false
+}
+
+func calculateCharBonusASCII(text string, pos int) int {
+	if pos == 0 {
+		return bonusFirstChar
+	}
+	prev := text[pos-1]
+	curr := text[pos]
+	if curr >= 'A' && curr <= 'Z' && prev >= 'a' && prev <= 'z' {
+		return bonusCamel
+	}
+	if isDelimiterByte(prev) {
+		return bonusBoundary
+	}
+	if pos >= 2 && isDelimiterByte(text[pos-2]) {
+		return bonusBoundary
+	}
+	if prev == curr {
+		return bonusConsecutive
+	}
+	return 0
 }
 
 func findBestMatch(query, text string) *Match {

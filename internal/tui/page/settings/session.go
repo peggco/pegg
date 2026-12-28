@@ -365,25 +365,21 @@ func (s *Settings) openSessionList() {
 	l := components.NewList(i18n.T("settings.session.load"))
 
 	var items []components.ListItem
-	sessions, _, err := s.deps.Sessions.List(query.Query{
-		Page: query.Page{Number: 1, Size: 200},
-		Sort: []query.Sort{{Column: "updated_at", Dir: query.Desc}},
-		Filters: []query.Filter{
-			session.MainSessionsFilter(),
-			{Column: "compaction_parent_id", Operator: query.OpEqual, Value: ""},
-		},
+	dir, dirErr := os.Getwd()
+	filters := []query.Filter{
+		session.MainSessionsFilter(),
+		{Column: "compaction_parent_id", Operator: query.OpEqual, Value: ""},
+	}
+	if dirErr == nil {
+		filters = append(filters, query.Filter{Column: "project_dir", Operator: query.OpEqual, Value: dir})
+	}
+	sessions, err := s.deps.Sessions.ListWithoutCount(query.Query{
+		Page:         query.Page{Number: 1, Size: 200},
+		Sort:         []query.Sort{{Column: "updated_at", Dir: query.Desc}},
+		Filters:      filters,
 		ExcludeEmpty: true,
 	})
 	if err == nil {
-		if dir, werr := os.Getwd(); werr == nil {
-			var filtered []session.Session
-			for _, sess := range sessions {
-				if sess.ProjectDir == dir {
-					filtered = append(filtered, sess)
-				}
-			}
-			sessions = filtered
-		}
 		sort.Slice(sessions, func(i, j int) bool { return sessions[i].UpdatedAt.After(sessions[j].UpdatedAt) })
 		for _, sess := range sessions {
 			items = append(items, components.ListItem{

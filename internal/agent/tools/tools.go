@@ -45,6 +45,12 @@ func SetDynamicReady(fn func(context.Context) error) {
 	dynamicReadyMu.Unlock()
 }
 
+func HasDynamicReady() bool {
+	dynamicReadyMu.RLock()
+	defer dynamicReadyMu.RUnlock()
+	return dynamicReady != nil
+}
+
 func WaitDynamicReady(ctx context.Context) error {
 	dynamicReadyMu.RLock()
 	fn := dynamicReady

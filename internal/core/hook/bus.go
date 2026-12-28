@@ -2,7 +2,7 @@ package hook
 
 import (
 	"context"
-	"encoding/json"
+	json "github.com/goccy/go-json"
 	"reflect"
 	"strings"
 	"sync/atomic"

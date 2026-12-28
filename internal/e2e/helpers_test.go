@@ -53,7 +53,7 @@ func seedLLMCache(t *testing.T, ws *harness.Workspace) {
 		t.Fatalf("create config dir: %v", err)
 	}
 	dbPath := filepath.Join(dir, "cache.db")
-	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(dbPath)+"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)")
+	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(dbPath)+"?_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=busy_timeout(5000)")
 	if err != nil {
 		t.Fatalf("open cache db: %v", err)
 	}

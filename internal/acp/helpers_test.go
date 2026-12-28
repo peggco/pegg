@@ -42,6 +42,15 @@ func (m *mockStore) Update(s session.Session) error {
 	return nil
 }
 
+func (m *mockStore) Touch(id string, at time.Time) error {
+	s, ok := m.sessions[id]
+	if !ok {
+		return session.ErrNotFound
+	}
+	s.UpdatedAt = at
+	return nil
+}
+
 func (m *mockStore) Get(id string) (*session.Session, error) {
 	s, ok := m.sessions[id]
 	if !ok {

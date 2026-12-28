@@ -47,6 +47,7 @@ type diagEntry struct {
 	seq        int
 	docVersion int
 	diags      []diagnostic.Diagnostic
+	valid      bool
 }
 
 func NewManager(fs *vfs.VFS, log *logger.Logger) *Manager {
@@ -217,8 +218,13 @@ func (m *Manager) registerHooks() {
 		content += "</file_diagnostics>\n"
 		return content
 	})
-	m.fs.OnAfterWrite(func(path, content string) string {
+	m.fs.OnAfterWriteContext(func(ctx context.Context, path, content string) string {
 		m.touch(path)
+		if vfs.IsRestore(ctx) {
+			m.syncDocuments(path)
+			m.invalidateDiagnostics(path)
+			return content
+		}
 		diags := m.notifyDiagnostics(path)
 		if len(diags) == 0 {
 			return content
@@ -237,7 +243,22 @@ func (m *Manager) registerHooks() {
 }
 
 func (m *Manager) touch(path string) {
+	type configured struct {
+		name string
+		cfg  config.LanguageServerConfig
+	}
+	m.mu.Lock()
+	if len(m.cfg) == 0 {
+		m.mu.Unlock()
+		return
+	}
+	entries := make([]configured, 0, len(m.cfg))
 	for name, cfg := range m.cfg {
+		entries = append(entries, configured{name: name, cfg: cfg})
+	}
+	m.mu.Unlock()
+	for _, entry := range entries {
+		name, cfg := entry.name, entry.cfg
 		srv := m.lookup(name)
 		if srv != nil && srv.IsFailed() {
 			continue
@@ -393,6 +414,30 @@ func (m *Manager) openIfNeeded(srv *Server, path string) {
 	}
 }
 
+func (m *Manager) syncDocuments(path string) {
+	for _, srv := range m.snapshotServers() {
+		if !srv.Matches(path) || srv.IsFailed() || !srv.IsRunning() {
+			continue
+		}
+		item := m.buildTextDocument(path)
+		if item == nil {
+			continue
+		}
+		_, _ = srv.syncDocs(*item)
+	}
+}
+
+func (m *Manager) invalidateDiagnostics(path string) {
+	m.mu.Lock()
+	entry := m.diags[path]
+	entry.seq++
+	entry.docVersion = 0
+	entry.diags = nil
+	entry.valid = false
+	m.diags[path] = entry
+	m.mu.Unlock()
+}
+
 func (m *Manager) notifyDiagnostics(path string) []diagnostic.Diagnostic {
 	m.inflight.Add(1)
 	defer m.inflight.Add(-1)
@@ -443,9 +488,22 @@ func (m *Manager) waitServerRunning(srv *Server, deadline time.Time) {
 }
 
 func (m *Manager) readDiagnostics(path string) []diagnostic.Diagnostic {
+	m.mu.Lock()
+	if len(m.cfg) == 0 && len(m.servers) == 0 {
+		entry, ok := m.diags[path]
+		m.mu.Unlock()
+		if ok && entry.seq > 0 {
+			out := make([]diagnostic.Diagnostic, len(entry.diags))
+			copy(out, entry.diags)
+			return out
+		}
+		return nil
+	}
+	m.mu.Unlock()
+
 	m.inflight.Add(1)
 	defer m.inflight.Add(-1)
-	if m.diagSeq(path) > 0 {
+	if m.hasValidDiagnostics(path) {
 		return m.Diagnostics(path)
 	}
 
@@ -508,6 +566,7 @@ func (m *Manager) onDiagnostics(uri string, version int, diags []diagnostic.Diag
 	entry.seq++
 	entry.docVersion = version
 	entry.diags = diags
+	entry.valid = true
 	m.diags[path] = entry
 	m.mu.Unlock()
 }
@@ -538,6 +597,13 @@ func (m *Manager) diagSeq(path string) int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.diags[path].seq
+}
+
+func (m *Manager) hasValidDiagnostics(path string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	entry := m.diags[path]
+	return entry.seq > 0 && entry.valid
 }
 
 func (m *Manager) waitDiagnostics(path string, minTarget, beforeSeq int, deadline time.Time) []diagnostic.Diagnostic {

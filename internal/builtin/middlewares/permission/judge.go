@@ -2,9 +2,9 @@ package permission
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
+	json "github.com/goccy/go-json"
 	"strings"
 
 	"github.com/peggco/pegg/internal/agent"

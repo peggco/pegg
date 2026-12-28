@@ -140,7 +140,22 @@ go test -v ./internal/llm/...
 
 # Run tests with race detection
 go test -race ./...
+
+# Run benchmarks for all core packages
+make bench
+
+# Save benchmark results to benchmarks/
+make bench-save
 ```
+
+Benchmarks cover the VFS and file tools, agent runs (including 10 parallel
+tool calls and streaming), the middleware chain and built-in middlewares
+(loop detection, redaction, compaction, permission), LLM JSON encoding,
+SQLite session storage, message append, session list queries, the event/hook buses, skills,
+memory search/indexing, cache, config, LSP read hooks, fuzzy search, and
+changejournal recording, revert, snapshot revert, and undo.
+Use `BENCHTIME=200ms make bench` for a faster pass and
+`BENCH_PKGS=./internal/vfs make bench` to focus on one package.
 
 ### Writing Tests
 

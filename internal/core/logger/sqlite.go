@@ -2,8 +2,8 @@ package logger
 
 import (
 	"database/sql"
-	"encoding/json"
 	"fmt"
+	json "github.com/goccy/go-json"
 	"os"
 	"path/filepath"
 	"sync"
@@ -58,7 +58,7 @@ func NewSQLiteHandler(cfg config.LoggerConfig) (*SQLiteHandler, error) {
 
 func sqliteDSN(path string) string {
 	return "file:" + filepath.ToSlash(path) +
-		"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)"
+		"?_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=busy_timeout(5000)"
 }
 
 func newSQLiteHandler(db *sql.DB, maxLogCount int) (*SQLiteHandler, error) {

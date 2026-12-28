@@ -2,7 +2,7 @@
 
 package main
 
-import "encoding/json"
+import "github.com/goccy/go-json"
 
 const (
 	HookBootstrap    = "desktop.bootstrap"

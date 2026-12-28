@@ -100,6 +100,17 @@ func (s *JSONStore) Update(sess Session) error {
 	return s.persist(f)
 }
 
+func (s *JSONStore) Touch(id string, at time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f, err := s.load(id)
+	if err != nil {
+		return err
+	}
+	f.Session.UpdatedAt = at
+	return s.persist(f)
+}
+
 func (s *JSONStore) Get(id string) (*Session, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -209,6 +220,22 @@ func (s *JSONStore) UpdateMessage(m Message) error {
 		return s.persist(f)
 	}
 	return ErrMessageNotFound
+}
+
+func (s *JSONStore) LastMessageSeq(sessionID string) (int, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	f, err := s.load(sessionID)
+	if err != nil {
+		return 0, err
+	}
+	seq := 0
+	for _, m := range f.Messages {
+		if m.Seq > seq {
+			seq = m.Seq
+		}
+	}
+	return seq, nil
 }
 
 func (s *JSONStore) Messages(sessionID string) ([]Message, error) {
@@ -328,6 +355,25 @@ func (s *JSONStore) GetSnapshot(id string) (*Snapshot, error) {
 			if snap.ID == id {
 				return &snap, nil
 			}
+		}
+	}
+	return nil, ErrSnapshotNotFound
+}
+
+func (s *JSONStore) GetSessionSnapshot(sessionID, id string) (*Snapshot, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	f, err := s.load(sessionID)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, ErrSnapshotNotFound
+		}
+		return nil, err
+	}
+	for _, snap := range f.Snapshots {
+		if snap.ID == id {
+			cp := snap
+			return &cp, nil
 		}
 	}
 	return nil, ErrSnapshotNotFound

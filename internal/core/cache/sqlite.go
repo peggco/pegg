@@ -48,7 +48,7 @@ func NewSQLiteCache() (*SQLiteCache, error) {
 
 func cacheSQLiteDSN(path string) string {
 	return "file:" + filepath.ToSlash(path) +
-		"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)"
+		"?_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=busy_timeout(5000)"
 }
 
 func newSQLiteCache(db *sql.DB) (*SQLiteCache, error) {

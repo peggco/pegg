@@ -139,8 +139,8 @@ are produced for Linux, macOS, and Windows on both `amd64` and `arm64`.
     make run          # or run it immediately
     ```
 
-    Other useful targets: `make test`, `make lint`, `make fmt`, `make vet`,
-    `make clean`.
+    Other useful targets: `make test`, `make bench`, `make lint`, `make fmt`,
+    `make vet`, `make clean`.
 
 ## Verify
 
@@ -215,6 +215,12 @@ Run `pegg files` to print the resolved paths and whether each exists.
 | Project LSP config | `<project>/.lsp.json` |
 
 On Windows, `~` resolves to `%USERPROFILE%`.
+
+The SQLite databases (`logs.db`, `cache.db`, `sessions.db`) run in WAL mode with
+`synchronous(NORMAL)`: commits skip a per-write fsync, which makes session writes
+and message reverts dramatically faster on real disks. Application crashes do not
+lose committed data; on an OS crash or power loss, the most recent commits since
+the last checkpoint may be lost, though the database stays consistent.
 
 ## Uninstall
 

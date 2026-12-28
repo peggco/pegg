@@ -20,11 +20,13 @@ type snapshotFile struct {
 }
 
 type snapshotStore struct {
-	mu   sync.RWMutex
-	m    map[string]string
-	root string
-	path string
-	log  *logger.Logger
+	mu       sync.RWMutex
+	m        map[string]string
+	root     string
+	path     string
+	log      *logger.Logger
+	dirReady bool
+	dirty    bool
 }
 
 func newSnapshotStore(path, root string, log *logger.Logger) *snapshotStore {
@@ -50,18 +52,21 @@ func (s *snapshotStore) get(rel string) (string, bool) {
 func (s *snapshotStore) set(rel, hash string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if existing, ok := s.m[rel]; ok && existing == hash && !s.dirty {
+		return
+	}
 	s.m[rel] = hash
-	s.saveLocked()
+	s.dirty = s.saveLocked() != nil
 }
 
 func (s *snapshotStore) delete(rel string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, ok := s.m[rel]; !ok {
+	if _, ok := s.m[rel]; !ok && !s.dirty {
 		return
 	}
 	delete(s.m, rel)
-	s.saveLocked()
+	s.dirty = s.saveLocked() != nil
 }
 
 func (s *snapshotStore) load() {
@@ -85,28 +90,35 @@ func (s *snapshotStore) load() {
 	}
 }
 
-func (s *snapshotStore) saveLocked() {
+func (s *snapshotStore) saveLocked() error {
 	if s.path == "" {
-		return
+		return nil
 	}
-	data, err := json.MarshalIndent(snapshotFile{Root: s.root, Files: s.m}, "", "  ")
+	data, err := json.Marshal(snapshotFile{Root: s.root, Files: s.m})
 	if err != nil {
 		s.warn("vfs: marshal snapshot store: %v", err)
-		return
+		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(s.path), 0o755); err != nil {
-		s.warn("vfs: create snapshot dir: %v", err)
-		return
+	if !s.dirReady {
+		if err := os.MkdirAll(filepath.Dir(s.path), 0o755); err != nil {
+			s.warn("vfs: create snapshot dir: %v", err)
+			return err
+		}
+		s.dirReady = true
 	}
 	tmp := s.path + ".tmp"
 	if err := os.WriteFile(tmp, data, 0o644); err != nil {
 		s.warn("vfs: write snapshot store: %v", err)
-		return
+		s.dirReady = false
+		return err
 	}
 	if err := os.Rename(tmp, s.path); err != nil {
 		_ = os.Remove(tmp)
 		s.warn("vfs: replace snapshot store: %v", err)
+		s.dirReady = false
+		return err
 	}
+	return nil
 }
 
 func (s *snapshotStore) warn(format string, args ...any) {

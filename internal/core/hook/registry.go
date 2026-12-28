@@ -78,14 +78,26 @@ func (r *Registry) Has(name string, kind Kind) bool {
 }
 
 func (r *Registry) HasFor(name string, kind Kind, skipOwner string) bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	has := func(list []callback) bool {
+		if skipOwner == "" {
+			return len(list) > 0
+		}
+		for _, entry := range list {
+			if entry.owner != skipOwner {
+				return true
+			}
+		}
+		return false
+	}
 	switch kind {
 	case Filter:
-		return len(r.snapshotFor(r.filters, name, skipOwner)) > 0
+		return has(r.filters[name])
 	case Action:
-		return len(r.snapshotFor(r.actions, name, skipOwner)) > 0
+		return has(r.actions[name])
 	default:
-		return len(r.snapshotFor(r.filters, name, skipOwner)) > 0 ||
-			len(r.snapshotFor(r.actions, name, skipOwner)) > 0
+		return has(r.filters[name]) || has(r.actions[name])
 	}
 }
 
@@ -143,9 +155,17 @@ func (r *Registry) snapshotFor(target map[string][]callback, name, skipOwner str
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	list := target[name]
+	if len(list) == 0 {
+		return nil
+	}
+	if skipOwner == "" {
+		out := make([]callback, len(list))
+		copy(out, list)
+		return out
+	}
 	out := make([]callback, 0, len(list))
 	for _, entry := range list {
-		if skipOwner != "" && entry.owner == skipOwner {
+		if entry.owner == skipOwner {
 			continue
 		}
 		out = append(out, entry)

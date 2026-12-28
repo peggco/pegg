@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"mime"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	json "github.com/goccy/go-json"
@@ -117,60 +118,99 @@ func readTool(fs *vfs.VFS) tool.Tool {
 }
 
 func formatReadOutput(vfsOutput string, offset, limit int) string {
-	lines := strings.Split(vfsOutput, "\n")
-
 	totalLines := 0
 	contentStart := 0
-
-	for i, line := range lines {
+	for start := 0; start <= len(vfsOutput); {
+		lineEnd := strings.IndexByte(vfsOutput[start:], '\n')
+		var line string
+		next := start
+		if lineEnd < 0 {
+			line = vfsOutput[start:]
+			next = len(vfsOutput) + 1
+		} else {
+			line = vfsOutput[start : start+lineEnd]
+			next = start + lineEnd + 1
+		}
 		if idx := strings.Index(line, "Lines: "); idx >= 0 {
-			fmt.Sscanf(line[idx:], "Lines: %d", &totalLines)
+			totalLines = parseLeadingInt(line[idx+len("Lines: "):])
 		}
 		if line == "---" {
-			contentStart = i + 1
-			break
-		}
-	}
-
-	contentLines := lines[contentStart:]
-	for len(contentLines) > 0 && contentLines[len(contentLines)-1] == "" {
-		contentLines = contentLines[:len(contentLines)-1]
-	}
-
-	var diagnostics []string
-	for i, line := range contentLines {
-		if strings.TrimSpace(line) == "<file_diagnostics>" {
-			diagnostics = contentLines[i:]
-			contentLines = contentLines[:i]
-			for len(contentLines) > 0 && contentLines[len(contentLines)-1] == "" {
-				contentLines = contentLines[:len(contentLines)-1]
+			contentStart = next
+			if contentStart > len(vfsOutput) {
+				contentStart = len(vfsOutput)
 			}
 			break
 		}
+		start = next
+	}
+
+	content := strings.TrimRight(vfsOutput[contentStart:], "\n")
+	diagnostics := ""
+	if idx := findDiagnosticsLine(content); idx >= 0 {
+		diagnostics = content[idx:]
+		content = strings.TrimRight(content[:idx], "\n")
+	}
+
+	shown := 0
+	if content != "" {
+		shown = strings.Count(content, "\n") + 1
 	}
 
 	var b strings.Builder
+	b.Grow(len(content) + len(diagnostics) + 96)
 	b.WriteString("<file>\n")
-
-	for _, line := range contentLines {
-		b.WriteString(line)
-		b.WriteString("\n")
+	if content != "" {
+		b.WriteString(content)
+		b.WriteByte('\n')
 	}
 
-	shown := len(contentLines)
 	endLine := offset + shown - 1
 	if totalLines > 0 && endLine < totalLines {
-		b.WriteString(fmt.Sprintf("\n(File has more lines. Use 'offset' parameter to read beyond line %d)\n", endLine))
+		b.WriteString("\n(File has more lines. Use 'offset' parameter to read beyond line ")
+		b.WriteString(strconv.Itoa(endLine))
+		b.WriteString(")\n")
 	}
 
 	b.WriteString("</file>")
 
-	if len(diagnostics) > 0 {
+	if diagnostics != "" {
 		b.WriteString("\n")
-		b.WriteString(strings.Join(diagnostics, "\n"))
+		b.WriteString(diagnostics)
 	}
 
 	return b.String()
+}
+
+func parseLeadingInt(s string) int {
+	n := 0
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c < '0' || c > '9' {
+			break
+		}
+		n = n*10 + int(c-'0')
+	}
+	return n
+}
+
+func findDiagnosticsLine(content string) int {
+	start := 0
+	for {
+		end := strings.IndexByte(content[start:], '\n')
+		var line string
+		if end < 0 {
+			line = content[start:]
+		} else {
+			line = content[start : start+end]
+		}
+		if strings.TrimSpace(line) == "<file_diagnostics>" {
+			return start
+		}
+		if end < 0 {
+			return -1
+		}
+		start += end + 1
+	}
 }
 
 func readImageAttachment(ctx context.Context, fs *vfs.VFS, path string, size int64) (llm.Attachment, string, bool, error) {

@@ -32,6 +32,8 @@ Thumbs.db
 tmp/
 temp/
 
+benchmarks/
+
 go.work
 go.work.sum
 

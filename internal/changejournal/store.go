@@ -1,8 +1,8 @@
 package changejournal
 
 import (
-	"encoding/json"
 	"fmt"
+	json "github.com/goccy/go-json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +14,12 @@ type journalFile struct {
 	Seq       int64    `json:"seq"`
 	Bytes     int64    `json:"bytes"`
 	Entries   []*Entry `json:"entries"`
+}
+
+type journalLogLine struct {
+	Seq   int64  `json:"seq"`
+	Bytes int64  `json:"bytes"`
+	Entry *Entry `json:"entry"`
 }
 
 type journal struct {
@@ -49,8 +55,75 @@ func (m *Manager) loadLocked(sessionID string) *journal {
 	if j.SessionID == "" {
 		j.SessionID = sessionID
 	}
+	m.replayLogLocked(j)
 	m.journals[sessionID] = j
 	return j
+}
+
+func (m *Manager) logPath(sessionID string) string {
+	return filepath.Join(m.sessionDir(sessionID), "journal.log")
+}
+
+func (m *Manager) replayLogLocked(j *journal) {
+	data, err := os.ReadFile(m.logPath(j.SessionID))
+	if err != nil || len(data) == 0 {
+		return
+	}
+	seen := make(map[string]bool, len(j.Entries))
+	for _, e := range j.Entries {
+		if e != nil && e.ID != "" {
+			seen[e.ID] = true
+		}
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		var rec journalLogLine
+		if err := json.Unmarshal([]byte(line), &rec); err != nil || rec.Entry == nil {
+			continue
+		}
+		if rec.Entry.ID != "" && seen[rec.Entry.ID] {
+			continue
+		}
+		if rec.Entry.ID != "" {
+			seen[rec.Entry.ID] = true
+		}
+		j.Entries = append(j.Entries, rec.Entry)
+		j.Seq = rec.Seq
+		j.Bytes = rec.Bytes
+	}
+}
+
+func (m *Manager) appendLogLocked(j *journal, entry *Entry) error {
+	dir := m.sessionDir(j.SessionID)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	data, err := json.Marshal(journalLogLine{Seq: j.Seq, Bytes: j.Bytes, Entry: entry})
+	if err != nil {
+		return err
+	}
+	data = append(data, '\n')
+	f, err := os.OpenFile(m.logPath(j.SessionID), os.O_APPEND|os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return err
+	}
+	if fi, err := f.Stat(); err == nil && fi.Size() > 0 {
+		var last [1]byte
+		if _, err := f.ReadAt(last[:], fi.Size()-1); err == nil && last[0] != '\n' {
+			if _, err := f.Write([]byte{'\n'}); err != nil {
+				_ = f.Close()
+				return err
+			}
+		}
+	}
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
+		return err
+	}
+	return f.Close()
 }
 
 func (m *Manager) saveLocked(j *journal) error {
@@ -79,6 +152,7 @@ func (m *Manager) saveLocked(j *journal) error {
 		os.Remove(name)
 		return err
 	}
+	_ = os.Remove(m.logPath(j.SessionID))
 	return nil
 }
 
@@ -130,16 +204,35 @@ func (m *Manager) pruneLocked(now time.Time) {
 		return
 	}
 	for _, de := range entries {
-		if de.IsDir() || !strings.HasSuffix(de.Name(), ".json") {
+		if de.IsDir() {
+			sessionID := de.Name()
+			last := m.sessionLastModified(sessionID, de)
+			if !last.After(cutoff) {
+				m.deleteSessionLocked(sessionID)
+			}
 			continue
 		}
-		info, err := de.Info()
-		if err != nil || info.ModTime().After(cutoff) {
+		if !strings.HasSuffix(de.Name(), ".json") {
 			continue
 		}
 		sessionID := strings.TrimSuffix(de.Name(), ".json")
-		m.deleteSessionLocked(sessionID)
+		if !m.sessionLastModified(sessionID, de).After(cutoff) {
+			m.deleteSessionLocked(sessionID)
+		}
 	}
+}
+
+func (m *Manager) sessionLastModified(sessionID string, de os.DirEntry) time.Time {
+	var last time.Time
+	if info, err := de.Info(); err == nil {
+		last = info.ModTime()
+	}
+	for _, p := range []string{m.indexPath(sessionID), m.logPath(sessionID)} {
+		if info, err := os.Stat(p); err == nil && info.ModTime().After(last) {
+			last = info.ModTime()
+		}
+	}
+	return last
 }
 
 func safeSessionID(id string) string {
