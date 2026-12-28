@@ -210,3 +210,60 @@ func TestActiveWorkModalTaskClickOpensTranscript(t *testing.T) {
 		t.Fatalf("chat items = %+v", a.chat.Items())
 	}
 }
+
+func TestActiveWorkModalHoverSelectsRow(t *testing.T) {
+	styles.RegisterDefaults()
+	styles.Set("dark")
+	i18n.Set(i18n.English)
+	t.Cleanup(func() { i18n.Set(i18n.English) })
+
+	first := &components.ChatItem{
+		Kind: components.ItemTool, ID: "s1", ToolName: "bash:echo one",
+		ToolArgs: `{"command":"echo one","description":"one"}`,
+	}
+	second := &components.ChatItem{
+		Kind: components.ItemTool, ID: "s2", ToolName: "bash:echo two",
+		ToolArgs: `{"command":"echo two","description":"two"}`,
+	}
+	a := &App{
+		main: newTranscript("main", "orchestrator"),
+		subs: map[string]*agentTranscript{},
+	}
+	a.main.items = []*components.ChatItem{first, second}
+	m := newActiveWorkModal(a)
+	screen := activeWorkScreen(t, 100, 30)
+	bounds := layout.Region{Left: 0, Top: 0, Width: 100, Height: 30}
+	m.Draw(screen, bounds, true)
+	if len(m.rows) != 2 {
+		t.Fatalf("modal rows = %d, want 2", len(m.rows))
+	}
+	if m.selected != 0 {
+		t.Fatalf("selected = %d, want 0", m.selected)
+	}
+
+	row := m.rows[1]
+	if !m.HandleMouse(row.region.Left+1, row.region.Top, tcell.ButtonNone) {
+		t.Fatal("hover over row should be handled")
+	}
+	if m.selected != row.index {
+		t.Fatalf("selected = %d, want %d", m.selected, row.index)
+	}
+	if m.detail != nil {
+		t.Fatal("hover must not activate shell detail")
+	}
+
+	m.Draw(screen, bounds, true)
+	r, _, _, _ := screen.GetContent(m.rows[1].region.Left, m.rows[1].region.Top)
+	if r != '>' {
+		t.Fatalf("hovered row marker = %q, want '>'", r)
+	}
+	if m.HandleMouse(m.rows[1].region.Left+1, m.rows[1].region.Top, tcell.ButtonNone) {
+		t.Fatal("hover over same row should not request redraw")
+	}
+	if !m.HandleMouse(m.rows[0].region.Left+1, m.rows[0].region.Top, tcell.ButtonNone) {
+		t.Fatal("hover over first row should be handled")
+	}
+	if m.selected != m.rows[0].index {
+		t.Fatalf("selected = %d, want 0", m.selected)
+	}
+}
