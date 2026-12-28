@@ -153,7 +153,7 @@ The screen appears after the agent binary is available. Choose explicitly to con
 ## Composer
 
 - **`@` file mentions** — type `@` and a filename to search the workspace. Selecting a file inserts its path and attaches it to the message so the agent receives the content.
-- **`/` commands** — type `/` to open the command menu. Server-provided commands are merged with built-in commands (`init`, `review`, `test`, `explain`, `fix`, `plan`, `commit`). Built-in slash commands such as `/rename` run directly and are not sent to the agent or queued; commands that require an idle/running session show a warning when unavailable.
+- **`/` commands** — type `/` to open the command menu. Server-provided commands are merged with built-in commands (`init`, `review`, `test`, `explain`, `fix`, `plan`, `commit`). Built-in slash commands such as `/rename` and `/btw` run directly and are not sent to the agent or queued; `/btw` is available while a run is active, and commands that require an idle/running session show a warning when unavailable.
 - **Attachments** — use the `+`/paperclip buttons or drag files onto the window. Files of
   any type are accepted: they are copied into Pegg's attachment store and the agent
   opens them by path. Images, audio, and video are also sent inline when the active

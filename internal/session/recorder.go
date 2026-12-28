@@ -318,6 +318,7 @@ func (r *Recorder) handleStarted(e agent.AgentStarted) {
 		}
 		opts.IsSubagent = subagent
 		if subagent {
+			opts.ParentID = parentSessionID
 			parentTitle := r.sessionTitle(parentSessionID)
 			if isPlaceholderTitle(parentTitle) {
 				parentTitle = ""

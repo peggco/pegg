@@ -45,6 +45,7 @@ func (m *Manager) Create(opts CreateOptions) (*Session, error) {
 		ReasoningEffort: opts.ReasoningEffort,
 		Mode:            opts.Mode,
 		ProjectDir:      opts.ProjectDir,
+		ParentID:        opts.ParentID,
 		IsSubagent:      opts.IsSubagent,
 		CreatedAt:       now,
 		UpdatedAt:       now,

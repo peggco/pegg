@@ -270,6 +270,11 @@ func (a *App) onAgentStarted(e agent.AgentStarted, attached ...bool) {
 	a.subItemByID[e.AgentID] = sub
 	a.appendItem(a.main, sub)
 	a.refreshActiveWorkLocked()
+	if e.ParentAgentID != "" && e.AgentName == "btw" {
+		a.showTranscript(t)
+		a.chat.SetBack(true)
+		return
+	}
 	if a.viewID == a.agent.ID || a.activeWorkOverlayOpen() {
 		a.requestRedraw()
 	}

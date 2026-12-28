@@ -106,6 +106,7 @@ type CreateOptions struct {
 	ReasoningEffort string
 	Mode            string
 	ProjectDir      string
+	ParentID        string
 	IsSubagent      bool
 }
 

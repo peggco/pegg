@@ -339,7 +339,9 @@ Commands marked with `_meta["com.pegg/command"]` in the available-commands list
 are executed with `_pegg/command` instead of `session/prompt`, so they never
 enter session history or the prompt queue. If a client sends a registered
 command through `session/prompt` anyway, the server intercepts it, runs the
-command, and returns without starting an agent turn.
+command, and returns without starting an agent turn. `/btw` starts a side agent
+and returns its `agentId`; the answer streams through the normal `subagent` and
+chunk updates.
 
 ### Message queue
 

@@ -222,6 +222,7 @@ export function App() {
   const textRef = useRef('');
   const [menu, setMenu] = useState<{ item: ChatItem; rect: DOMRect } | null>(null);
   const [agentView, setAgentView] = useState<{ id: string; name?: string } | null>(null);
+  const autoOpenedBtw = useRef<Set<string>>(new Set());
   const [models, setModels] = useState<ModelEntry[]>([]);
   const [hubSkills, setHubSkills] = useState<HubSkillEntry[]>([]);
   const [hubLoading, setHubLoading] = useState(false);
@@ -247,10 +248,24 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    autoOpenedBtw.current = new Set();
     setAgentView(null);
     setComposerPicker(null);
     setShowQueueActions(false);
   }, [state.acpSessionId, state.peggSessionId]);
+
+  useEffect(() => {
+    let target: Extract<ChatItem, { kind: 'subagent' }> | undefined;
+    for (const item of state.items) {
+      if (item.kind !== 'subagent') continue;
+      const name = (item.agentName ?? (item as { name?: string }).name ?? '').toLowerCase();
+      if (name !== 'btw') continue;
+      if (autoOpenedBtw.current.has(item.agentId)) continue;
+      autoOpenedBtw.current.add(item.agentId);
+      target = item;
+    }
+    if (target) setAgentView({ id: target.agentId, name: target.agentName ?? 'btw' });
+  }, [state.items]);
 
   useEffect(() => {
     if (state.queue.length === 0) setShowQueueActions(false);

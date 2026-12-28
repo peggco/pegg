@@ -1181,6 +1181,26 @@ export async function toggleRecording(): Promise<void> {
   }
 }
 
+function btwSubagentId(update: SessionUpdate): string {
+  if (update.sessionUpdate !== "subagent") return "";
+  const meta = update._meta ?? {};
+  const agentId =
+    typeof meta["com.pegg/agentId"] === "string"
+      ? meta["com.pegg/agentId"]
+      : "";
+  if (!agentId) return "";
+  const names = [
+    meta["com.pegg/agentName"],
+    meta["com.pegg/taskName"],
+    update.name,
+  ];
+  const isBtw = names.some(
+    (name) =>
+      typeof name === "string" && name.trim().toLowerCase() === "btw",
+  );
+  return isBtw ? agentId : "";
+}
+
 export function handleUpdates(
   sessionId: string,
   updates: SessionUpdate[],
@@ -1257,6 +1277,25 @@ export function handleUpdates(
     }
     return next;
   });
+  for (const update of live) {
+    const agentId = btwSubagentId(update);
+    if (!agentId) continue;
+    const run = store.get().chat.subagents[agentId];
+    if (!run || run.autoOpened) continue;
+    const canOpen = store.get().subagentView === null;
+    store.setChat((c) => {
+      const current = c.subagents[agentId];
+      if (!current || current.autoOpened) return c;
+      return {
+        ...c,
+        subagents: {
+          ...c.subagents,
+          [agentId]: { ...current, autoOpened: true },
+        },
+      };
+    });
+    if (canOpen) openSubagent(agentId);
+  }
   const titleUpdate = live.find(
     (update) => update.sessionUpdate === "session_info_update" && update.title,
   );

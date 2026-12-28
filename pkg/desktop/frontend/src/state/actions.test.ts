@@ -37,10 +37,12 @@ vi.mock('../lib/bridge', () => ({
 }));
 
 import {
+  closeSubagent,
   handleUpdates,
   installCatalogMCP as installMCP,
   installCatalogPlugin as installPlugin,
   loadOlderMessages,
+  openSubagent,
   searchCatalog as runSearch,
   sendPrompt,
   updateCatalogPlugin as updatePlugin,
@@ -414,6 +416,89 @@ describe('slash commands', () => {
 
     const toast = store.get().toasts.find((item) => item.kind === 'warn');
     expect(toast?.text).toMatch(/only available while the agent is running/i);
+  });
+});
+
+describe('btw subagent auto-open', () => {
+  const btwUpdate = (
+    agentId: string,
+    overrides: Partial<SessionUpdate> = {},
+  ): SessionUpdate => ({
+    sessionUpdate: 'subagent',
+    _meta: {
+      'com.pegg/agentId': agentId,
+      'com.pegg/agentName': 'btw',
+      'com.pegg/taskName': 'btw',
+    },
+    status: 'running',
+    ...overrides,
+  });
+
+  beforeEach(() => {
+    store.set({ subagentView: null });
+    seed({ acpId: 'acp-1', peggId: 'pegg-1', items: [], subagents: {} });
+  });
+
+  it('opens the subagent view once and stays closed after going back', () => {
+    handleUpdates('acp-1', [btwUpdate('btw-1')]);
+
+    expect(store.get().subagentView).toBe('btw-1');
+    expect(store.get().chat.subagents['btw-1']?.autoOpened).toBe(true);
+
+    closeSubagent();
+    expect(store.get().subagentView).toBeNull();
+
+    handleUpdates('acp-1', [
+      btwUpdate('btw-1', { title: 'second' }),
+      btwUpdate('btw-1', { status: 'finished', rawOutput: 'answer' }),
+    ]);
+    expect(store.get().subagentView).toBeNull();
+
+    handleUpdates('acp-1', [
+      {
+        sessionUpdate: 'agent_message_chunk',
+        _meta: { 'com.pegg/agentId': 'btw-1', 'com.pegg/agentName': 'btw' },
+        content: { type: 'text', text: 'streamed' },
+      },
+    ]);
+    expect(store.get().subagentView).toBeNull();
+  });
+
+  it('does not disrupt explicit navigation to another subagent', () => {
+    openSubagent('other-1');
+
+    handleUpdates('acp-1', [btwUpdate('btw-2')]);
+
+    expect(store.get().subagentView).toBe('other-1');
+    closeSubagent();
+    handleUpdates('acp-1', [btwUpdate('btw-2')]);
+    expect(store.get().subagentView).toBeNull();
+  });
+
+  it('detects btw by update name and opens on first sight even when finished', () => {
+    handleUpdates('acp-1', [
+      {
+        sessionUpdate: 'subagent',
+        _meta: { 'com.pegg/agentId': 'btw-3' },
+        name: 'btw',
+        status: 'finished',
+        rawOutput: 'answer',
+      },
+    ]);
+
+    expect(store.get().subagentView).toBe('btw-3');
+  });
+
+  it('ignores non-btw subagents', () => {
+    handleUpdates('acp-1', [
+      {
+        sessionUpdate: 'subagent',
+        _meta: { 'com.pegg/agentId': 'sub-1', 'com.pegg/agentName': 'explorer' },
+        status: 'running',
+      },
+    ]);
+
+    expect(store.get().subagentView).toBeNull();
   });
 });
 

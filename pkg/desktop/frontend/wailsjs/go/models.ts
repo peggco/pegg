@@ -1,5 +1,25 @@
 export namespace acpclient {
 	
+	export class AttachmentInfo {
+	    name?: string;
+	    mediaType?: string;
+	    type?: string;
+	    size?: number;
+	    path?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new AttachmentInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.mediaType = source["mediaType"];
+	        this.type = source["type"];
+	        this.size = source["size"];
+	        this.path = source["path"];
+	    }
+	}
 	export class CommandRequest {
 	    _meta?: Record<string, any>;
 	    sessionId: string;
@@ -34,26 +54,6 @@ export namespace acpclient {
 	        this.output = source["output"];
 	        this.agentId = source["agentId"];
 	        this.title = source["title"];
-	    }
-	}
-	export class AttachmentInfo {
-	    name?: string;
-	    mediaType?: string;
-	    type?: string;
-	    size?: number;
-	    path?: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new AttachmentInfo(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.name = source["name"];
-	        this.mediaType = source["mediaType"];
-	        this.type = source["type"];
-	        this.size = source["size"];
-	        this.path = source["path"];
 	    }
 	}
 	export class ModelInfo {
