@@ -154,6 +154,17 @@ run_npm_unit_step() {
 run_desktop_go() {
   local label="Desktop Go E2E"
   local tags="e2e gui"
+  local frontend="$REPO_ROOT/pkg/desktop/frontend"
+  if [ ! -d "$frontend/dist" ] || [ -z "$(ls -A "$frontend/dist" 2>/dev/null)" ]; then
+    if [ ! -d "$frontend/node_modules" ]; then
+      fail_step "$label" "missing pkg/desktop/frontend/dist; install dependencies with: npm --prefix pkg/desktop/frontend ci"
+      return 0
+    fi
+    if ! npm --prefix "$frontend" run build; then
+      fail_step "$label" "desktop frontend build failed"
+      return 0
+    fi
+  fi
   if [ "$(uname -s)" = "Linux" ]; then
     tags="e2e gui webkit2_41"
     if command -v pkg-config >/dev/null 2>&1; then
@@ -167,6 +178,9 @@ run_desktop_go() {
 }
 
 run_step "Go system E2E" go test -tags e2e -count=1 ./internal/e2e/... ./internal/tui ./pkg/sdk
+if [ "$GO_ONLY" -eq 0 ]; then
+  run_npm_step "Desktop frontend build" "pkg/desktop/frontend" build
+fi
 run_desktop_go
 
 if [ "$GO_ONLY" -eq 0 ]; then
@@ -176,7 +190,6 @@ if [ "$GO_ONLY" -eq 0 ]; then
   run_npm_step "Desktop frontend typecheck" "pkg/desktop/frontend" typecheck
   run_npm_step "Desktop frontend unit" "pkg/desktop/frontend" test
   run_npm_step "Desktop frontend E2E" "pkg/desktop/frontend" test:e2e
-  run_npm_step "Desktop frontend build" "pkg/desktop/frontend" build
 
   run_npm_unit_step "VS Code unit" "pkg/vscode" test:unit
   run_npm_step "VS Code E2E" "pkg/vscode" test:e2e
