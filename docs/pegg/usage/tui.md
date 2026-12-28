@@ -109,7 +109,7 @@ warning.
 | ++left++ / ++right++ | Move the cursor (word-wrap aware) |
 | ++up++ / ++down++ | Recall history when the input is empty, otherwise move between lines |
 | ++alt+up++ / ++alt+down++ | Recall the previous / next message |
-| ++ctrl+j++ | Jump to the last line and insert a newline |
+| ++ctrl+j++ | Insert a newline at the cursor |
 | ++home++ / ++end++ | Start / end of line |
 | ++ctrl+left++ / ++ctrl+right++ | Word left / right |
 | ++alt+left++ / ++alt+right++ | Word left / right |
