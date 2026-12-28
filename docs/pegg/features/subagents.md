@@ -194,6 +194,10 @@ Subagent conversations are also stored as sessions — titled
 `<parent session title> - <subagent name>` — so their history is durable and
 replayable.
 
+The `/btw` slash command uses the same child-session mechanism for side
+questions asked while a run is active, with `parent_id` pointing at the parent
+session and `is_subagent = 1`. See [Commands](commands.md#btw).
+
 ## `/batch` orchestration
 
 For large, parallelizable changes, invoke the `/batch` skill. It turns the

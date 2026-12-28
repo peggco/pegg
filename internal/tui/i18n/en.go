@@ -204,7 +204,7 @@ var en = map[string]string{
 	"queue.empty":       "Queued message is empty",
 	"queue.error":       "Could not queue message: %s",
 
-	"home.picker.skills":       "Skills — type to filter",
+	"home.picker.skills":       "Commands & skills — type to filter",
 	"home.picker.mentions":     "Mentions — type to filter",
 	"home.picker.hub":          "Hub skills — select to install",
 	"home.picker.hubSearching": "Searching the hub…",

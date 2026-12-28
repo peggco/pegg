@@ -1,5 +1,41 @@
 export namespace acpclient {
 	
+	export class CommandRequest {
+	    _meta?: Record<string, any>;
+	    sessionId: string;
+	    name: string;
+	    args: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new CommandRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this._meta = source["_meta"];
+	        this.sessionId = source["sessionId"];
+	        this.name = source["name"];
+	        this.args = source["args"];
+	    }
+	}
+	export class CommandResult {
+	    _meta?: Record<string, any>;
+	    output?: string;
+	    agentId?: string;
+	    title?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new CommandResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this._meta = source["_meta"];
+	        this.output = source["output"];
+	        this.agentId = source["agentId"];
+	        this.title = source["title"];
+	    }
+	}
 	export class AttachmentInfo {
 	    name?: string;
 	    mediaType?: string;

@@ -310,6 +310,10 @@ export function RevertSession(arg1, arg2, arg3) {
   return window['go']['main']['App']['RevertSession'](arg1, arg2, arg3);
 }
 
+export function RunCommand(arg1) {
+  return window['go']['main']['App']['RunCommand'](arg1);
+}
+
 export function RunViewCommand(arg1) {
   return window['go']['main']['App']['RunViewCommand'](arg1);
 }

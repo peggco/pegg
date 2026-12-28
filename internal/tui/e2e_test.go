@@ -584,9 +584,10 @@ func TestTUIE2E(t *testing.T) {
 
 		waitTUI(t, 2*time.Second, func() bool {
 			txt := screenText(run.screen)
-			return strings.Contains(txt, "Skills — type to filter") &&
+			return strings.Contains(txt, "Commands & skills — type to filter") &&
+				strings.Contains(txt, "rename") &&
 				strings.Contains(txt, fixtures.FullToolsSkill)
-		}, "slash palette did not render skills")
+		}, "slash palette did not render commands and skills")
 
 		pressTUI(run.screen, tcell.KeyEsc)
 

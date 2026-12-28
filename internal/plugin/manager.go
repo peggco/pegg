@@ -406,6 +406,7 @@ func (m *Manager) registerCapabilities(instance *PluginInstance) {
 		for _, spec := range instance.Commands {
 			m.commands = append(m.commands, PluginCommand{Plugin: instance.Name, Spec: spec})
 		}
+		m.registerSlashCommands(instance)
 	}
 }
 

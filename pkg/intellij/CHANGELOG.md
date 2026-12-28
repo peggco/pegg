@@ -4,6 +4,9 @@
 
 ### Added
 
+- Built-in slash commands such as `/rename <title>` now appear above skills in
+  the `/` command menu and run directly through the ACP command RPC instead of
+  being sent as chat messages or added to the queue.
 - Added deterministic `e2eTest` Gradle test task against the real Pegg binary
   and local mock LLM, covering the ACP client/controller prompt, tool,
   permission, cancel, and session flows.

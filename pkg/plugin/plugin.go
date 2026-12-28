@@ -84,6 +84,14 @@ type FlagSpec struct {
 	Bool      bool
 }
 
+type SlashSpec struct {
+	Name            string
+	Description     string
+	RequiresSession bool
+	AllowIdle       bool
+	AllowRunning    bool
+}
+
 type CommandSpec struct {
 	Use      string
 	Short    string
@@ -92,6 +100,7 @@ type CommandSpec struct {
 	MaxArgs  int
 	Flags    []FlagSpec
 	Children []CommandSpec
+	Slash    *SlashSpec
 }
 
 type CommandRequest struct {

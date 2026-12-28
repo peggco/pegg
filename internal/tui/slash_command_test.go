@@ -1,0 +1,348 @@
+package tui
+
+import (
+	"context"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/peggco/pegg/internal/agent"
+	"github.com/peggco/pegg/internal/builtin/commands"
+	"github.com/peggco/pegg/internal/command"
+	"github.com/peggco/pegg/internal/core/logger"
+	"github.com/peggco/pegg/internal/llm"
+	"github.com/peggco/pegg/internal/session"
+	"github.com/peggco/pegg/internal/skill"
+	"github.com/peggco/pegg/internal/tui/components"
+	"github.com/peggco/pegg/internal/tui/page/settings"
+)
+
+func resetCommandsWithBuiltins(t *testing.T) {
+	t.Helper()
+	command.Reset()
+	t.Cleanup(command.Reset)
+	if err := commands.Create(); err != nil {
+		t.Fatalf("create builtin commands: %v", err)
+	}
+}
+
+func loadTestSkills(t *testing.T) {
+	t.Helper()
+	root := t.TempDir()
+	if err := skill.MaterializeTo(root); err != nil {
+		t.Fatalf("materialize skills: %v", err)
+	}
+	if err := skill.LoadDirs(root); err != nil {
+		t.Fatalf("load skills: %v", err)
+	}
+}
+
+func newSlashCommandApp(t *testing.T, prov llm.Provider) (*App, *session.Manager, *session.Session) {
+	t.Helper()
+	t.Setenv("HOME", t.TempDir())
+	if prov == nil {
+		prov = &queueEchoProvider{}
+	}
+	orch := agent.New("orch", agent.WithProvider(prov), agent.WithModel(llm.Model{ID: "m"}))
+	app, bus := newChatApp(t, orch)
+	store, err := session.NewSQLiteStoreAt(filepath.Join(t.TempDir(), "sessions.db"))
+	if err != nil {
+		t.Fatalf("store: %v", err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	mgr := session.NewManager(store, bus, logger.New(logger.LevelError))
+	sess, err := mgr.Create(session.CreateOptions{Title: "Old title", Provider: "p", Model: "m", ProjectDir: t.TempDir()})
+	if err != nil {
+		t.Fatalf("create session: %v", err)
+	}
+	app.deps.Sessions = mgr
+	app.chatMu.Lock()
+	app.session = &activeSession{info: settings.SessionInfo{ID: sess.ID, Title: sess.Title, Provider: "p", Model: "m"}}
+	app.chatMu.Unlock()
+	return app, mgr, sess
+}
+
+func TestAppSlashPickerListsCommandsAboveSkills(t *testing.T) {
+	resetCommandsWithBuiltins(t)
+	loadTestSkills(t)
+
+	orch := agent.New("orch", agent.WithProvider(&chatEchoProvider{}), agent.WithModel(llm.Model{ID: "m"}))
+	app, _ := newChatApp(t, orch)
+
+	items := app.home.SkillPicker().All()
+	if len(items) < 2 {
+		t.Fatalf("picker items = %d, want commands and skills", len(items))
+	}
+	if items[0].Label != "rename" || items[0].Data != "command" {
+		t.Fatalf("first item = %+v, want rename command", items[0])
+	}
+	renameIdx, goalIdx := -1, -1
+	for i, it := range items {
+		switch it.Label {
+		case "rename":
+			renameIdx = i
+			if it.Data != "command" {
+				t.Errorf("rename Data = %v, want command", it.Data)
+			}
+		case "goal":
+			goalIdx = i
+		}
+	}
+	if renameIdx < 0 {
+		t.Fatal("rename command missing from picker")
+	}
+	if goalIdx < 0 {
+		t.Fatal("goal skill missing from picker")
+	}
+	if renameIdx >= goalIdx {
+		t.Fatalf("rename index = %d, goal index = %d; commands must come first", renameIdx, goalIdx)
+	}
+}
+
+func TestAppSlashPickerDedupesSkillShadowedByCommand(t *testing.T) {
+	command.Reset()
+	t.Cleanup(command.Reset)
+	if err := commands.Create(); err != nil {
+		t.Fatalf("create builtins: %v", err)
+	}
+	if err := command.Register(command.Command{
+		Name:         "goal",
+		Description:  "command goal",
+		Source:       "builtin",
+		AllowIdle:    true,
+		AllowRunning: true,
+		Run: func(context.Context, command.Env, string) (command.Result, error) {
+			return command.Result{}, nil
+		},
+	}); err != nil {
+		t.Fatalf("register goal command: %v", err)
+	}
+	loadTestSkills(t)
+
+	orch := agent.New("orch", agent.WithProvider(&chatEchoProvider{}), agent.WithModel(llm.Model{ID: "m"}))
+	app, _ := newChatApp(t, orch)
+
+	items := app.home.SkillPicker().All()
+	count := 0
+	for _, it := range items {
+		if it.Label != "goal" {
+			continue
+		}
+		count++
+		if it.Data != "command" {
+			t.Errorf("goal Data = %v, want command (command shadows skill)", it.Data)
+		}
+		if it.Detail != "command goal" {
+			t.Errorf("goal Detail = %q, want command description", it.Detail)
+		}
+	}
+	if count != 1 {
+		t.Fatalf("goal items = %d, want 1", count)
+	}
+}
+
+func TestTUICommandRenameIdlePreservesAttachmentsAndSkipsSession(t *testing.T) {
+	resetCommandsWithBuiltins(t)
+	app, mgr, sess := newSlashCommandApp(t, nil)
+	app.home.AttachmentBar().Add(llm.Attachment{Type: llm.AttachmentTypeFile, FileName: "notes.txt"})
+
+	app.submitMessage("/rename Idle Title")
+
+	waitFor(t, 3*time.Second, func() bool {
+		s, err := mgr.Get(sess.ID)
+		return err == nil && s.Title == "Idle Title"
+	})
+	waitFor(t, 3*time.Second, func() bool {
+		return len(appNoticeTexts(app)) > 0
+	})
+
+	if app.home.AttachmentBar().Count() != 1 {
+		t.Errorf("attachments = %d, want 1 (command must not clear attachments)", app.home.AttachmentBar().Count())
+	}
+	app.chatMu.Lock()
+	running := app.running
+	title := ""
+	if app.session != nil {
+		title = app.session.info.Title
+	}
+	items := 0
+	if app.main != nil {
+		items = len(app.main.items)
+	}
+	app.chatMu.Unlock()
+	if running {
+		t.Error("command submission should not set running")
+	}
+	if title != "Idle Title" {
+		t.Errorf("active session title = %q, want Idle Title", title)
+	}
+	if items != 0 {
+		t.Errorf("chat items = %d, want 0 (command must not add user message)", items)
+	}
+	if msgs, err := mgr.Messages(sess.ID); err != nil {
+		t.Fatalf("messages: %v", err)
+	} else if len(msgs) != 0 {
+		t.Fatalf("session messages = %d, want 0", len(msgs))
+	}
+	if queue, err := mgr.Queue(sess.ID); err != nil {
+		t.Fatalf("queue: %v", err)
+	} else if len(queue) != 0 {
+		t.Fatalf("queue = %d, want 0", len(queue))
+	}
+	snap := app.noticeCenter().Snapshot()
+	if len(snap) != 1 || snap[0].Level != components.NoticeInfo || !strings.Contains(snap[0].Text, "Session renamed to Idle Title") {
+		t.Fatalf("notices = %+v, want info notice about rename", snap)
+	}
+}
+
+func TestTUICommandRenameWhileRunning(t *testing.T) {
+	resetCommandsWithBuiltins(t)
+	app, mgr, sess := newSlashCommandApp(t, nil)
+	app.chatMu.Lock()
+	app.running = true
+	app.agentCancel = func() {}
+	app.chatMu.Unlock()
+
+	app.submitMessage("/rename Running Title")
+
+	waitFor(t, 3*time.Second, func() bool {
+		s, err := mgr.Get(sess.ID)
+		return err == nil && s.Title == "Running Title"
+	})
+	waitFor(t, 3*time.Second, func() bool {
+		return len(appNoticeTexts(app)) > 0
+	})
+
+	app.chatMu.Lock()
+	running := app.running
+	app.chatMu.Unlock()
+	if !running {
+		t.Error("command submission must not change running state")
+	}
+	if msgs, err := mgr.Messages(sess.ID); err != nil {
+		t.Fatalf("messages: %v", err)
+	} else if len(msgs) != 0 {
+		t.Fatalf("session messages = %d, want 0", len(msgs))
+	}
+	if queue, err := mgr.Queue(sess.ID); err != nil {
+		t.Fatalf("queue: %v", err)
+	} else if len(queue) != 0 {
+		t.Fatalf("running rename queued %d items, want 0", len(queue))
+	}
+	snap := app.noticeCenter().Snapshot()
+	if len(snap) != 1 || snap[0].Level != components.NoticeInfo || !strings.Contains(snap[0].Text, "Session renamed to Running Title") {
+		t.Fatalf("notices = %+v, want info notice about rename", snap)
+	}
+}
+
+func TestTUICommandRenameNoSessionWarnsAndSendsNothing(t *testing.T) {
+	resetCommandsWithBuiltins(t)
+	prov := &queueEchoProvider{}
+	t.Setenv("HOME", t.TempDir())
+	orch := agent.New("orch", agent.WithProvider(prov), agent.WithModel(llm.Model{ID: "m"}))
+	app, _ := newChatApp(t, orch)
+
+	app.submitMessage("/rename No Session")
+
+	waitFor(t, 3*time.Second, func() bool {
+		return len(appNoticeTexts(app)) > 0
+	})
+	snap := app.noticeCenter().Snapshot()
+	if len(snap) != 1 || snap[0].Level != components.NoticeWarning || !strings.Contains(snap[0].Text, "no active session") {
+		t.Fatalf("notices = %+v, want no-session warning", snap)
+	}
+	if calls, _ := prov.snapshot(); calls != 0 {
+		t.Fatalf("provider calls = %d, want 0", calls)
+	}
+	app.chatMu.Lock()
+	running := app.running
+	app.chatMu.Unlock()
+	if running {
+		t.Error("running should remain false")
+	}
+}
+
+func TestTUICommandRenameEmptyTitleWarns(t *testing.T) {
+	resetCommandsWithBuiltins(t)
+	app, mgr, sess := newSlashCommandApp(t, nil)
+
+	app.submitMessage("/rename   ")
+
+	waitFor(t, 3*time.Second, func() bool {
+		return len(appNoticeTexts(app)) > 0
+	})
+	snap := app.noticeCenter().Snapshot()
+	if len(snap) != 1 || snap[0].Level != components.NoticeWarning || !strings.Contains(snap[0].Text, "/rename <new title>") {
+		t.Fatalf("notices = %+v, want usage warning", snap)
+	}
+	s, err := mgr.Get(sess.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Title != "Old title" {
+		t.Errorf("title = %q, want Old title", s.Title)
+	}
+	if msgs, err := mgr.Messages(sess.ID); err != nil {
+		t.Fatal(err)
+	} else if len(msgs) != 0 {
+		t.Errorf("session messages = %d, want 0", len(msgs))
+	}
+	if queue, err := mgr.Queue(sess.ID); err != nil {
+		t.Fatal(err)
+	} else if len(queue) != 0 {
+		t.Errorf("queue = %d, want 0", len(queue))
+	}
+}
+
+func TestTUICommandErrorMapping(t *testing.T) {
+	command.Reset()
+	t.Cleanup(command.Reset)
+	if err := command.Register(command.Command{
+		Name:         "boom",
+		Source:       "builtin",
+		AllowIdle:    true,
+		AllowRunning: true,
+		Run: func(context.Context, command.Env, string) (command.Result, error) {
+			return command.Result{}, context.DeadlineExceeded
+		},
+	}); err != nil {
+		t.Fatalf("register boom: %v", err)
+	}
+	orch := agent.New("orch", agent.WithProvider(&chatEchoProvider{}), agent.WithModel(llm.Model{ID: "m"}))
+	app, _ := newChatApp(t, orch)
+	app.submitMessage("/boom")
+	waitFor(t, 3*time.Second, func() bool {
+		return len(appNoticeTexts(app)) > 0
+	})
+	snap := app.noticeCenter().Snapshot()
+	if len(snap) != 1 || snap[0].Level != components.NoticeError {
+		t.Fatalf("notices = %+v, want error notice for generic handler failure", snap)
+	}
+}
+
+func TestTUIUnknownSlashStillDispatchesToAgent(t *testing.T) {
+	resetCommandsWithBuiltins(t)
+	prov := &chatEchoProvider{chunks: []llm.StreamChunk{{Content: "ok"}}}
+	orch := agent.New("orch", agent.WithProvider(prov), agent.WithModel(llm.Model{ID: "m"}))
+	app, _ := newChatApp(t, orch)
+
+	app.submitMessage("/goal ship it")
+
+	waitFor(t, 5*time.Second, func() bool {
+		app.chatMu.Lock()
+		running := app.running
+		app.chatMu.Unlock()
+		return !running && prov.lastReq != nil
+	})
+	found := false
+	for _, m := range prov.lastReq.Messages {
+		if strings.Contains(llm.MessageText(m), "/goal ship it") {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("unknown slash command was not dispatched to agent; messages = %+v", prov.lastReq.Messages)
+	}
+}

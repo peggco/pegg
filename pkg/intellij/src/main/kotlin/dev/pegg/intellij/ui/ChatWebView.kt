@@ -253,6 +253,14 @@ class ChatWebView(
                     }
                 }
             }
+            "runCommand" -> {
+                val name = obj["name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                if (name.isEmpty()) return
+                val args = obj["args"]?.jsonPrimitive?.contentOrNull ?: ""
+                service.scope.launch {
+                    runCatching { controller.runCommand(name, args) }.onFailure { showError(it) }
+                }
+            }
             "stop" -> service.scope.launch { runCatching { controller.cancel() } }
             "queueSendNow" -> {
                 val id = obj["id"]?.jsonPrimitive?.contentOrNull ?: return

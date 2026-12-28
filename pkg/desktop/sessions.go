@@ -1107,6 +1107,42 @@ func (a *App) RenameSession(sessionID, title string) error {
 	return nil
 }
 
+func (a *App) RunCommand(req acpclient.CommandRequest) (acpclient.CommandResult, error) {
+	req.Name = strings.TrimSpace(req.Name)
+	req.SessionID = strings.TrimSpace(req.SessionID)
+	if req.Name == "" {
+		return acpclient.CommandResult{}, errors.New("command name is required")
+	}
+	var info *SessionInfo
+	if req.SessionID != "" {
+		resolved, err := a.resolveSession(req.SessionID)
+		if err != nil {
+			return acpclient.CommandResult{}, err
+		}
+		info = resolved
+		req.SessionID = info.ACPID
+	}
+	client, err := a.ensureClient()
+	if err != nil {
+		return acpclient.CommandResult{}, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	raw, err := client.Request(ctx, "_pegg/command", req)
+	if err != nil {
+		return acpclient.CommandResult{}, err
+	}
+	var res acpclient.CommandResult
+	if err := json.Unmarshal(raw, &res); err != nil {
+		return res, err
+	}
+	if info != nil && res.Title != "" {
+		info.Title = res.Title
+	}
+	a.refreshDesktopView()
+	return res, nil
+}
+
 func (a *App) DeleteSession(sessionID string) error {
 	info, err := a.resolveSession(sessionID)
 	if err != nil {

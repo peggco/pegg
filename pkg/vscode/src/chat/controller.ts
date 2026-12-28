@@ -35,6 +35,11 @@ import { getConfig, workspaceRoot } from '../config';
 import { Logger } from '../logger';
 import { activeContext, attachmentToBlock } from './context';
 import {
+  commandAvailabilityError,
+  isSlashCommand,
+  parseSlashCommand,
+} from '../../../chat-ui/src/commands';
+import {
   addNotice,
   appendUser,
   applyHistory,
@@ -56,6 +61,12 @@ import {
 interface SavedSession {
   acpSessionId?: string;
   peggSessionId?: string;
+}
+
+export interface CommandResult {
+  output?: string;
+  agentId?: string;
+  title?: string;
 }
 
 interface PendingResolver {
@@ -303,7 +314,58 @@ export class ChatController extends EventEmitter {
     this.emit('sessions');
   }
 
+  async runCommand(name: string, args: string): Promise<CommandResult | undefined> {
+    const command = this.state.commands.find((entry) => isSlashCommand(entry) && entry.name === name);
+    if (command) {
+      const unavailable = commandAvailabilityError(command, {
+        running: this.state.running,
+        hasSession: Boolean(this.state.acpSessionId),
+      });
+      if (unavailable) {
+        this.state = addNotice(this.state, unavailable, 'warn');
+        this.emitState();
+        return undefined;
+      }
+    }
+    try {
+      await this.ensureSession();
+      const sessionId = this.state.acpSessionId;
+      if (!sessionId) throw new Error('No active session.');
+      const result = await this.client!.request<CommandResult>(
+        '_pegg/command',
+        { sessionId, name, args },
+        60000,
+      );
+      if (result?.title) this.state = { ...this.state, title: result.title };
+      if (result?.output?.trim()) {
+        this.state = addNotice(this.state, result.output.trim(), 'info');
+      }
+      this.emitState();
+      if (result?.title) this.emit('sessions');
+      return result;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      this.state = addNotice(this.state, message, 'error');
+      this.emitState();
+      return undefined;
+    }
+  }
+
   async sendPrompt(text: string, options: PromptOptions = {}): Promise<void> {
+    const parsed = parseSlashCommand(text, this.state.commands);
+    if (parsed) {
+      const unavailable = commandAvailabilityError(parsed.command, {
+        running: this.state.running,
+        hasSession: Boolean(this.state.acpSessionId),
+      });
+      if (unavailable) {
+        this.state = addNotice(this.state, unavailable, 'warn');
+        this.emitState();
+        return;
+      }
+      await this.runCommand(parsed.name, parsed.args);
+      return;
+    }
     await this.ensureSession();
     const attachments = options.attachments ?? this.state.composerAttachments;
     if (!text.trim() && !attachments.length) return;
@@ -478,7 +540,7 @@ export class ChatController extends EventEmitter {
     const result = await this.client!.request<{
       name?: string;
       path?: string;
-      commands?: Array<{ name: string; description?: string }>;
+      commands?: Array<{ name: string; description?: string; _meta?: Record<string, unknown> }>;
     }>('_pegg/skills/install', { source, skillId, scope }, 120000);
     if (result.commands?.length) {
       this.state = {
@@ -486,6 +548,7 @@ export class ChatController extends EventEmitter {
         commands: result.commands.map((command) => ({
           name: command.name,
           description: command.description ?? '',
+          ...(command._meta ? { _meta: command._meta } : {}),
         })),
       };
       this.emitState();

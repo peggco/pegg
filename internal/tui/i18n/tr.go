@@ -204,7 +204,7 @@ var tr = map[string]string{
 	"queue.empty":       "Sıradaki mesaj boş",
 	"queue.error":       "Mesaj sıraya alınamadı: %s",
 
-	"home.picker.skills":       "Beceriler — filtrelemek için yazın",
+	"home.picker.skills":       "Komutlar ve beceriler — filtrelemek için yazın",
 	"home.picker.mentions":     "Etiketler — filtrelemek için yazın",
 	"home.picker.hub":          "Hub becerileri — kurmak için seçin",
 	"home.picker.hubSearching": "Hub üzerinde aranıyor…",

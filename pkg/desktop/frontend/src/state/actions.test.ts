@@ -1,11 +1,25 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { loadHistory, searchCatalog, installCatalogMCP, installCatalogPlugin, updateCatalogPlugin } = vi.hoisted(() => ({
+const {
+  loadHistory,
+  searchCatalog,
+  installCatalogMCP,
+  installCatalogPlugin,
+  updateCatalogPlugin,
+  runCommand,
+  newSession,
+  sendPromptBridge,
+  queueAdd,
+} = vi.hoisted(() => ({
   loadHistory: vi.fn(),
   searchCatalog: vi.fn(),
   installCatalogMCP: vi.fn(),
   installCatalogPlugin: vi.fn(),
   updateCatalogPlugin: vi.fn(),
+  runCommand: vi.fn(),
+  newSession: vi.fn(),
+  sendPromptBridge: vi.fn(),
+  queueAdd: vi.fn(),
 }));
 
 vi.mock('../lib/bridge', () => ({
@@ -15,6 +29,10 @@ vi.mock('../lib/bridge', () => ({
     InstallCatalogMCP: installCatalogMCP,
     InstallCatalogPlugin: installCatalogPlugin,
     UpdateCatalogPlugin: updateCatalogPlugin,
+    RunCommand: runCommand,
+    NewSession: newSession,
+    SendPrompt: sendPromptBridge,
+    QueueAdd: queueAdd,
   },
 }));
 
@@ -24,11 +42,12 @@ import {
   installCatalogPlugin as installPlugin,
   loadOlderMessages,
   searchCatalog as runSearch,
+  sendPrompt,
   updateCatalogPlugin as updatePlugin,
 } from './actions';
 import { MAX_CHAT_ITEMS, emptyChat, type ChatItem, type ChatState } from './chat';
 import { store } from './store';
-import type { SessionUpdate } from '../types';
+import type { SessionUpdate, SlashCommand } from '../types';
 
 function seed(overrides: Partial<ChatState> = {}): void {
   store.set({
@@ -136,15 +155,28 @@ describe('handleUpdates', () => {
 
   it('applies command updates before the session id is known', () => {
     seed({ acpId: '', peggId: '', commands: [] });
+    const meta = {
+      'com.pegg/command': true,
+      'com.pegg/source': 'builtin',
+      'com.pegg/requiresSession': true,
+      'com.pegg/allowIdle': true,
+      'com.pegg/allowRunning': true,
+    };
 
     handleUpdates('unknown', [
       {
         sessionUpdate: 'available_commands_update',
-        availableCommands: [{ name: 'plugin-skill', description: 'from plugin' }],
+        availableCommands: [
+          { name: 'plugin-skill', description: 'from plugin' },
+          { name: 'rename', description: 'Rename session', _meta: meta },
+        ],
       },
     ]);
 
-    expect(store.get().chat.commands).toEqual([{ name: 'plugin-skill', description: 'from plugin' }]);
+    expect(store.get().chat.commands).toEqual([
+      { name: 'plugin-skill', description: 'from plugin' },
+      { name: 'rename', description: 'Rename session', _meta: meta },
+    ]);
   });
 
   it('ignores other updates before the session id is known', () => {
@@ -225,6 +257,163 @@ describe('handleUpdates', () => {
     expect(toast).toBeDefined();
     expect(toast?.kind).toBe('warn');
     expect(toast?.duration).toBeGreaterThanOrEqual(6500);
+  });
+});
+
+describe('slash commands', () => {
+  const commandMeta = (
+    overrides: Record<string, unknown> = {},
+  ): Record<string, unknown> => ({
+    'com.pegg/command': true,
+    'com.pegg/source': 'builtin',
+    'com.pegg/requiresSession': true,
+    'com.pegg/allowIdle': true,
+    'com.pegg/allowRunning': true,
+    ...overrides,
+  });
+  const renameCommand: SlashCommand = {
+    name: 'rename',
+    description: 'Rename current session',
+    _meta: commandMeta(),
+  };
+
+  beforeEach(() => {
+    store.set({ workspace: '/project', commandsCatalog: [], toasts: [] });
+    seed({
+      acpId: 'acp-1',
+      peggId: 'pegg-1',
+      items: [],
+      running: false,
+      queue: [{ id: 'q1', text: 'queued' }],
+      commands: [renameCommand],
+    });
+  });
+
+  it('runs /rename without appending a user item or touching running/queue', async () => {
+    runCommand.mockResolvedValue({
+      output: 'Session renamed to New title',
+      title: 'New title',
+    });
+
+    await sendPrompt({ text: '/rename New title' });
+
+    expect(runCommand).toHaveBeenCalledWith({
+      sessionId: 'acp-1',
+      name: 'rename',
+      args: 'New title',
+    });
+    const chat = store.get().chat;
+    expect(chat.items).toEqual([]);
+    expect(chat.running).toBe(false);
+    expect(chat.queue).toEqual([{ id: 'q1', text: 'queued' }]);
+    expect(newSession).not.toHaveBeenCalled();
+    expect(sendPromptBridge).not.toHaveBeenCalled();
+    expect(queueAdd).not.toHaveBeenCalled();
+    expect(
+      store.get().toasts.some(
+        (toast) =>
+          toast.kind === 'info' &&
+          toast.text === 'Session renamed to New title',
+      ),
+    ).toBe(true);
+  });
+
+  it('finds commands from the commands catalog metadata', async () => {
+    seed({ acpId: 'acp-1', commands: [] });
+    store.set({
+      commandsCatalog: [
+        { name: 'rename', description: 'Catalog rename', _meta: commandMeta() },
+      ],
+    });
+    runCommand.mockResolvedValue({ output: '' });
+
+    await sendPrompt({ text: '/rename Catalog title' });
+
+    expect(runCommand).toHaveBeenCalledWith({
+      sessionId: 'acp-1',
+      name: 'rename',
+      args: 'Catalog title',
+    });
+  });
+
+  it('warns when a session command runs without an active session', async () => {
+    seed({ acpId: '', peggId: '', commands: [renameCommand], items: [] });
+
+    await sendPrompt({ text: '/rename New title' });
+
+    expect(runCommand).not.toHaveBeenCalled();
+    expect(newSession).not.toHaveBeenCalled();
+    const toast = store.get().toasts.find((item) => item.kind === 'warn');
+    expect(toast?.text).toMatch(/no active session/i);
+  });
+
+  it('warns when a running-only command is idle', async () => {
+    seed({
+      acpId: 'acp-1',
+      running: false,
+      commands: [
+        {
+          name: 'btw',
+          description: 'Ask a side question',
+          _meta: commandMeta({
+            'com.pegg/allowIdle': false,
+            'com.pegg/allowRunning': true,
+          }),
+        },
+      ],
+      items: [],
+    });
+
+    await sendPrompt({ text: '/btw why?' });
+
+    expect(runCommand).not.toHaveBeenCalled();
+    const toast = store.get().toasts.find((item) => item.kind === 'warn');
+    expect(toast?.text).toMatch(/only available while the agent is running/i);
+  });
+
+  it('warns when an idle-only command runs while the agent is running', async () => {
+    seed({
+      acpId: 'acp-1',
+      running: true,
+      commands: [
+        {
+          name: 'idlecmd',
+          description: 'Idle only',
+          _meta: commandMeta({ 'com.pegg/allowRunning': false }),
+        },
+      ],
+      items: [],
+    });
+
+    await sendPrompt({ text: '/idlecmd now' });
+
+    expect(runCommand).not.toHaveBeenCalled();
+    expect(queueAdd).not.toHaveBeenCalled();
+    const toast = store.get().toasts.find((item) => item.kind === 'warn');
+    expect(toast?.text).toMatch(/not available while the agent is running/i);
+  });
+
+  it('toasts command failures as errors without touching chat', async () => {
+    runCommand.mockRejectedValue(new Error('boom'));
+
+    await sendPrompt({ text: '/rename New title' });
+
+    const chat = store.get().chat;
+    expect(chat.items).toEqual([]);
+    expect(chat.running).toBe(false);
+    const toast = store.get().toasts.find((item) => item.kind === 'error');
+    expect(toast?.text).toBe('boom');
+  });
+
+  it('toasts server availability failures as warnings', async () => {
+    runCommand.mockRejectedValue(
+      new Error('only available while the agent is running'),
+    );
+
+    await sendPrompt({ text: '/rename New title' });
+
+    const toast = store.get().toasts.find((item) => item.kind === 'warn');
+    expect(toast?.text).toMatch(/only available while the agent is running/i);
   });
 });
 

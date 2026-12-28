@@ -61,6 +61,7 @@ export interface QueueAttachment {
 export interface SlashCommand {
   name: string;
   description?: string;
+  _meta?: Record<string, unknown>;
 }
 
 export interface SessionConfigSelectOption {

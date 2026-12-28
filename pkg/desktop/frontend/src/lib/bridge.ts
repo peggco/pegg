@@ -92,6 +92,18 @@ export interface QueueItemInput {
   id: string;
 }
 
+export interface CommandInput {
+  sessionId: string;
+  name: string;
+  args: string;
+}
+
+export interface CommandResult {
+  output?: string;
+  agentId?: string;
+  title?: string;
+}
+
 export interface QueueResult {
   item?: QueueItem;
   queue?: QueueItem[];
@@ -208,6 +220,7 @@ const App = GoApp as unknown as {
   ): Promise<SessionListResult>;
   LoadHistory(input: LoadHistoryInput): Promise<HistoryPageResult>;
   SendPrompt(input: PromptInput): Promise<PromptResult>;
+  RunCommand(input: CommandInput): Promise<CommandResult>;
   Cancel(sessionId: string): Promise<void>;
   QueueAdd(input: QueueAddInput): Promise<QueueResult>;
   QueueRemove(input: QueueItemInput): Promise<QueueRemoveResult>;

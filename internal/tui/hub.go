@@ -100,11 +100,7 @@ func (a *App) installHubSkill(source, skillID, name string) {
 		if a.home == nil {
 			return
 		}
-		items := make([]components.ListItem, 0)
-		for _, sk := range skill.List() {
-			items = append(items, components.ListItem{Label: sk.Name, Detail: sk.Description})
-		}
-		a.home.SetSkills(items)
+		a.home.SetSkills(slashPickerItems())
 		a.home.Input().ReplaceSkill(installedName)
 		a.home.DismissPickers()
 		a.clearNoticeKey("hub")

@@ -162,6 +162,8 @@ export function RevealPath(arg1:string):Promise<void>;
 
 export function RevertSession(arg1:string,arg2:string,arg3:number):Promise<acpclient.SessionRevertResult>;
 
+export function RunCommand(arg1:acpclient.CommandRequest):Promise<acpclient.CommandResult>;
+
 export function RunViewCommand(arg1:string):Promise<void>;
 
 export function SaveCompactionSettings(arg1:main.CompactionSettings):Promise<void>;

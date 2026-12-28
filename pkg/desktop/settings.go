@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -10,8 +11,11 @@ import (
 	gruntime "runtime"
 	"sort"
 	"strings"
+	"time"
 
 	agenttools "github.com/peggco/pegg/internal/agent/tools"
+	builtincommands "github.com/peggco/pegg/internal/builtin/commands"
+	"github.com/peggco/pegg/internal/command"
 	"github.com/peggco/pegg/internal/core/config"
 	"github.com/peggco/pegg/internal/decision"
 	"github.com/peggco/pegg/internal/llm"
@@ -1103,19 +1107,80 @@ func (a *App) RemoveProvider(name string) error {
 }
 
 func (a *App) SlashCommands() []acpclient.SlashCommand {
-	if commands := a.agentSkillCommands(); len(commands) > 0 {
+	if commands, ok := a.agentCommandList(); ok {
+		return commands
+	}
+	ensureBuiltinCommands()
+	commands := localSlashCommands(command.List())
+	seen := make(map[string]struct{}, len(commands))
+	for _, item := range commands {
+		seen[item.Name] = struct{}{}
+	}
+	if skills := a.agentSkillCommands(); len(skills) > 0 {
+		for _, item := range skills {
+			if _, shadowed := seen[item.Name]; shadowed {
+				continue
+			}
+			seen[item.Name] = struct{}{}
+			commands = append(commands, item)
+		}
 		return commands
 	}
 	globalDir, _ := config.GetConfigDir()
 	loadDesktopSkills(a.currentWorkspace(), globalDir)
-	skills := skill.List()
-	out := make([]acpclient.SlashCommand, 0, len(skills))
-	for _, sk := range skills {
+	for _, sk := range skill.List() {
+		if _, shadowed := seen[sk.Name]; shadowed {
+			continue
+		}
+		seen[sk.Name] = struct{}{}
 		desc := sk.Description
 		if desc == "" {
 			desc = sk.WhenToUse
 		}
-		out = append(out, acpclient.SlashCommand{Name: sk.Name, Description: desc})
+		commands = append(commands, acpclient.SlashCommand{Name: sk.Name, Description: desc})
+	}
+	return commands
+}
+
+func ensureBuiltinCommands() {
+	_ = builtincommands.Create()
+}
+
+func (a *App) agentCommandList() ([]acpclient.SlashCommand, bool) {
+	a.mu.Lock()
+	client := a.client
+	a.mu.Unlock()
+	if client == nil || !client.Running() {
+		return nil, false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	commands, err := client.ListCommands(ctx)
+	if err != nil {
+		a.logf("commands: list: %v", err)
+		return nil, false
+	}
+	return commands, true
+}
+
+func localSlashCommands(items []command.Command) []acpclient.SlashCommand {
+	out := make([]acpclient.SlashCommand, 0, len(items))
+	for _, item := range items {
+		desc := item.Description
+		if desc == "" {
+			desc = item.Usage
+		}
+		out = append(out, acpclient.SlashCommand{
+			Name:        item.Name,
+			Description: desc,
+			Meta: acpclient.Meta{
+				"com.pegg/command":         true,
+				"com.pegg/source":          item.Source,
+				"com.pegg/requiresSession": item.RequiresSession,
+				"com.pegg/allowIdle":       item.AllowIdle,
+				"com.pegg/allowRunning":    item.AllowRunning,
+			},
+		})
 	}
 	return out
 }

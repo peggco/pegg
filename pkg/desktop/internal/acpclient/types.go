@@ -270,6 +270,25 @@ type SlashCommand struct {
 	} `json:"input,omitempty"`
 }
 
+type CommandListResult struct {
+	Meta     Meta           `json:"_meta,omitempty"`
+	Commands []SlashCommand `json:"commands"`
+}
+
+type CommandRequest struct {
+	Meta      Meta   `json:"_meta,omitempty"`
+	SessionID string `json:"sessionId"`
+	Name      string `json:"name"`
+	Args      string `json:"args"`
+}
+
+type CommandResult struct {
+	Meta    Meta   `json:"_meta,omitempty"`
+	Output  string `json:"output,omitempty"`
+	AgentID string `json:"agentId,omitempty"`
+	Title   string `json:"title,omitempty"`
+}
+
 type SkillsReloadResult struct {
 	Commands []SlashCommand `json:"commands"`
 }

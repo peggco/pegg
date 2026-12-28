@@ -254,7 +254,7 @@ The server pushes spec-compliant `session/update` notifications:
 | `tool_call` | A tool call starts (`toolCallId`, `title`, `name`, `kind`, `status`, `rawInput`, `locations`) |
 | `tool_call_update` | A tool call updates: `in_progress` with partial `rawOutput` while bash runs, then `completed`/`failed` with the final output (`status`, `rawOutput`, optional `content` diff) |
 | `plan` | A `todowrite` call updates the plan (`entries`) |
-| `available_commands_update` | Skills/commands available for the session (`availableCommands`) |
+| `available_commands_update` | Slash commands and skills available for the session (`availableCommands`); real commands carry `_meta["com.pegg/command"] = true` plus `com.pegg/source`, `com.pegg/requiresSession`, `com.pegg/allowIdle`, and `com.pegg/allowRunning` |
 | `current_mode_update` | Mode changed (`currentModeId`) |
 | `config_option_update` | Model/mode/config changed (`configOptions`) |
 | `session_info_update` | Session title/metadata changed (`title`, `updatedAt`) |
@@ -334,6 +334,12 @@ Pegg-specific methods are prefixed with `_` per the ACP extensibility rules:
 | `_pegg/session/queue/send_now` | Remove a queued prompt and inject it into the active run |
 | `_pegg/session/queue/list` | List the session's queued prompts |
 | `_pegg/ask` | Ask the user structured questions (fallback for elicitation) |
+
+Commands marked with `_meta["com.pegg/command"]` in the available-commands list
+are executed with `_pegg/command` instead of `session/prompt`, so they never
+enter session history or the prompt queue. If a client sends a registered
+command through `session/prompt` anyway, the server intercepts it, runs the
+command, and returns without starting an agent turn.
 
 ### Message queue
 

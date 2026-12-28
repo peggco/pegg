@@ -14,6 +14,7 @@ import (
 	"github.com/peggco/pegg/internal/agent"
 	"github.com/peggco/pegg/internal/agent/agents"
 	"github.com/peggco/pegg/internal/agent/attach"
+	"github.com/peggco/pegg/internal/command"
 	"github.com/peggco/pegg/internal/llm"
 	"github.com/peggco/pegg/internal/session"
 	"github.com/peggco/pegg/internal/skill"
@@ -699,9 +700,28 @@ func (s *Server) permissionMode() string {
 }
 
 func availableCommands() []AvailableCommand {
+	cmds := command.List()
+	shadowed := make(map[string]bool, len(cmds))
+	out := make([]AvailableCommand, 0, len(cmds))
+	for _, cmd := range cmds {
+		shadowed[cmd.Name] = true
+		out = append(out, AvailableCommand{
+			Name:        cmd.Name,
+			Description: cmd.Description,
+			Meta: Meta{
+				"com.pegg/command":         true,
+				"com.pegg/source":          cmd.Source,
+				"com.pegg/requiresSession": cmd.RequiresSession,
+				"com.pegg/allowIdle":       cmd.AllowIdle,
+				"com.pegg/allowRunning":    cmd.AllowRunning,
+			},
+		})
+	}
 	skills := skill.List()
-	out := make([]AvailableCommand, 0, len(skills))
 	for _, sk := range skills {
+		if shadowed[sk.Name] {
+			continue
+		}
 		desc := sk.Description
 		if desc == "" {
 			desc = sk.WhenToUse

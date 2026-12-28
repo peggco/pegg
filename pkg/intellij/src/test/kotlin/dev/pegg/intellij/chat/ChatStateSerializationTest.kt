@@ -11,6 +11,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -97,5 +98,31 @@ class ChatStateSerializationTest {
             "allow_once",
             pending[0].jsonObject["options"]?.jsonArray?.first()?.jsonObject?.get("optionId")?.jsonPrimitive?.content,
         )
+    }
+
+    @Test
+    fun `serializes slash command metadata to the shared webview`() {
+        val state = ChatState(
+            commands = mutableListOf(
+                dev.pegg.intellij.acp.SlashCommand(
+                    name = "rename",
+                    description = "Rename the session",
+                    meta = kotlinx.serialization.json.buildJsonObject {
+                        put("com.pegg/command", kotlinx.serialization.json.JsonPrimitive(true))
+                        put("com.pegg/source", kotlinx.serialization.json.JsonPrimitive("builtin"))
+                        put("com.pegg/requiresSession", kotlinx.serialization.json.JsonPrimitive(true))
+                        put("com.pegg/allowIdle", kotlinx.serialization.json.JsonPrimitive(true))
+                        put("com.pegg/allowRunning", kotlinx.serialization.json.JsonPrimitive(true))
+                    },
+                ),
+            ),
+        )
+        val json = ACP_JSON.encodeToString(ChatState.serializer(), state)
+        val obj = ACP_JSON.parseToJsonElement(json).jsonObject
+        val command = obj["commands"]?.jsonArray?.single()?.jsonObject ?: error("missing commands")
+        assertEquals("rename", command["name"]?.jsonPrimitive?.content)
+        val meta = command["_meta"]?.jsonObject ?: error("missing _meta")
+        assertEquals("true", meta["com.pegg/command"]?.jsonPrimitive?.content)
+        assertEquals("builtin", meta["com.pegg/source"]?.jsonPrimitive?.content)
     }
 }

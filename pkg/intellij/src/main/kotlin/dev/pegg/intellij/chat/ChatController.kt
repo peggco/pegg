@@ -16,6 +16,7 @@ import dev.pegg.intellij.acp.AttachmentInfo
 import dev.pegg.intellij.acp.ChatItem
 import dev.pegg.intellij.acp.ChatState
 import dev.pegg.intellij.acp.ComposerAttachment
+import dev.pegg.intellij.acp.CommandResult
 import dev.pegg.intellij.acp.ContentBlock
 import dev.pegg.intellij.acp.ElicitationCreateParams
 import dev.pegg.intellij.acp.HubSkill
@@ -87,6 +88,7 @@ internal data class ChatControllerSeams(
     val activeContext: () -> String,
     val applicationActive: () -> Boolean,
     val notifyCompletion: (String) -> Unit,
+    val request: (suspend (String, JsonElement?, Long) -> JsonElement)? = null,
 )
 
 class ChatController(
@@ -395,12 +397,77 @@ class ChatController(
         emitSessions()
     }
 
+    suspend fun runCommand(name: String, args: String): CommandResult? {
+        val command = synchronized(stateLock) {
+            state.commands.firstOrNull { it.isCommand && it.name == name }
+        }
+        if (command != null) {
+            val unavailable = CommandSupport.availabilityError(
+                command,
+                running = state.running,
+                hasSession = state.acpSessionId != null,
+            )
+            if (unavailable != null) {
+                synchronized(stateLock) { ChatStateOps.addNotice(state, unavailable, "warn") }
+                emitState()
+                return null
+            }
+        }
+        return try {
+            ensureSession()
+            val sessionId = state.acpSessionId ?: throw IllegalStateException("No active session.")
+            val result = request<CommandResult>(
+                "_pegg/command",
+                buildJsonObject {
+                    put("sessionId", sessionId)
+                    put("name", name)
+                    put("args", args)
+                },
+                60_000,
+            )
+            var titleChanged = false
+            synchronized(stateLock) {
+                if (!result.title.isNullOrBlank()) {
+                    state.title = result.title
+                    titleChanged = true
+                }
+                if (result.output.isNotBlank()) {
+                    ChatStateOps.addNotice(state, result.output, "info")
+                }
+            }
+            if (titleChanged) emitSessions()
+            emitState()
+            result
+        } catch (e: Throwable) {
+            synchronized(stateLock) {
+                ChatStateOps.addNotice(state, e.message ?: e.javaClass.simpleName, "error")
+            }
+            emitState()
+            null
+        }
+    }
+
     suspend fun sendPrompt(
         text: String,
         context: String? = null,
         attachments: List<dev.pegg.intellij.acp.ComposerAttachment>? = null,
         includeActiveContext: Boolean = true,
     ) {
+        val parsed = CommandSupport.parse(text, state.commands)
+        if (parsed != null) {
+            val unavailable = CommandSupport.availabilityError(
+                parsed.command,
+                running = state.running,
+                hasSession = state.acpSessionId != null,
+            )
+            if (unavailable != null) {
+                synchronized(stateLock) { ChatStateOps.addNotice(state, unavailable, "warn") }
+                emitState()
+                return
+            }
+            runCommand(parsed.name, parsed.args)
+            return
+        }
         ensureSession()
         val selected = (attachments ?: state.composerAttachments).toList()
         if (text.isBlank() && selected.isEmpty()) return
@@ -1355,13 +1422,11 @@ class ChatController(
 
     private fun isTrusted(): Boolean = seams.trusted()
 
-    private suspend inline fun <reified T> request(method: String, params: JsonElement? = null, timeoutMs: Long): T {
-        val result = client?.request(method, params, timeoutMs)
-            ?: throw IllegalStateException("Pegg server is not running")
-        return ACP_JSON.decodeFromJsonElement(result)
-    }
+    private suspend inline fun <reified T> request(method: String, params: JsonElement? = null, timeoutMs: Long): T =
+        ACP_JSON.decodeFromJsonElement(requestRaw(method, params, timeoutMs))
 
     private suspend fun requestRaw(method: String, params: JsonElement? = null, timeoutMs: Long): JsonElement =
-        client?.request(method, params, timeoutMs)
+        seams.request?.invoke(method, params, timeoutMs)
+            ?: client?.request(method, params, timeoutMs)
             ?: throw IllegalStateException("Pegg server is not running")
 }
