@@ -164,6 +164,17 @@ func (m *activeWorkModal) HandleMouse(x, y int, buttons tcell.ButtonMask) bool {
 		return true
 	}
 	if buttons&tcell.ButtonPrimary == 0 {
+		for _, row := range m.rows {
+			if !activeInRegion(row.region, x, y) {
+				continue
+			}
+			if row.index != m.selected {
+				m.selected = row.index
+				m.app.requestRedraw()
+				return true
+			}
+			return false
+		}
 		return false
 	}
 	if !activeInRegion(m.region, x, y) {
