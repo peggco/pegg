@@ -27,6 +27,7 @@ import type {
 import { resolveTheme, applyTheme } from "../lib/theme";
 import { readStoredLanguage, setLanguage } from "../lib/i18n";
 import { clampSidebarWidth } from "../lib/sidebar";
+import { parseSlashCommand, type ParsedSlashCommand } from "../lib/slash";
 import {
   addAsk,
   addNotice,
@@ -680,12 +681,56 @@ function autoRevertAttachments(
   }));
 }
 
+async function executeSlashCommand(
+  parsed: ParsedSlashCommand,
+  chat: ChatState,
+): Promise<void> {
+  const meta = parsed.command._meta ?? {};
+  if (meta["com.pegg/requiresSession"] === true && !chat.acpId) {
+    store.toast("warn", "No active session");
+    return;
+  }
+  const allowIdle = meta["com.pegg/allowIdle"] !== false;
+  const allowRunning = meta["com.pegg/allowRunning"] !== false;
+  if (chat.running && !allowRunning) {
+    store.toast("warn", "This command is not available while the agent is running");
+    return;
+  }
+  if (!chat.running && !allowIdle) {
+    store.toast("warn", "This command is only available while the agent is running");
+    return;
+  }
+  try {
+    const res = await api.RunCommand({
+      sessionId: chat.acpId ?? "",
+      name: parsed.name,
+      args: parsed.args,
+    });
+    const output = (res?.output ?? "").trim();
+    if (output) store.toast("info", output);
+  } catch (err) {
+    const message = errorText(err);
+    const unavailable =
+      /no active session|not available while|only available while/i.test(message);
+    store.toast(unavailable ? "warn" : "error", message);
+  }
+}
+
 export async function sendPrompt(input: SendInput): Promise<void> {
   const state = store.get();
   const text = input.text;
   if (!text.trim() && !input.attachments?.length) return;
   if (!state.workspace) {
     store.toast("warn", "Choose a project folder first");
+    return;
+  }
+
+  const parsed = parseSlashCommand(text, [
+    ...state.chat.commands,
+    ...state.commandsCatalog,
+  ]);
+  if (parsed) {
+    await executeSlashCommand(parsed, state.chat);
     return;
   }
 
@@ -1212,6 +1257,18 @@ export function handleUpdates(
     }
     return next;
   });
+  const titleUpdate = live.find(
+    (update) => update.sessionUpdate === "session_info_update" && update.title,
+  );
+  if (titleUpdate?.title) {
+    const title = titleUpdate.title;
+    const ids = new Set([chat.peggId, chat.acpId].filter(Boolean));
+    store.set((state) => ({
+      sessions: state.sessions.map((item) =>
+        ids.has(item.id) ? { ...item, title } : item,
+      ),
+    }));
+  }
 }
 
 const HISTORY_PAGE_SIZE = 200;

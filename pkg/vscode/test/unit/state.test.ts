@@ -229,4 +229,20 @@ describe('chat state', () => {
     expect(state.items).toHaveLength(0);
     expect(state.usage.used).toBe(0);
   });
+
+  it('preserves slash command metadata from available_commands_update', () => {
+    const meta = {
+      'com.pegg/command': true,
+      'com.pegg/source': 'builtin',
+      'com.pegg/requiresSession': true,
+      'com.pegg/allowIdle': true,
+      'com.pegg/allowRunning': true,
+    };
+    const state = applyUpdate(initialState(), {
+      sessionUpdate: 'available_commands_update',
+      availableCommands: [{ name: 'rename', description: 'Rename session', _meta: meta }],
+    });
+    expect(state.commands).toHaveLength(1);
+    expect(state.commands[0]._meta).toEqual(meta);
+  });
 });

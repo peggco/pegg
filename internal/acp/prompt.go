@@ -17,6 +17,7 @@ import (
 	"github.com/peggco/pegg/internal/agent"
 	"github.com/peggco/pegg/internal/agent/attach"
 	"github.com/peggco/pegg/internal/builtin/tools/shell"
+	"github.com/peggco/pegg/internal/command"
 	"github.com/peggco/pegg/internal/llm"
 	runpkg "github.com/peggco/pegg/internal/run"
 	"github.com/peggco/pegg/internal/session"
@@ -64,6 +65,12 @@ func (s *Server) handleSessionPrompt(ctx context.Context, params json.RawMessage
 	acpSess, ok := s.getSession(string(req.SessionId))
 	if !ok {
 		return nil, &RPCError{Code: ErrCodeResourceNotFound, Message: "session not found", Data: map[string]any{"sessionId": req.SessionId}}
+	}
+	if name, args, matched := command.Parse(extractPromptText(req.Prompt)); matched {
+		if _, err := s.runACPCommand(ctx, acpSess, string(req.SessionId), name, args); err != nil {
+			return nil, err
+		}
+		return SessionPromptResult{StopReason: StopReasonEndTurn}, nil
 	}
 	input, attachments, err := s.preparePrompt(ctx, acpSess, req.Prompt)
 	if err != nil {

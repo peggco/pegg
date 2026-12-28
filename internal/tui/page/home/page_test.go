@@ -414,7 +414,7 @@ func TestHomeSkillPickerRendersSkills(t *testing.T) {
 	if !cellContains(s, 100, 30, "go-development") {
 		t.Error("skill item not rendered in the picker")
 	}
-	if !cellContains(s, 100, 30, "Skills") {
+	if !cellContains(s, 100, 30, "Commands & skills") {
 		t.Error("picker title not rendered")
 	}
 }

@@ -23,6 +23,7 @@ import (
 	"github.com/peggco/pegg/internal/agent/agents"
 	"github.com/peggco/pegg/internal/agent/attach"
 	"github.com/peggco/pegg/internal/builtin/middlewares/compaction"
+	"github.com/peggco/pegg/internal/command"
 	"github.com/peggco/pegg/internal/core/config"
 	"github.com/peggco/pegg/internal/core/event"
 	"github.com/peggco/pegg/internal/llm"
@@ -182,33 +183,9 @@ func (c *CLI) runRun(out io.Writer, in io.Reader, message string, opts runOption
 		orch.Attachments = fileAttachments
 	}
 
-	renderer := newRunRenderer(out, in, orch.ID, opts.showThinking, opts.showSubagent)
-	renderer.bus = c.bus
-	renderer.ctx = ctx
-	if err := renderer.subscribe(c.bus); err != nil {
-		return err
-	}
-	defer renderer.unsubscribe(c.bus)
-
-	modelName := mdl.ID
-	if mdl.Name != "" {
-		modelName = mdl.Name
-	}
-	bannerMode := ""
-	if mode != agent.ModeAuto {
-		bannerMode = string(mode)
-	}
-	renderer.banner(prov.Name(), modelName, bannerMode)
-	if len(opts.files) > 0 {
-		renderer.attachments(opts.files)
-	}
-	if resume != nil {
-		renderer.renderSessionHistory(resumeMsgs)
-		orch.SetSessionID(resume.ID)
-	}
-
 	history := make([]llm.Message, 0, len(resumeMsgs)+1)
-	if resume != nil {
+	hadResume := resume != nil
+	if hadResume {
 		if orch.SystemPrompt != "" {
 			history = append(history, llm.SystemMessage(orch.SystemPrompt))
 		}
@@ -230,6 +207,45 @@ func (c *CLI) runRun(out io.Writer, in io.Reader, message string, opts runOption
 			AgentID:   orch.ID,
 			SessionID: sess.ID,
 		})
+	}
+
+	if name, args, ok := command.Parse(message); ok {
+		sessionID := ""
+		if resume != nil {
+			sessionID = resume.ID
+		}
+		outText, cmdErr := c.executeSlashCommand(ctx, sessionID, name, args)
+		if cmdErr != nil {
+			fmt.Fprintln(out, cmdErr.Error())
+		} else if outText != "" {
+			fmt.Fprintln(out, outText)
+		}
+		return nil
+	}
+
+	renderer := newRunRenderer(out, in, orch.ID, opts.showThinking, opts.showSubagent)
+	renderer.bus = c.bus
+	renderer.ctx = ctx
+	if err := renderer.subscribe(c.bus); err != nil {
+		return err
+	}
+	defer renderer.unsubscribe(c.bus)
+
+	modelName := mdl.ID
+	if mdl.Name != "" {
+		modelName = mdl.Name
+	}
+	bannerMode := ""
+	if mode != agent.ModeAuto {
+		bannerMode = string(mode)
+	}
+	renderer.banner(prov.Name(), modelName, bannerMode)
+	if len(opts.files) > 0 {
+		renderer.attachments(opts.files)
+	}
+	if hadResume {
+		renderer.renderSessionHistory(resumeMsgs)
+		orch.SetSessionID(resume.ID)
 	}
 
 	var lease *runpkg.Lease
@@ -431,6 +447,19 @@ func (c *CLI) runChatLoop(ctx context.Context, orch *agent.Agent, renderer *runR
 			if !tty {
 				renderer.write("> %s\n", line)
 			}
+			if name, args, ok := command.Parse(line); ok {
+				sessionID := ""
+				if sess != nil {
+					sessionID = sess.ID
+				}
+				outText, cmdErr := c.executeSlashCommand(ctx, sessionID, name, args)
+				if cmdErr != nil {
+					renderer.write("%s\n", cmdErr.Error())
+				} else if outText != "" {
+					renderer.write("%s\n", outText)
+				}
+				continue
+			}
 			var err error
 			history, err = c.runChatAgent(ctx, orch, line, history, sess)
 			if err != nil {
@@ -478,6 +507,19 @@ func (c *CLI) runChatAgent(ctx context.Context, orch *agent.Agent, line string, 
 		return history, err
 	}
 	return history, nil
+}
+
+func (c *CLI) executeSlashCommand(ctx context.Context, sessionID, name, args string) (string, error) {
+	res, err := command.Execute(ctx, command.Env{
+		SessionID: sessionID,
+		Running:   false,
+		Sessions:  c.sessions,
+		Bus:       c.bus,
+	}, name, args)
+	if err != nil {
+		return "", err
+	}
+	return res.Output, nil
 }
 
 func isChatExit(line string) bool {

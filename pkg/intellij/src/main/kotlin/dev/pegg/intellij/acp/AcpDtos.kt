@@ -108,7 +108,24 @@ data class PlanEntry(
 )
 
 @Serializable
-data class SlashCommand(val name: String, val description: String? = null)
+data class SlashCommand(
+    val name: String,
+    val description: String? = null,
+    @SerialName("_meta") val meta: JsonObject? = null,
+) {
+    val isCommand: Boolean get() = metaBool(meta, "com.pegg/command") == true
+    val source: String? get() = metaString(meta, "com.pegg/source")
+    val requiresSession: Boolean get() = metaBool(meta, "com.pegg/requiresSession") == true
+    val allowIdle: Boolean get() = metaBool(meta, "com.pegg/allowIdle") != false
+    val allowRunning: Boolean get() = metaBool(meta, "com.pegg/allowRunning") != false
+}
+
+@Serializable
+data class CommandResult(
+    val output: String = "",
+    val agentId: String? = null,
+    val title: String? = null,
+)
 
 @Serializable
 data class HubSkill(

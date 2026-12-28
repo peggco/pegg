@@ -460,6 +460,18 @@ func (c *Client) ListSkills(ctx context.Context) ([]SkillInfo, error) {
 	return res.Skills, nil
 }
 
+func (c *Client) ListCommands(ctx context.Context) ([]SlashCommand, error) {
+	raw, err := c.Request(ctx, "_pegg/commands/list", map[string]any{})
+	if err != nil {
+		return nil, err
+	}
+	var res CommandListResult
+	if err := json.Unmarshal(raw, &res); err != nil {
+		return nil, err
+	}
+	return res.Commands, nil
+}
+
 func (c *Client) Notify(method string, params any) error {
 	msg := map[string]any{"jsonrpc": "2.0", "method": method}
 	if params != nil {

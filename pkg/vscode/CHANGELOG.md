@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Built-in slash commands such as `/rename <title>` now appear above skills in
+  the `/` command menu and run directly through the ACP command RPC instead of
+  being sent as chat messages or added to the queue.
 - Added deterministic end-to-end tests against the real Pegg binary and local
   mock LLM, covering the chat controller prompt/tool/permission/cancel flows and
   the webview host contract.

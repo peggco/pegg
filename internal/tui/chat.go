@@ -15,6 +15,7 @@ import (
 	"github.com/peggco/pegg/internal/agent/attach"
 	"github.com/peggco/pegg/internal/builtin/middlewares/compaction"
 	"github.com/peggco/pegg/internal/changejournal"
+	"github.com/peggco/pegg/internal/command"
 	"github.com/peggco/pegg/internal/core/event"
 	corehook "github.com/peggco/pegg/internal/core/hook"
 	"github.com/peggco/pegg/internal/llm"
@@ -1460,6 +1461,10 @@ func (a *App) addToolItem(t *agentTranscript, call llm.ToolCall, agentID string)
 
 func (a *App) submitMessage(input string) {
 	input = strings.TrimSpace(input)
+	if name, args, ok := command.Parse(input); ok {
+		a.submitCommand(name, args)
+		return
+	}
 
 	a.chatMu.Lock()
 	attachments := make([]llm.Attachment, len(a.home.AttachmentBar().Attachments()))
@@ -1502,6 +1507,69 @@ func (a *App) submitMessage(input string) {
 	a.chatMu.Unlock()
 
 	go a.runAgentWithAttachments(input, attachments)
+}
+
+func (a *App) submitCommand(name, args string) {
+	a.chatMu.Lock()
+	sid := ""
+	if a.session != nil {
+		sid = a.session.info.ID
+	} else {
+		sid = a.followSessionID
+	}
+	running := a.running
+	var ag *agent.Agent
+	if running && a.agent != nil && a.agentCancel != nil {
+		ag = a.agent
+	}
+	env := command.Env{
+		SessionID: sid,
+		Running:   running,
+		Agent:     ag,
+		Sessions:  a.deps.Sessions,
+		Bus:       a.bus,
+	}
+	ctx := a.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	a.chatMu.Unlock()
+
+	go func() {
+		res, err := command.Execute(ctx, env, name, args)
+		if err != nil {
+			a.showCommandError(err)
+			return
+		}
+		a.showCommandResult(res, sid)
+	}()
+}
+
+func (a *App) showCommandResult(res command.Result, sessionID string) {
+	if res.Title != "" && sessionID != "" {
+		a.chatMu.Lock()
+		if a.session != nil && a.session.info.ID == sessionID {
+			a.session.info.Title = res.Title
+		}
+		a.chatMu.Unlock()
+	}
+	if strings.TrimSpace(res.Output) != "" {
+		a.noticeCenter().Push(components.NoticeInfo, res.Output, "")
+	}
+}
+
+func (a *App) showCommandError(err error) {
+	if err == nil {
+		return
+	}
+	level := components.NoticeError
+	if errors.Is(err, command.ErrNoSession) ||
+		errors.Is(err, command.ErrRunning) ||
+		errors.Is(err, command.ErrNotRunning) ||
+		errors.Is(err, command.ErrUsage) {
+		level = components.NoticeWarning
+	}
+	a.noticeCenter().Push(level, err.Error(), "")
 }
 
 func (a *App) runAgent(input string) {

@@ -342,6 +342,10 @@ func (s *Server) dispatch(ctx context.Context, id any, method string, params jso
 		result, handlerErr = s.handleSessionQueueList(ctx, params)
 	case "_pegg/models":
 		result, handlerErr = s.handleListModels(ctx, params)
+	case "_pegg/commands/list":
+		result, handlerErr = s.handleCommandsList(ctx, params)
+	case "_pegg/command":
+		result, handlerErr = s.handleCommand(ctx, params)
 	case "_pegg/skills/reload":
 		result, handlerErr = s.handleSkillsReload(ctx, params)
 	case "_pegg/skills/list":

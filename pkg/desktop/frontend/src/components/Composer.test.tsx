@@ -191,6 +191,48 @@ describe('Composer slash skills', () => {
     fireEvent.keyDown(editor, { key: 'Escape' });
     expect(container.querySelector('.slash-menu')).toBeNull();
   });
+
+  it('pins marked slash commands above skills', () => {
+    setup([
+      { name: 'remotion', description: 'Make videos' },
+      {
+        name: 'rename',
+        description: 'Rename current session',
+        _meta: { 'com.pegg/command': true },
+      },
+    ]);
+    const { container, editor } = mount();
+
+    act(() => type(editor, '/'));
+    const names = Array.from(
+      container.querySelectorAll('.slash-menu .slash-item .cmd'),
+    ).map((node) => node.textContent);
+
+    expect(names[0]).toBe('/rename');
+    expect(names.indexOf('/rename')).toBeLessThan(names.indexOf('/remotion'));
+  });
+
+  it('submits a picked command chip with its arguments', () => {
+    setup([
+      {
+        name: 'rename',
+        description: 'Rename current session',
+        _meta: { 'com.pegg/command': true },
+      },
+    ]);
+    const { editor } = mount();
+
+    act(() => type(editor, '/ren'));
+    fireEvent.keyDown(editor, { key: 'Enter' });
+    expect(editor.querySelector('[data-chip="rename"]')).not.toBeNull();
+    act(() => appendText(editor, 'My new title'));
+    fireEvent.keyDown(editor, { key: 'Enter' });
+
+    expect(submitPrompt).toHaveBeenCalledWith({
+      text: '/rename My new title',
+      attachments: [],
+    });
+  });
 });
 
 function seedHistory(...prompts: string[]) {

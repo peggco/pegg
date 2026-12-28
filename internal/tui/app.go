@@ -18,6 +18,7 @@ import (
 	"github.com/peggco/pegg/internal/agent"
 	"github.com/peggco/pegg/internal/agent/agents"
 	"github.com/peggco/pegg/internal/agent/attach"
+	"github.com/peggco/pegg/internal/command"
 	"github.com/peggco/pegg/internal/core/config"
 	"github.com/peggco/pegg/internal/core/event"
 	"github.com/peggco/pegg/internal/core/update"
@@ -442,11 +443,7 @@ func (a *App) build() {
 	a.chat.SetOnLoadMore(a.loadMore)
 	a.chat.SetOnSubagentHistory(a.openSubagentHistory)
 
-	var skillItems []components.ListItem
-	for _, sk := range skill.List() {
-		skillItems = append(skillItems, components.ListItem{Label: sk.Name, Detail: sk.Description})
-	}
-	page.SetSkills(skillItems)
+	page.SetSkills(slashPickerItems())
 	page.SetOnHubSearch(a.searchHubSkills)
 	page.SetOnHubInstall(a.installHubSkill)
 
@@ -505,6 +502,28 @@ func (a *App) build() {
 	a.screen.EnablePaste()
 	a.screen.EnableFocus()
 	a.draw()
+}
+
+func slashPickerItems() []components.ListItem {
+	cmds := command.List()
+	skills := skill.List()
+	items := make([]components.ListItem, 0, len(cmds)+len(skills))
+	shadowed := make(map[string]bool, len(cmds))
+	for _, c := range cmds {
+		shadowed[c.Name] = true
+		items = append(items, components.ListItem{
+			Label:  c.Name,
+			Detail: c.Description,
+			Data:   "command",
+		})
+	}
+	for _, sk := range skills {
+		if shadowed[sk.Name] {
+			continue
+		}
+		items = append(items, components.ListItem{Label: sk.Name, Detail: sk.Description})
+	}
+	return items
 }
 
 func (a *App) maybeShowProviderOnboarding() {

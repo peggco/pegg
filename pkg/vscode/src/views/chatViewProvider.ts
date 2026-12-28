@@ -150,6 +150,12 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
             this.log.warn('Prompt failed', err);
           }
           return;
+        case 'runCommand': {
+          const name = String(message.name ?? '').trim();
+          if (!name) return;
+          await this.controller.runCommand(name, String(message.args ?? ''));
+          return;
+        }
         case 'stop':
           await this.controller.cancel();
           return;

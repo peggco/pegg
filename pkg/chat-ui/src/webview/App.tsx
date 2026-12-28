@@ -9,6 +9,7 @@ import {
   type ToolState,
 } from '../state';
 import type { AttachmentInfo, PlanEntry, RevertState } from '../types';
+import { isSlashCommand, parseSlashCommand } from '../commands';
 import { filterTodoTools, isTodoTool, planEntriesFromInput } from '../plan';
 import {
   createPromptHistory,
@@ -631,6 +632,15 @@ export function App() {
   function send() {
     const value = text.trim();
     if (!value && state.composerAttachments.length === 0) return;
+    const parsed = parseSlashCommand(value, state.commands);
+    if (parsed) {
+      host.postMessage({ type: 'runCommand', name: parsed.name, args: parsed.args });
+      setText('');
+      textRef.current = '';
+      setPopup(null);
+      requestAnimationFrame(() => scrollToBottom(true));
+      return;
+    }
     if (value) promptHistory.current = rememberPrompt(promptHistory.current, value);
     host.postMessage({ type: 'send', text: value });
     setText('');
@@ -2409,18 +2419,20 @@ function handleMarkdownClick(event: React.MouseEvent) {
 function buildSuggestions(
   popup: PopupState | null,
   files: string[],
-  commands: { name: string; description?: string }[],
+  commands: { name: string; description?: string; _meta?: Record<string, unknown> }[],
 ): Suggestion[] {
   if (!popup) return [];
   const query = popup.query.toLowerCase();
   if (popup.kind === 'command') {
-    return commands
-      .filter((command) => !query || command.name.toLowerCase().includes(query))
-      .sort((a, b) => {
-        const ap = a.name.toLowerCase().startsWith(query) ? 1 : 0;
-        const bp = b.name.toLowerCase().startsWith(query) ? 1 : 0;
-        return bp - ap || a.name.localeCompare(b.name);
-      })
+    const compare = (a: { name: string }, b: { name: string }) => {
+      const ap = a.name.toLowerCase().startsWith(query) ? 1 : 0;
+      const bp = b.name.toLowerCase().startsWith(query) ? 1 : 0;
+      return bp - ap || a.name.localeCompare(b.name);
+    };
+    const matching = commands.filter((command) => !query || command.name.toLowerCase().includes(query));
+    const commandEntries = matching.filter(isSlashCommand).sort(compare);
+    const skillEntries = matching.filter((command) => !isSlashCommand(command)).sort(compare);
+    return [...commandEntries, ...skillEntries]
       .slice(0, 50)
       .map((command) => ({
         kind: 'command' as const,

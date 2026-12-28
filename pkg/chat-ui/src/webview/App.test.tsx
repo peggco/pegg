@@ -217,4 +217,70 @@ describe('chat-ui prompt history', () => {
     fireEvent.click(container.querySelector('.revert-undo')!);
     expect(postMessage).toHaveBeenCalledWith({ type: 'undoRevert', snapshotId: 'snap-1' });
   });
+
+  it('pins slash commands above skills in the command picker', () => {
+    const { container, textarea } = mount();
+    const commandMeta = {
+      'com.pegg/command': true,
+      'com.pegg/source': 'builtin',
+      'com.pegg/requiresSession': true,
+      'com.pegg/allowIdle': true,
+      'com.pegg/allowRunning': true,
+    };
+    pushState({
+      ...session(),
+      commands: [
+        { name: 'alpha-skill', description: 'Skill' },
+        { name: 'zeta', description: 'Built-in command', _meta: commandMeta },
+      ],
+    });
+
+    fireEvent.change(textarea, { target: { value: '/' } });
+    const labels = Array.from(container.querySelectorAll('.suggestion-name')).map(
+      (node) => node.textContent,
+    );
+    expect(labels).toEqual(['/zeta', '/alpha-skill']);
+  });
+
+  it('dispatches marked slash commands without sending a normal prompt', () => {
+    const { textarea } = mount();
+    const commandMeta = {
+      'com.pegg/command': true,
+      'com.pegg/source': 'builtin',
+      'com.pegg/requiresSession': true,
+      'com.pegg/allowIdle': true,
+      'com.pegg/allowRunning': true,
+    };
+    pushState({
+      ...session(),
+      commands: [
+        { name: 'rename', description: 'Rename session', _meta: commandMeta },
+        { name: 'review', description: 'Review skill' },
+      ],
+    });
+
+    fireEvent.change(textarea, { target: { value: '/rename New title' } });
+    fireEvent.keyDown(textarea, { key: 'Enter' });
+
+    expect(postMessage).toHaveBeenCalledWith({
+      type: 'runCommand',
+      name: 'rename',
+      args: 'New title',
+    });
+    expect(postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'send' }));
+    expect(textarea.value).toBe('');
+  });
+
+  it('keeps unmarked skill commands on the normal prompt path', () => {
+    const { textarea } = mount();
+    pushState({
+      ...session(),
+      commands: [{ name: 'review', description: 'Review skill' }],
+    });
+
+    fireEvent.change(textarea, { target: { value: '/review fix this' } });
+    fireEvent.keyDown(textarea, { key: 'Enter' });
+
+    expect(postMessage).toHaveBeenCalledWith({ type: 'send', text: '/review fix this' });
+  });
 });

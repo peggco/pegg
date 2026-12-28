@@ -26,7 +26,7 @@ import {
   resetPromptHistory,
   type PromptHistory,
 } from '../lib/history';
-import { slashToken } from '../lib/slash';
+import { isSlashCommand, slashToken } from '../lib/slash';
 import {
   attachFiles,
   cancelPrompt,
@@ -195,9 +195,15 @@ export function Composer({
     if (slashQuery === null) return [];
     const merged = [...commands];
     for (const item of [...catalog, ...DEFAULT_COMMANDS]) {
-      if (!merged.some((c) => c.name === item.name)) merged.push(item);
+      const index = merged.findIndex((c) => c.name === item.name);
+      if (index < 0) merged.push(item);
+      else if (!isSlashCommand(merged[index]) && isSlashCommand(item)) merged[index] = item;
     }
-    return merged.filter((c) => c.name.toLowerCase().includes(slashQuery));
+    const filtered = merged.filter((c) => c.name.toLowerCase().includes(slashQuery));
+    return [
+      ...filtered.filter(isSlashCommand),
+      ...filtered.filter((c) => !isSlashCommand(c)),
+    ];
   }, [commands, catalog, slashQuery]);
 
   const slashCount = slashQuery === null ? 0 : slashItems.length + remoteSkills.length;

@@ -241,3 +241,25 @@ func TestSaveMemorySettingsPersistsObserverRelevanceAndGate(t *testing.T) {
 		t.Fatalf("score gate = %q relevance=%+v, want relevance cleared", loaded.Memory.Gate, loaded.Memory.Relevance)
 	}
 }
+
+func TestSlashCommandsFallbackIncludesBuiltinMetadata(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+
+	got := NewApp().SlashCommands()
+	for _, cmd := range got {
+		if cmd.Name != "rename" {
+			continue
+		}
+		if cmd.Meta["com.pegg/command"] != true {
+			t.Fatalf("rename meta = %+v, want com.pegg/command=true", cmd.Meta)
+		}
+		if cmd.Meta["com.pegg/source"] != "builtin" {
+			t.Fatalf("rename source = %v, want builtin", cmd.Meta["com.pegg/source"])
+		}
+		if cmd.Meta["com.pegg/requiresSession"] != true {
+			t.Fatalf("rename meta = %+v, want requiresSession=true", cmd.Meta)
+		}
+		return
+	}
+	t.Fatalf("rename missing from slash commands: %+v", got)
+}

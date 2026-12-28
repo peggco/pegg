@@ -2,6 +2,7 @@ package builtin
 
 import (
 	"github.com/peggco/pegg/internal/builtin/agents"
+	"github.com/peggco/pegg/internal/builtin/commands"
 	"github.com/peggco/pegg/internal/builtin/middlewares"
 	"github.com/peggco/pegg/internal/builtin/reminders"
 	"github.com/peggco/pegg/internal/builtin/tools"
@@ -33,6 +34,9 @@ func Create(fs *vfs.VFS, sess *session.Manager, opts Options) error {
 		Sessions: sess,
 	})
 	tools.Create(fs, sess)
+	if err := commands.Create(); err != nil {
+		return err
+	}
 	if opts.Memory != nil {
 		if err := opts.Memory.Start(); err != nil {
 			return err

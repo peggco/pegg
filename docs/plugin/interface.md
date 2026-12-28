@@ -259,3 +259,35 @@ func (p *MyPlugin) ExecuteTUIAction(req peggplugin.TUIActionRequest) (*peggplugi
 - Return a `Page` in `TUIActionResult` to refresh the tab immediately; `r` also
   refreshes through `TUIPages`.
 - Old plugins that do not declare `tui` are unaffected.
+
+## Slash commands
+
+Plugin commands registered with the `commands` capability can also appear in the
+chat `/` picker by setting `Slash` on the `CommandSpec`:
+
+```go
+func (p *MyPlugin) Commands() ([]peggplugin.CommandSpec, error) {
+    return []peggplugin.CommandSpec{{
+        Use:     "deploy <env>",
+        Short:   "Deploy the current build",
+        MinArgs: 1,
+        MaxArgs: 1,
+        Slash: &peggplugin.SlashSpec{
+            Description:     "Deploy the current build",
+            RequiresSession: true,
+            AllowIdle:       true,
+            AllowRunning:    true,
+        },
+    }}, nil
+}
+```
+
+- `Slash.Name` defaults to the first word of `Use`; `Slash.Description` defaults
+  to `Short`.
+- `RequiresSession` requires an active session. `AllowIdle` and `AllowRunning`
+  control when the slash command can execute; if both are false they default to
+  both allowed.
+- Slash arguments are parsed into positional arguments and flags declared in
+  `Flags` (`--flag value`, `--flag=value`, `--bool-flag`).
+- The command runs through `RunCommand` on the plugin RPC and is not sent to the
+  model or queued in session history.

@@ -4,20 +4,61 @@ icon: lucide/square-terminal
 
 # Commands
 
-Pegg's slash commands are implemented as **skills**: type `/name` in the input
-and Pegg issues a `loadskill` tool call, so the skill's instructions arrive as a
-tool result (or run as a background subagent for `context: fork` skills). The
-built-in commands are `/init`, `/batch`, `/orchestrate`, `/goal`, `/review`,
-`/rule`, and `/skillify` — and you can
-[add your own](../configurations/skills.md#creating-your-own)
-with a `SKILL.md` file.
+Pegg has two kinds of slash entries, both shown in the `/` picker:
+
+- **Commands** are real actions executed by the client through a shared command
+  registry. They are not sent to the model and are never queued or written to
+  session history. Every command declares whether it requires an active session,
+  can run while the agent is idle, and can run while the agent is busy.
+- **Skills** are instructions: typing `/name` makes Pegg issue a `loadskill` tool
+  call, so the skill's instructions arrive as a tool result (or run as a
+  background subagent for `context: fork` skills). The built-in skill commands
+  are `/init`, `/batch`, `/orchestrate`, `/goal`, `/review`, `/rule`, and
+  `/skillify` — and you can
+  [add your own](../configurations/skills.md#creating-your-own)
+  with a `SKILL.md` file.
 
 In the TUI and the [VS Code extension](../usage/vscode.md), type `/` in the input to
-open the picker and filter by name. The same token works in the CLI
-(`pegg run "/init"`) and inside subagent task messages.
+open the picker and filter by name. Commands are listed above skills. The same
+token works in the CLI (`pegg run "/init"`) and inside subagent task messages.
+Plugin commands can opt into the picker by setting `Slash` on their
+`CommandSpec`.
 
 In VS Code, the `@pegg` chat participant also exposes `/explain`, `/fix`,
 `/review`, `/tests`, `/init`, `/rule`, and `/batch` directly in the Chat view.
+
+## Built-in commands
+
+### `/rename`
+
+Renames the current session:
+
+```
+/rename New session title
+```
+
+Requires an active session. It works whether the agent is idle or currently
+running, and it does not interrupt, queue, or send anything to the model. The
+new title is stored on the session and advertised to clients through the normal
+session-title update.
+
+### `/btw`
+
+Asks the agent a side question while it is working:
+
+```
+/btw What is the current status?
+```
+
+Only available while the current session has an actively running local agent.
+The question is sent to a forked side agent that receives the parent's system
+prompt and conversation history, does not interrupt or block the main run, and
+cannot modify files or spawn work. The answer streams in a separate transcript
+view like a subagent screen, and the exchange is stored as a hidden child
+session (`is_subagent = 1`, `parent_id = <parent session id>`), leaving the main
+session history untouched.
+
+## Skills
 
 ## `/init`
 
@@ -152,12 +193,12 @@ workflow.
 
 ## Other commands
 
-These are the only literal slash commands in the chat loop:
+These literal inputs end the CLI `run --chat` loop:
 
 | Input | Effect |
 |---|---|
 | `exit`, `quit`, `/exit`, `/quit`, `bye` | End the CLI `run --chat` loop |
 
-Anything else starting with `/` that is not a registered skill is left in the
-message text. There is no hidden command palette — Settings (++ctrl+p++ in the TUI)
-and the `/` picker are the full command surface.
+Anything else starting with `/` that is not a registered command or skill is
+left in the message text. There is no hidden command palette — Settings
+(++ctrl+p++ in the TUI) and the `/` picker are the full command surface.
