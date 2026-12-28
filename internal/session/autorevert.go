@@ -6,7 +6,7 @@ import (
 	"github.com/peggco/pegg/internal/llm"
 )
 
-const InterruptAutoRevertWindow = 5 * time.Second
+const InterruptAutoRevertWindow = 10 * time.Second
 
 func ShouldAutoRevertInterrupt(outputStarted bool, elapsed time.Duration) bool {
 	if !outputStarted {

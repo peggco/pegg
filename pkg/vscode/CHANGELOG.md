@@ -5,7 +5,7 @@
 - Added deterministic end-to-end tests against the real Pegg binary and local
   mock LLM, covering the chat controller prompt/tool/permission/cancel flows and
   the webview host contract.
-- Stopping a run before any output, or within 5 seconds after output starts, now
+- Stopping a run before any output, or within 10 seconds after output starts, now
   automatically reverts the last message and restores its text and attachments to
   the composer.
 - Queued messages: sending while the agent is running now adds the message to a

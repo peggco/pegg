@@ -450,7 +450,7 @@ agent's context is cancelled and the in-flight `session/prompt` resolves with
 
 When the cancelled prompt qualifies for auto-revert — the agent had not produced any
 output yet (assistant text, reasoning, or tool activity), or the cancel arrived
-within 5 seconds after output started — the server removes the user message and any
+within 10 seconds after output started — the server removes the user message and any
 partial output from the session and returns `com.pegg/autoRevert` in the prompt
 result's `_meta` alongside `stopReason: "cancelled"`.
 
