@@ -27,6 +27,7 @@ type commandResult struct {
 	AgentID string             `json:"agentId"`
 	Title   string             `json:"title"`
 	Usage   *command.UsageCard `json:"usage,omitempty"`
+	Copy    *string            `json:"copy,omitempty"`
 }
 
 func (s *Server) handleCommandsList(_ context.Context, _ json.RawMessage) (any, error) {
@@ -52,6 +53,7 @@ func (s *Server) handleCommand(ctx context.Context, params json.RawMessage) (any
 		AgentID: res.AgentID,
 		Title:   res.Title,
 		Usage:   res.Usage,
+		Copy:    res.Copy,
 	}, nil
 }
 

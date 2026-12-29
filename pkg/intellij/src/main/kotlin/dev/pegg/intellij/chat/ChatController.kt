@@ -50,6 +50,7 @@ import dev.pegg.intellij.binary.searchDirs
 import dev.pegg.intellij.log.PeggLog
 import dev.pegg.intellij.settings.PeggProjectState
 import dev.pegg.intellij.settings.PeggSettings
+import dev.pegg.intellij.ui.IdeActions
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -89,6 +90,9 @@ internal data class ChatControllerSeams(
     val applicationActive: () -> Boolean,
     val notifyCompletion: (String) -> Unit,
     val request: (suspend (String, JsonElement?, Long) -> JsonElement)? = null,
+    val copyText: (String) -> Unit = { text ->
+        ApplicationManager.getApplication().invokeLater { IdeActions.copy(text) }
+    },
 )
 
 class ChatController(
@@ -426,6 +430,8 @@ class ChatController(
                 60_000,
             )
             var titleChanged = false
+            val copy = result.copy
+            if (!copy.isNullOrBlank()) seams.copyText(copy)
             synchronized(stateLock) {
                 if (!result.title.isNullOrBlank()) {
                     state.title = result.title

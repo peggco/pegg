@@ -18,5 +18,6 @@ func builtins() []command.Command {
 		renameCommand(),
 		btwCommand(),
 		usageCommand(),
+		copyCommand(),
 	}
 }

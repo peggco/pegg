@@ -46,6 +46,7 @@ type Result struct {
 	AgentID string
 	Title   string
 	Usage   *UsageCard
+	Copy    *string
 }
 
 var (

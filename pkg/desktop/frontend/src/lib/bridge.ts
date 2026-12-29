@@ -104,6 +104,7 @@ export interface CommandResult {
   agentId?: string;
   title?: string;
   usage?: UsageCardData;
+  copy?: string;
 }
 
 export interface QueueResult {

@@ -712,6 +712,17 @@ async function executeSlashCommand(
       store.setChat((chat) => addUsageCard(chat, usage));
       return;
     }
+    if (res?.copy != null) {
+      try {
+        await navigator.clipboard.writeText(res.copy);
+      } catch {
+        store.toast("warn", "Clipboard is unavailable");
+        return;
+      }
+      const output = (res.output ?? "").trim();
+      if (output) store.toast("info", output);
+      return;
+    }
     const output = (res?.output ?? "").trim();
     if (output) store.toast("info", output);
   } catch (err) {

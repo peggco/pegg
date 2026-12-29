@@ -44,6 +44,9 @@ class ChatControllerCommandTest {
     private fun usageCommand(meta: JsonObject = meta()): SlashCommand =
         SlashCommand("usage", "Show token usage", meta)
 
+    private fun copyCommand(meta: JsonObject = meta()): SlashCommand =
+        SlashCommand("copy", "Copy the last assistant outputs", meta)
+
     private fun usagePayload() = buildJsonObject {
         put("output", "Usage · test-provider/test-model")
         put(
@@ -77,6 +80,7 @@ class ChatControllerCommandTest {
         commands: List<SlashCommand>,
         running: Boolean = false,
         acpSessionId: String? = "acp-1",
+        copyText: (String) -> Unit = {},
         handler: suspend (String, JsonElement?, Long) -> JsonElement,
     ): Harness {
         val project = dummyProject()
@@ -102,6 +106,7 @@ class ChatControllerCommandTest {
                     calls.add(method to params)
                     handler(method, params, timeout)
                 },
+                copyText = copyText,
             ),
         )
         controller.setField("started", true)
@@ -168,6 +173,30 @@ class ChatControllerCommandTest {
             harness.controller.runCommand("usage", "")
             val after = harness.controller.snapshotState()
             assertEquals(1, after.items.count { it is ChatItem.Usage })
+        }
+    }
+
+    @Test
+    fun `runCommand copies result text and adds info notice`() = runBlocking {
+        val copied = mutableListOf<String>()
+        val harness = harness(
+            listOf(copyCommand()),
+            copyText = { copied.add(it) },
+        ) { _, _, _ ->
+            buildJsonObject {
+                put("output", "Copied 2 assistant messages")
+                put("copy", "first\nsecond")
+            }
+        }
+        harness.use {
+            val result = harness.controller.runCommand("copy", "2")
+            assertNotNull(result)
+            assertEquals("first\nsecond", result.copy)
+            assertEquals(listOf("first\nsecond"), copied)
+            val snapshot = harness.controller.snapshotState()
+            val notice = snapshot.items.last() as ChatItem.Notice
+            assertEquals("info", notice.level)
+            assertEquals("Copied 2 assistant messages", notice.text)
         }
     }
 

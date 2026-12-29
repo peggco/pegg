@@ -23,6 +23,7 @@ import (
 	"github.com/peggco/pegg/internal/agent/agents"
 	"github.com/peggco/pegg/internal/agent/attach"
 	"github.com/peggco/pegg/internal/builtin/middlewares/compaction"
+	"github.com/peggco/pegg/internal/clipboard"
 	"github.com/peggco/pegg/internal/command"
 	"github.com/peggco/pegg/internal/core/config"
 	"github.com/peggco/pegg/internal/core/event"
@@ -526,8 +527,15 @@ func (c *CLI) executeSlashCommand(ctx context.Context, sessionID, name, args str
 	if err != nil {
 		return "", err
 	}
+	if res.Copy != nil {
+		if err := writeClipboard(*res.Copy); err != nil {
+			return "", fmt.Errorf("clipboard copy failed: %w", err)
+		}
+	}
 	return res.Output, nil
 }
+
+var writeClipboard = clipboard.WriteText
 
 func isChatExit(line string) bool {
 	switch line {

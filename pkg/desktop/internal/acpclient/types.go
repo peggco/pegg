@@ -292,6 +292,7 @@ type CommandResult struct {
 	AgentID string             `json:"agentId,omitempty"`
 	Title   string             `json:"title,omitempty"`
 	Usage   *command.UsageCard `json:"usage,omitempty"`
+	Copy    *string            `json:"copy,omitempty"`
 }
 
 type SkillsReloadResult struct {

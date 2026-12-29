@@ -468,6 +468,92 @@ describe('slash commands', () => {
     const toast = store.get().toasts.find((item) => item.kind === 'warn');
     expect(toast?.text).toMatch(/only available while the agent is running/i);
   });
+
+  describe('/copy', () => {
+    const copyCommand: SlashCommand = {
+      name: 'copy',
+      description: 'Copy the last assistant outputs to the clipboard',
+      _meta: commandMeta(),
+    };
+
+    function stubClipboard(writeText: (text: string) => Promise<void>) {
+      const descriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+      Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText },
+        configurable: true,
+      });
+      return () => {
+        if (descriptor) Object.defineProperty(navigator, 'clipboard', descriptor);
+        else delete (navigator as { clipboard?: unknown }).clipboard;
+      };
+    }
+
+    it('writes the copy payload to the clipboard and shows the confirmation', async () => {
+      seed({
+        acpId: 'acp-1',
+        peggId: 'pegg-1',
+        items: [],
+        running: false,
+        commands: [copyCommand],
+      });
+      store.set({ workspace: '/project', commandsCatalog: [], toasts: [] });
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      const restore = stubClipboard(writeText);
+      runCommand.mockResolvedValue({
+        output: 'Copied 2 assistant messages',
+        copy: 'first\nsecond',
+      });
+
+      try {
+        await sendPrompt({ text: '/copy 2' });
+      } finally {
+        restore();
+      }
+
+      expect(runCommand).toHaveBeenCalledWith({
+        sessionId: 'acp-1',
+        name: 'copy',
+        args: '2',
+      });
+      expect(writeText).toHaveBeenCalledWith('first\nsecond');
+      expect(
+        store
+          .get()
+          .toasts.some(
+            (toast) =>
+              toast.kind === 'info' &&
+              toast.text === 'Copied 2 assistant messages',
+          ),
+      ).toBe(true);
+    });
+
+    it('warns and skips the success toast when the clipboard rejects', async () => {
+      seed({
+        acpId: 'acp-1',
+        peggId: 'pegg-1',
+        items: [],
+        running: false,
+        commands: [copyCommand],
+      });
+      store.set({ workspace: '/project', commandsCatalog: [], toasts: [] });
+      const writeText = vi.fn().mockRejectedValue(new Error('denied'));
+      const restore = stubClipboard(writeText);
+      runCommand.mockResolvedValue({
+        output: 'Copied 2 assistant messages',
+        copy: 'first\nsecond',
+      });
+
+      try {
+        await sendPrompt({ text: '/copy 2' });
+      } finally {
+        restore();
+      }
+
+      const toasts = store.get().toasts;
+      expect(toasts.some((toast) => toast.kind === 'warn' && toast.text === 'Clipboard is unavailable')).toBe(true);
+      expect(toasts.some((toast) => toast.kind === 'info')).toBe(false);
+    });
+  });
 });
 
 describe('btw subagent auto-open', () => {
