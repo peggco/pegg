@@ -43,6 +43,7 @@ export namespace acpclient {
 	    output?: string;
 	    agentId?: string;
 	    title?: string;
+	    usage?: command.UsageCard;
 	
 	    static createFrom(source: any = {}) {
 	        return new CommandResult(source);
@@ -54,7 +55,26 @@ export namespace acpclient {
 	        this.output = source["output"];
 	        this.agentId = source["agentId"];
 	        this.title = source["title"];
+	        this.usage = this.convertValues(source["usage"], command.UsageCard);
 	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 	export class ModelInfo {
 	    id: string;
@@ -423,6 +443,39 @@ export namespace binary {
 	        this.source = source["source"];
 	        this.managed = source["managed"];
 	        this.error = source["error"];
+	    }
+	}
+
+}
+
+export namespace command {
+	
+	export class UsageCard {
+	    provider?: string;
+	    model?: string;
+	    inputTokens: number;
+	    outputTokens: number;
+	    totalTokens: number;
+	    cost: number;
+	    contextUsed: number;
+	    contextWindow: number;
+	    contextPercent: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new UsageCard(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.provider = source["provider"];
+	        this.model = source["model"];
+	        this.inputTokens = source["inputTokens"];
+	        this.outputTokens = source["outputTokens"];
+	        this.totalTokens = source["totalTokens"];
+	        this.cost = source["cost"];
+	        this.contextUsed = source["contextUsed"];
+	        this.contextWindow = source["contextWindow"];
+	        this.contextPercent = source["contextPercent"];
 	    }
 	}
 

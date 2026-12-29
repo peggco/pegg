@@ -1534,6 +1534,13 @@ func (a *App) submitCommand(name, args string) {
 		Sessions:  a.deps.Sessions,
 		Bus:       a.bus,
 	}
+	if a.deps.LLM != nil {
+		llmMgr := a.deps.LLM
+		env.ResolveModel = func(provider, model string) (llm.Model, error) {
+			res := llmMgr.SelectNow(llm.SelectRequest{Provider: provider, Model: model, Mode: llm.SelectModeExact})
+			return res.Model, res.Err
+		}
+	}
 	ctx := a.ctx
 	if ctx == nil {
 		ctx = context.Background()
@@ -1558,9 +1565,59 @@ func (a *App) showCommandResult(res command.Result, sessionID string) {
 		}
 		a.chatMu.Unlock()
 	}
+	if res.Usage != nil {
+		a.showUsageCard(res.Usage, sessionID)
+		return
+	}
 	if strings.TrimSpace(res.Output) != "" {
 		a.noticeCenter().Push(components.NoticeInfo, res.Output, "")
 	}
+}
+
+func (a *App) showUsageCard(u *command.UsageCard, sessionID string) {
+	if u == nil {
+		return
+	}
+	a.chatMu.Lock()
+	if sessionID == "" || a.session == nil || a.session.info.ID != sessionID {
+		a.chatMu.Unlock()
+		return
+	}
+	mainID := ""
+	if a.agent != nil {
+		mainID = a.agent.ID
+	}
+	if a.main == nil {
+		a.main = newTranscript(mainID, i18n.T("chat.orchestrator"))
+	}
+	card := &components.UsageCard{
+		Provider:       u.Provider,
+		Model:          u.Model,
+		InputTokens:    u.InputTokens,
+		OutputTokens:   u.OutputTokens,
+		TotalTokens:    u.TotalTokens,
+		Cost:           u.Cost,
+		ContextWindow:  u.ContextWindow,
+		ContextPercent: u.ContextPercent,
+	}
+	viewingMain := a.viewID == a.main.id
+	var item *components.ChatItem
+	if n := len(a.main.items); n > 0 && a.main.items[n-1].Kind == components.ItemUsage {
+		item = a.main.items[n-1]
+		if item.Usage == nil {
+			item.Usage = card
+		} else {
+			*item.Usage = *card
+		}
+	} else {
+		item = &components.ChatItem{Kind: components.ItemUsage, ID: "usage", Usage: card}
+		a.appendItem(a.main, item)
+	}
+	if viewingMain && a.chat != nil {
+		a.chat.StartUsageAnimation(item)
+	}
+	a.chatMu.Unlock()
+	a.requestRedraw()
 }
 
 func (a *App) showCommandError(err error) {

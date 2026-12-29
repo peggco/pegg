@@ -431,7 +431,9 @@ class ChatController(
                     state.title = result.title
                     titleChanged = true
                 }
-                if (result.output.isNotBlank()) {
+                if (result.usage != null) {
+                    ChatStateOps.addUsageCard(state, result.usage)
+                } else if (result.output.isNotBlank()) {
                     ChatStateOps.addNotice(state, result.output, "info")
                 }
             }

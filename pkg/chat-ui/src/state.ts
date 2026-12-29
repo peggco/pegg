@@ -10,9 +10,10 @@ import {
   SlashCommand,
   ToolCallContent,
   RevertState,
+  UsageCardData,
 } from './types';
 
-export type { AttachmentInfo } from './types';
+export type { AttachmentInfo, UsageCardData } from './types';
 
 export interface UsageState {
   used: number;
@@ -80,6 +81,7 @@ export type ChatItem = (
       historyReplay?: boolean;
     }
   | { kind: 'notice'; id: string; text: string; level: 'info' | 'warn' | 'error'; createdAt: number; key?: string }
+  | { kind: 'usage'; id: string; usage: UsageCardData; createdAt: number }
   | { kind: 'error'; id: string; text: string; createdAt: number }
 ) & { seq?: number };
 
@@ -734,6 +736,20 @@ export function addNotice(state: ChatState, text: string, level: 'info' | 'warn'
     level,
     createdAt: Date.now(),
   });
+  return next;
+}
+
+export function addUsageCard(state: ChatState, usage: UsageCardData): ChatState {
+  const createdAt = Date.now();
+  const last = state.items[state.items.length - 1];
+  if (last?.kind === 'usage') {
+    return {
+      ...state,
+      items: [...state.items.slice(0, -1), { ...last, usage, createdAt }],
+    };
+  }
+  const next = { ...state, items: [...state.items], counter: state.counter + 1 };
+  next.items.push({ kind: 'usage', id: `usage-${next.counter}`, usage, createdAt });
   return next;
 }
 

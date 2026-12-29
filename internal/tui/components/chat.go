@@ -218,6 +218,15 @@ func (c *Chat) InvalidateItemPtr(it *ChatItem) {
 	}
 }
 
+func (c *Chat) StartUsageAnimation(it *ChatItem) {
+	if it == nil || it.Usage == nil {
+		return
+	}
+	it.Usage.AnimationStart = c.now
+	c.InvalidateItemPtr(it)
+	c.invalidateLiveCache()
+}
+
 func (c *Chat) rebuildItemIndex() {
 	if len(c.items) == 0 {
 		c.itemIndex = map[*ChatItem]int{}
@@ -933,6 +942,8 @@ func (c *Chat) isLiveItem(it *ChatItem) bool {
 		return it.SubagentStatus == "" || it.SubagentStatus == "running"
 	case ItemThinking:
 		return c.isActiveThinking(it)
+	case ItemUsage:
+		return it.Usage != nil && c.now-it.Usage.AnimationStart < usageCardAnimation
 	}
 	return false
 }
@@ -985,6 +996,8 @@ func (c *Chat) itemLines(it *ChatItem, width int) []Line {
 		lines = WrapSegments([]Segment{
 			{Text: "  " + it.Text, Style: th.Base().Foreground(th.Warning).Background(th.Background)},
 		}, width)
+	case ItemUsage:
+		lines = c.usageCardLines(it, width)
 	}
 	if it.Kind == ItemAssistant {
 		return lines

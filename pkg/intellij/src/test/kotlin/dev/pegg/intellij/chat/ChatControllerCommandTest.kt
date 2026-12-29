@@ -41,6 +41,27 @@ class ChatControllerCommandTest {
     private fun renameCommand(meta: JsonObject = meta()): SlashCommand =
         SlashCommand("rename", "Rename the session", meta)
 
+    private fun usageCommand(meta: JsonObject = meta()): SlashCommand =
+        SlashCommand("usage", "Show token usage", meta)
+
+    private fun usagePayload() = buildJsonObject {
+        put("output", "Usage · test-provider/test-model")
+        put(
+            "usage",
+            buildJsonObject {
+                put("provider", "test-provider")
+                put("model", "test-model")
+                put("inputTokens", 1200)
+                put("outputTokens", 800)
+                put("totalTokens", 2000)
+                put("cost", 0.0123)
+                put("contextUsed", 2000)
+                put("contextWindow", 10000)
+                put("contextPercent", 20.0)
+            },
+        )
+    }
+
     private class Harness(
         val controller: ChatController,
         val scope: CoroutineScope,
@@ -121,6 +142,32 @@ class ChatControllerCommandTest {
             val notice = snapshot.items.last() as ChatItem.Notice
             assertEquals("info", notice.level)
             assertEquals("Session renamed to New title", notice.text)
+        }
+    }
+
+    @Test
+    fun `runCommand adds an ephemeral usage card from a structured result`() = runBlocking {
+        val harness = harness(listOf(usageCommand())) { _, _, _ -> usagePayload() }
+        harness.use {
+            val result = harness.controller.runCommand("usage", "")
+            assertNotNull(result)
+            assertNotNull(result.usage)
+            val snapshot = harness.controller.snapshotState()
+            val card = snapshot.items.last() as ChatItem.Usage
+            assertEquals("test-provider", card.usage.provider)
+            assertEquals("test-model", card.usage.model)
+            assertEquals(1200, card.usage.inputTokens)
+            assertEquals(800, card.usage.outputTokens)
+            assertEquals(2000, card.usage.totalTokens)
+            assertEquals(0.0123, card.usage.cost)
+            assertEquals(2000, card.usage.contextUsed)
+            assertEquals(10000, card.usage.contextWindow)
+            assertEquals(20.0, card.usage.contextPercent)
+            assertTrue(snapshot.items.none { it is ChatItem.Notice })
+
+            harness.controller.runCommand("usage", "")
+            val after = harness.controller.snapshotState()
+            assertEquals(1, after.items.count { it is ChatItem.Usage })
         }
     }
 

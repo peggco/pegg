@@ -146,6 +146,18 @@ export interface SessionConfigOption {
   options?: SessionConfigSelectOption[] | SessionConfigSelectGroup[];
 }
 
+export interface UsageCardData {
+  provider?: string;
+  model?: string;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  cost: number;
+  contextUsed: number;
+  contextWindow: number;
+  contextPercent: number;
+}
+
 export type NoticeSeverity = 'info' | 'warning' | 'error';
 
 export interface Notice {

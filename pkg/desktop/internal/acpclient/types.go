@@ -1,6 +1,10 @@
 package acpclient
 
-import "github.com/goccy/go-json"
+import (
+	"github.com/goccy/go-json"
+
+	"github.com/peggco/pegg/internal/command"
+)
 
 type Meta map[string]any
 
@@ -283,10 +287,11 @@ type CommandRequest struct {
 }
 
 type CommandResult struct {
-	Meta    Meta   `json:"_meta,omitempty"`
-	Output  string `json:"output,omitempty"`
-	AgentID string `json:"agentId,omitempty"`
-	Title   string `json:"title,omitempty"`
+	Meta    Meta               `json:"_meta,omitempty"`
+	Output  string             `json:"output,omitempty"`
+	AgentID string             `json:"agentId,omitempty"`
+	Title   string             `json:"title,omitempty"`
+	Usage   *command.UsageCard `json:"usage,omitempty"`
 }
 
 type SkillsReloadResult struct {

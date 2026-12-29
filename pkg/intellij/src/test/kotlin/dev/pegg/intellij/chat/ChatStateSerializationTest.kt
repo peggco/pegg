@@ -58,6 +58,21 @@ class ChatStateSerializationTest {
                 ChatItem.Reasoning("r-1", "thinking", 5),
                 ChatItem.Notice("n-1", "note", "warn", 6),
                 ChatItem.Error("e-1", "boom", 7),
+                ChatItem.Usage(
+                    "usage-1",
+                    dev.pegg.intellij.acp.UsageCardData(
+                        provider = "test-provider",
+                        model = "test-model",
+                        inputTokens = 1200,
+                        outputTokens = 800,
+                        totalTokens = 2000,
+                        cost = 0.0123,
+                        contextUsed = 2000,
+                        contextWindow = 10000,
+                        contextPercent = 20.0,
+                    ),
+                    8,
+                ),
             ),
             pending = mutableListOf(
                 PendingInteraction.Permission(
@@ -84,9 +99,14 @@ class ChatStateSerializationTest {
 
         val items = obj["items"]?.jsonArray ?: error("missing items")
         assertEquals(
-            listOf("user", "assistant", "tool", "subagent", "reasoning", "notice", "error"),
+            listOf("user", "assistant", "tool", "subagent", "reasoning", "notice", "error", "usage"),
             items.map { it.jsonObject["kind"]?.jsonPrimitive?.content },
         )
+        val usageItem = items[7].jsonObject
+        val usage = usageItem["usage"]?.jsonObject ?: error("missing usage payload")
+        assertEquals("test-provider", usage["provider"]?.jsonPrimitive?.content)
+        assertEquals(1200, usage["inputTokens"]?.jsonPrimitive?.content?.toInt())
+        assertEquals(20.0, usage["contextPercent"]?.jsonPrimitive?.content?.toDouble())
         val tool = items[2].jsonObject
         assertTrue(tool.containsKey("tool"))
         assertEquals("bash", tool["tool"]?.jsonObject?.get("name")?.jsonPrimitive?.content)

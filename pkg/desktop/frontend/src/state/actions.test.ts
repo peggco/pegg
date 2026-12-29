@@ -320,6 +320,57 @@ describe('slash commands', () => {
     ).toBe(true);
   });
 
+  it('adds a usage card without a toast when a command returns usage', async () => {
+    const usageCommand: SlashCommand = {
+      name: 'usage',
+      description: 'Show session usage',
+      _meta: commandMeta(),
+    };
+    seed({
+      acpId: 'acp-1',
+      peggId: 'pegg-1',
+      items: [],
+      running: false,
+      commands: [usageCommand],
+    });
+    store.set({ workspace: '/project', commandsCatalog: [], toasts: [] });
+    runCommand.mockResolvedValue({
+      output: 'Usage',
+      usage: {
+        provider: 'anthropic',
+        model: 'claude-sonnet',
+        inputTokens: 8100,
+        outputTokens: 4400,
+        totalTokens: 12500,
+        cost: 0.0123,
+        contextUsed: 12500,
+        contextWindow: 200000,
+        contextPercent: 6.25,
+      },
+    });
+
+    await sendPrompt({ text: '/usage' });
+
+    const chat = store.get().chat;
+    expect(chat.items).toHaveLength(1);
+    expect(chat.items[0]).toMatchObject({
+      kind: 'usage',
+      id: 'usage-1',
+      usage: {
+        provider: 'anthropic',
+        model: 'claude-sonnet',
+        inputTokens: 8100,
+        outputTokens: 4400,
+        totalTokens: 12500,
+        cost: 0.0123,
+        contextUsed: 12500,
+        contextWindow: 200000,
+        contextPercent: 6.25,
+      },
+    });
+    expect(store.get().toasts.some((toast) => toast.kind === 'info')).toBe(false);
+  });
+
   it('finds commands from the commands catalog metadata', async () => {
     seed({ acpId: 'acp-1', commands: [] });
     store.set({

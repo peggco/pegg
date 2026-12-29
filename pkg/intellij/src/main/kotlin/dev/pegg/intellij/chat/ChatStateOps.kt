@@ -10,6 +10,7 @@ import dev.pegg.intellij.acp.PromptResult
 import dev.pegg.intellij.acp.SessionUpdate
 import dev.pegg.intellij.acp.TaskState
 import dev.pegg.intellij.acp.ToolState
+import dev.pegg.intellij.acp.UsageCardData
 import dev.pegg.intellij.acp.UsageState
 import dev.pegg.intellij.acp.elementString
 import dev.pegg.intellij.acp.textOf
@@ -548,6 +549,17 @@ object ChatStateOps {
     fun addNotice(state: ChatState, text: String, level: String = "info"): ChatState {
         state.counter += 1
         state.items.add(ChatItem.Notice("notice-${state.counter}", text, level, System.currentTimeMillis()))
+        return state
+    }
+
+    fun addUsageCard(state: ChatState, usage: UsageCardData): ChatState {
+        val last = state.items.lastOrNull()
+        if (last is ChatItem.Usage) {
+            state.items[state.items.lastIndex] = last.copy(usage = usage, createdAt = System.currentTimeMillis())
+            return state
+        }
+        state.counter += 1
+        state.items.add(ChatItem.Usage("usage-${state.counter}", usage, System.currentTimeMillis()))
         return state
     }
 

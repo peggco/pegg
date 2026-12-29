@@ -11,6 +11,7 @@ import type {
   SessionUpdate,
   SlashCommand,
   ToolCallContent,
+  UsageCardData,
 } from '../types';
 
 export interface UsageState {
@@ -93,6 +94,7 @@ export type ChatItem = (
       createdAt: number;
     }
   | { kind: 'notice'; id: string; text: string; level: 'info' | 'warn' | 'error'; createdAt: number; key?: string }
+  | { kind: 'usage'; id: string; usage: UsageCardData; createdAt: number }
   | { kind: 'error'; id: string; text: string; createdAt: number }
 ) & { seq?: number };
 
@@ -903,6 +905,25 @@ export function addNotice(
   level: 'info' | 'warn' | 'error' = 'info',
 ): ChatState {
   return upsertNotice(state, text, level);
+}
+
+export function addUsageCard(state: ChatState, usage: UsageCardData): ChatState {
+  const now = Date.now();
+  const last = state.items[state.items.length - 1];
+  if (last?.kind === 'usage') {
+    const items = state.items.slice();
+    items[items.length - 1] = { ...last, usage, createdAt: now };
+    return { ...state, items };
+  }
+  const counter = state.counter + 1;
+  return {
+    ...state,
+    counter,
+    items: [
+      ...state.items,
+      { kind: 'usage', id: `usage-${counter}`, usage, createdAt: now },
+    ],
+  };
 }
 
 function upsertNotice(

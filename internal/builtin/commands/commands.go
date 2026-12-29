@@ -17,5 +17,6 @@ func builtins() []command.Command {
 	return []command.Command{
 		renameCommand(),
 		btwCommand(),
+		usageCommand(),
 	}
 }

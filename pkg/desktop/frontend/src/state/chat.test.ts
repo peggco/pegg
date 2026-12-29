@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   addAsk,
   addPermission,
+  addUsageCard,
   appendUser,
   applyUpdate,
   emptyChat,
@@ -12,7 +13,7 @@ import {
   resolvePermission,
   setAskAnswer,
 } from './chat';
-import type { SessionUpdate } from '../types';
+import type { SessionUpdate, UsageCardData } from '../types';
 
 const chunk = (text: string, messageId?: string): SessionUpdate => ({
   sessionUpdate: 'agent_message_chunk',
@@ -277,6 +278,41 @@ describe('user attachments', () => {
       text: 'see?',
       attachments: [{ name: 'report.pdf' }],
     });
+  });
+});
+
+describe('usage cards', () => {
+  const usage = (totalTokens: number): UsageCardData => ({
+    provider: 'anthropic',
+    model: 'claude',
+    inputTokens: 100,
+    outputTokens: totalTokens - 100,
+    totalTokens,
+    cost: 0.01,
+    contextUsed: totalTokens,
+    contextWindow: 200000,
+    contextPercent: (totalTokens / 200000) * 100,
+  });
+
+  it('appends a usage card and replaces the trailing one in place', () => {
+    let state = addUsageCard(emptyChat(), usage(1000));
+    expect(state.counter).toBe(1);
+    expect(state.items).toHaveLength(1);
+    expect(state.items[0]).toMatchObject({ kind: 'usage', id: 'usage-1' });
+
+    state = appendUser(state, 'next');
+    const withSecond = addUsageCard(state, usage(2000));
+    expect(withSecond.items).toHaveLength(3);
+    expect(withSecond.items[2]).toMatchObject({ kind: 'usage', id: 'usage-3' });
+
+    const replaced = addUsageCard(withSecond, usage(3000));
+    expect(replaced.items).toHaveLength(3);
+    expect(replaced.items[2]).toMatchObject({
+      kind: 'usage',
+      id: 'usage-3',
+      usage: { totalTokens: 3000 },
+    });
+    expect(replaced.counter).toBe(withSecond.counter);
   });
 });
 

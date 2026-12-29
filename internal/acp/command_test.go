@@ -9,9 +9,12 @@ import (
 	"testing"
 	"time"
 
+	json "github.com/goccy/go-json"
+
 	"github.com/peggco/pegg/internal/agent"
 	"github.com/peggco/pegg/internal/builtin/commands"
 	"github.com/peggco/pegg/internal/command"
+	"github.com/peggco/pegg/internal/llm"
 	"github.com/peggco/pegg/internal/skill"
 )
 
@@ -160,6 +163,73 @@ func TestCommandsListHandler(t *testing.T) {
 	}
 	if !names["rename"] || !names["btw"] {
 		t.Fatalf("commands = %#v, want rename and btw", res.Commands)
+	}
+}
+
+func TestCommandUsageResult(t *testing.T) {
+	resetCommandsWithBuiltins(t)
+	prov := &queueProvider{}
+	srv, _, mgr := newQueueTestServer(t, prov)
+
+	raw, err := srv.handleSessionNew(context.Background(), toJSON(t, SessionNewParams{Cwd: t.TempDir()}))
+	if err != nil {
+		t.Fatalf("session/new: %v", err)
+	}
+	newResult := raw.(SessionNewResult)
+	acpID := newResult.SessionId
+	peggID := peggSessionID(newResult)
+	if err := mgr.SetModel(peggID, "test-provider", "test-model"); err != nil {
+		t.Fatalf("set model: %v", err)
+	}
+	if err := mgr.AccumulateUsage(peggID, llm.Usage{
+		PromptTokens:     300,
+		CompletionTokens: 200,
+		TotalTokens:      500,
+		Cost:             0.0042,
+	}); err != nil {
+		t.Fatalf("accumulate usage: %v", err)
+	}
+
+	res, err := srv.handleCommand(context.Background(), toJSON(t, commandParams{
+		SessionId: string(acpID),
+		Name:      "usage",
+	}))
+	if err != nil {
+		t.Fatalf("handleCommand usage: %v", err)
+	}
+	out, ok := res.(commandResult)
+	if !ok {
+		t.Fatalf("unexpected result type %T", res)
+	}
+	if out.Usage == nil {
+		t.Fatalf("command result missing usage: %#v", out)
+	}
+	if out.Usage.Provider != "test-provider" || out.Usage.Model != "test-model" {
+		t.Fatalf("usage model = %#v", out.Usage)
+	}
+	if out.Usage.InputTokens != 300 || out.Usage.OutputTokens != 200 || out.Usage.TotalTokens != 500 || out.Usage.Cost != 0.0042 {
+		t.Fatalf("usage values = %#v", out.Usage)
+	}
+	encoded, err := json.Marshal(out)
+	if err != nil {
+		t.Fatalf("marshal result: %v", err)
+	}
+	if !strings.Contains(string(encoded), `"usage":{`) {
+		t.Fatalf("encoded result missing usage field: %s", encoded)
+	}
+}
+
+func TestCommandUsageMissingSession(t *testing.T) {
+	resetCommandsWithBuiltins(t)
+	prov := &queueProvider{}
+	srv, _, _ := newQueueTestServer(t, prov)
+
+	_, err := srv.handleCommand(context.Background(), toJSON(t, commandParams{
+		SessionId: "missing",
+		Name:      "usage",
+	}))
+	if err == nil {
+		t.Fatal("expected error for missing session")
 	}
 }
 

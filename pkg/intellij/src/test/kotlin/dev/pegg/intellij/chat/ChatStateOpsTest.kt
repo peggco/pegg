@@ -705,5 +705,6 @@ class ChatStateOpsTest {
         is ChatItem.Subagent -> "subagent"
         is ChatItem.Notice -> "notice"
         is ChatItem.Error -> "error"
+        is ChatItem.Usage -> "usage"
     }
 }

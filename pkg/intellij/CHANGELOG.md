@@ -4,6 +4,9 @@
 
 ### Added
 
+- Added the built-in `/usage` command, which appends an ephemeral usage card to the
+  chat transcript with context window usage, input/output/total tokens, cost, and the
+  active model.
 - Built-in slash commands such as `/rename <title>` now appear above skills in
   the `/` command menu and run directly through the ACP command RPC instead of
   being sent as chat messages or added to the queue.
