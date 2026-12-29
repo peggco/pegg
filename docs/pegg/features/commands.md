@@ -67,6 +67,34 @@ at the bottom of the transcript refreshes it in place.
 If the official `usage` plugin is installed, the builtin `/usage` command takes
 precedence over that plugin's `/usage` skill in the `/` picker.
 
+### `/copy`
+
+Copies the last completed assistant outputs from the current session to the system
+clipboard:
+
+```
+/copy
+/copy 3
+```
+
+With no argument it copies the most recent assistant output. `/copy N` copies the last
+N completed outputs in chronological order (oldest first, newest last), separated by a
+single newline. Only
+assistant message text is copied; reasoning, tool calls, tool results, attachments, and
+subagent or `/btw` child-session messages are excluded. Empty or tool-call-only
+assistant messages are skipped. In-progress streaming output is excluded, so the command
+works while the agent is running as well as when it is idle.
+
+`N` must be a positive integer; anything else returns a validation error. If fewer than
+N outputs exist, the available outputs are copied and the confirmation reports how many
+were copied. If there are no assistant outputs yet, the command reports that there is
+nothing to copy and leaves the clipboard unchanged.
+
+The clipboard write uses each host's native mechanism: OSC 52 in the TUI, the platform
+clipboard tool (`pbcopy`, `clip`, `wl-copy`, `xclip`, or `xsel`) in the CLI, and the
+native clipboard API in Desktop, VS Code, and IntelliJ. The command does not call the
+model or write anything to session history.
+
 ### `/btw`
 
 Asks the agent a side question while it is working:

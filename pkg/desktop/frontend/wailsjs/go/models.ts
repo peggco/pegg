@@ -44,6 +44,7 @@ export namespace acpclient {
 	    agentId?: string;
 	    title?: string;
 	    usage?: command.UsageCard;
+	    copy?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new CommandResult(source);
@@ -56,6 +57,7 @@ export namespace acpclient {
 	        this.agentId = source["agentId"];
 	        this.title = source["title"];
 	        this.usage = this.convertValues(source["usage"], command.UsageCard);
+	        this.copy = source["copy"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

@@ -70,6 +70,7 @@ export interface CommandResult {
   agentId?: string;
   title?: string;
   usage?: UsageCardData;
+  copy?: string;
 }
 
 interface PendingResolver {
@@ -340,6 +341,16 @@ export class ChatController extends EventEmitter {
         60000,
       );
       if (result?.title) this.state = { ...this.state, title: result.title };
+      if (result?.copy != null) {
+        try {
+          await vscode.env.clipboard.writeText(result.copy);
+        } catch {
+          this.state = addNotice(this.state, 'Clipboard is unavailable', 'error');
+          this.emitState();
+          if (result.title) this.emit('sessions');
+          return result;
+        }
+      }
       if (result?.usage) {
         this.state = addUsageCard(this.state, result.usage);
       } else if (result?.output?.trim()) {

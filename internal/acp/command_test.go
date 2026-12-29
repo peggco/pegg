@@ -59,8 +59,8 @@ func TestAvailableCommandsOrderingAndMetadata(t *testing.T) {
 	}
 
 	list := availableCommands()
-	if len(list) < 2 || list[0].Name != "btw" || list[1].Name != "rename" {
-		t.Fatalf("available commands = %#v, want builtin btw then rename first", list)
+	if len(list) < 2 || list[0].Name != "btw" || list[1].Name != "copy" {
+		t.Fatalf("available commands = %#v, want builtin btw then copy first", list)
 	}
 
 	var btwCmd, rename *AvailableCommand
@@ -230,6 +230,64 @@ func TestCommandUsageMissingSession(t *testing.T) {
 	}))
 	if err == nil {
 		t.Fatal("expected error for missing session")
+	}
+}
+
+func TestCommandCopyResult(t *testing.T) {
+	resetCommandsWithBuiltins(t)
+	prov := &queueProvider{}
+	srv, _, mgr := newQueueTestServer(t, prov)
+
+	raw, err := srv.handleSessionNew(context.Background(), toJSON(t, SessionNewParams{Cwd: t.TempDir()}))
+	if err != nil {
+		t.Fatalf("session/new: %v", err)
+	}
+	newResult := raw.(SessionNewResult)
+	acpID := newResult.SessionId
+	peggID := peggSessionID(newResult)
+	for _, m := range []llm.Message{
+		llm.UserMessage("question"),
+		llm.AssistantMessage("first"),
+		llm.AssistantMessage("second"),
+	} {
+		if _, err := mgr.AppendMessage(peggID, m); err != nil {
+			t.Fatalf("append message: %v", err)
+		}
+	}
+
+	res, err := srv.handleCommand(context.Background(), toJSON(t, commandParams{
+		SessionId: string(acpID),
+		Name:      "copy",
+		Args:      "2",
+	}))
+	if err != nil {
+		t.Fatalf("handleCommand copy: %v", err)
+	}
+	out, ok := res.(commandResult)
+	if !ok {
+		t.Fatalf("unexpected result type %T", res)
+	}
+	if out.Copy == nil || *out.Copy != "first\nsecond" {
+		t.Fatalf("copy result = %#v", out.Copy)
+	}
+	if out.Output != "Copied 2 assistant messages" {
+		t.Fatalf("output = %q", out.Output)
+	}
+	encoded, err := json.Marshal(out)
+	if err != nil {
+		t.Fatalf("marshal result: %v", err)
+	}
+	if !strings.Contains(string(encoded), `"copy":"first\nsecond"`) {
+		t.Fatalf("encoded result missing copy field: %s", encoded)
+	}
+
+	_, err = srv.handleCommand(context.Background(), toJSON(t, commandParams{
+		SessionId: string(acpID),
+		Name:      "copy",
+		Args:      "0",
+	}))
+	if err == nil || !strings.Contains(err.Error(), "/copy [n]") {
+		t.Fatalf("invalid copy count error = %v", err)
 	}
 }
 

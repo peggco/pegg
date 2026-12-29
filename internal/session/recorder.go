@@ -646,6 +646,7 @@ func (r *Recorder) flushPending(agentID, sessID string) {
 		r.log.Fdebug("session recorder: append streaming message: %v", err)
 		return
 	}
+	r.mgr.MarkStreamingMessage(sessID, rec.ID, true)
 	r.mu.Lock()
 	if p := r.pending[agentID]; p != nil {
 		p.id = rec.ID
@@ -676,6 +677,9 @@ func (r *Recorder) finalizePending(agentID, sessID string, final *llm.Message) {
 	delete(r.pending, agentID)
 	r.mu.Unlock()
 
+	if id != "" {
+		defer r.mgr.MarkStreamingMessage(sessID, id, false)
+	}
 	if content == "" && reasoning == "" && len(calls) == 0 {
 		return
 	}

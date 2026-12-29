@@ -1569,6 +1569,10 @@ func (a *App) showCommandResult(res command.Result, sessionID string) {
 		a.showUsageCard(res.Usage, sessionID)
 		return
 	}
+	if res.Copy != nil {
+		text := *res.Copy
+		a.postUI(func() { a.copyText(text) })
+	}
 	if strings.TrimSpace(res.Output) != "" {
 		a.noticeCenter().Push(components.NoticeInfo, res.Output, "")
 	}
@@ -2094,7 +2098,7 @@ func (a *App) resolveUserMessage(it *components.ChatItem) (string, string, bool)
 
 func (a *App) copyText(text string) {
 	a.closeMenu()
-	if text == "" {
+	if text == "" || a.screen == nil {
 		return
 	}
 	a.screen.SetClipboard([]byte(text))

@@ -126,6 +126,7 @@ data class CommandResult(
     val agentId: String? = null,
     val title: String? = null,
     val usage: UsageCardData? = null,
+    val copy: String? = null,
 )
 
 @Serializable

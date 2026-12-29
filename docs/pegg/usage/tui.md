@@ -226,6 +226,10 @@ Press ++ctrl+shift+c++ to copy the selection to the system clipboard (via the
 terminal's OSC 52 support). Card borders and padding are stripped from the copied
 text. If the input editor has a selection, ++ctrl+shift+c++ copies that instead.
 
+The built-in `/copy [n]` command also writes to the clipboard through OSC 52,
+copying the last `n` completed assistant outputs (oldest first, separated by
+newlines). See [Commands](../features/commands.md).
+
 ### User message menu
 
 Click a user message (without dragging) to open a small menu. Move the mouse
@@ -500,7 +504,7 @@ live stream. See [Sessions](../features/sessions.md).
 
 ## Limitations
 
-- No system clipboard copy/paste — use the terminal's own selection.
+- No system clipboard paste integration — paste uses the terminal's own paste.
 - No session fork or revert from the UI (available programmatically via the
   [SDK](../../sdk/sessions.md)).
 - No command palette; Settings (++ctrl+p++) and the inline `/` and `@` pickers cover

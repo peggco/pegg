@@ -20,6 +20,9 @@ type Manager struct {
 	mu      sync.RWMutex
 	current string
 	origin  string
+
+	streamingMu sync.Mutex
+	streaming   map[string]map[string]struct{}
 }
 
 func NewManager(store Store, bus event.Bus, log *logger.Logger) *Manager {
@@ -528,6 +531,49 @@ func (m *Manager) Messages(sessionID string) ([]Message, error) {
 
 func (m *Manager) MessagesPage(sessionID string, beforeSeq, limit int) ([]Message, bool, error) {
 	return m.store.MessagesPage(sessionID, beforeSeq, limit)
+}
+
+func (m *Manager) MarkStreamingMessage(sessionID, messageID string, streaming bool) {
+	if sessionID == "" || messageID == "" {
+		return
+	}
+	m.streamingMu.Lock()
+	defer m.streamingMu.Unlock()
+	if !streaming {
+		if ids, ok := m.streaming[sessionID]; ok {
+			delete(ids, messageID)
+			if len(ids) == 0 {
+				delete(m.streaming, sessionID)
+			}
+		}
+		return
+	}
+	if m.streaming == nil {
+		m.streaming = make(map[string]map[string]struct{})
+	}
+	ids := m.streaming[sessionID]
+	if ids == nil {
+		ids = make(map[string]struct{})
+		m.streaming[sessionID] = ids
+	}
+	ids[messageID] = struct{}{}
+}
+
+func (m *Manager) StreamingMessageIDs(sessionID string) map[string]struct{} {
+	if sessionID == "" {
+		return nil
+	}
+	m.streamingMu.Lock()
+	defer m.streamingMu.Unlock()
+	ids := m.streaming[sessionID]
+	if len(ids) == 0 {
+		return nil
+	}
+	out := make(map[string]struct{}, len(ids))
+	for id := range ids {
+		out[id] = struct{}{}
+	}
+	return out
 }
 
 func (m *Manager) CompactionChildren(sessionID string) ([]Session, error) {

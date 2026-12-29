@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gdamore/tcell/v2"
+
 	"github.com/peggco/pegg/internal/agent"
 	"github.com/peggco/pegg/internal/builtin/commands"
 	"github.com/peggco/pegg/internal/command"
@@ -523,5 +525,159 @@ func TestTUICommandUsageCardDroppedOnSessionReload(t *testing.T) {
 		t.Fatalf("messages: %v", err)
 	} else if len(msgs) != 0 {
 		t.Fatalf("session messages = %d, want 0 (usage card is ephemeral)", len(msgs))
+	}
+}
+
+func copyTestScreen(t *testing.T, app *App) tcell.SimulationScreen {
+	t.Helper()
+	sim, ok := app.screen.(tcell.SimulationScreen)
+	if !ok {
+		t.Fatal("screen is not a simulation screen")
+	}
+	return sim
+}
+
+func waitForCopyClipboard(t *testing.T, app *App, sim tcell.SimulationScreen, want string) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	var got string
+	for time.Now().Before(deadline) {
+		app.runUIQueue()
+		got = string(sim.GetClipboardData())
+		if got == want {
+			return
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	t.Fatalf("clipboard = %q, want %q", got, want)
+}
+
+func waitForNotice(t *testing.T, app *App, level components.NoticeLevel, text string) {
+	t.Helper()
+	waitFor(t, 3*time.Second, func() bool {
+		for _, n := range app.noticeCenter().Snapshot() {
+			if n.Level == level && n.Text == text {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+func TestTUICommandCopyDefaultAndCount(t *testing.T) {
+	resetCommandsWithBuiltins(t)
+	app, mgr, sess := newSlashCommandApp(t, nil)
+	sim := copyTestScreen(t, app)
+
+	if _, err := mgr.AppendMessage(sess.ID, llm.UserMessage("question")); err != nil {
+		t.Fatalf("append user: %v", err)
+	}
+	for _, text := range []string{"first", "second", "latest", ""} {
+		if _, err := mgr.AppendMessage(sess.ID, llm.AssistantMessage(text)); err != nil {
+			t.Fatalf("append assistant %q: %v", text, err)
+		}
+	}
+	if _, err := mgr.AppendMessage(sess.ID, llm.ToolMessage("tool result", "call-1")); err != nil {
+		t.Fatalf("append tool: %v", err)
+	}
+	const seeded = 6
+
+	app.submitMessage("/copy")
+	waitForCopyClipboard(t, app, sim, "latest")
+	waitForNotice(t, app, components.NoticeInfo, "Copied 1 assistant message")
+
+	app.submitMessage("/copy 2")
+	waitForCopyClipboard(t, app, sim, "second\nlatest")
+	waitForNotice(t, app, components.NoticeInfo, "Copied 2 assistant messages")
+
+	if msgs, err := mgr.Messages(sess.ID); err != nil {
+		t.Fatalf("messages: %v", err)
+	} else if len(msgs) != seeded {
+		t.Fatalf("session messages = %d, want %d (copy must not add messages)", len(msgs), seeded)
+	}
+	if queue, err := mgr.Queue(sess.ID); err != nil {
+		t.Fatalf("queue: %v", err)
+	} else if len(queue) != 0 {
+		t.Fatalf("queue = %d, want 0", len(queue))
+	}
+	app.chatMu.Lock()
+	mainItems := 0
+	if app.main != nil {
+		mainItems = len(app.main.items)
+	}
+	app.chatMu.Unlock()
+	if mainItems != 0 {
+		t.Fatalf("chat items = %d, want 0 (command must not add a user message)", mainItems)
+	}
+}
+
+func TestTUICommandCopyInvalidCountLeavesClipboard(t *testing.T) {
+	resetCommandsWithBuiltins(t)
+	app, mgr, sess := newSlashCommandApp(t, nil)
+	sim := copyTestScreen(t, app)
+	if _, err := mgr.AppendMessage(sess.ID, llm.AssistantMessage("latest")); err != nil {
+		t.Fatalf("append assistant: %v", err)
+	}
+	app.copyText("sentinel")
+
+	app.submitMessage("/copy 0")
+
+	waitFor(t, 3*time.Second, func() bool {
+		for _, n := range app.noticeCenter().Snapshot() {
+			if n.Level == components.NoticeWarning && strings.Contains(n.Text, "/copy [n]") {
+				return true
+			}
+		}
+		return false
+	})
+	app.runUIQueue()
+	if got := string(sim.GetClipboardData()); got != "sentinel" {
+		t.Fatalf("clipboard = %q, want sentinel (unchanged)", got)
+	}
+	if msgs, err := mgr.Messages(sess.ID); err != nil {
+		t.Fatalf("messages: %v", err)
+	} else if len(msgs) != 1 {
+		t.Fatalf("session messages = %d, want 1", len(msgs))
+	}
+}
+
+func TestTUICommandCopyWhileRunningExcludesStreamingMessage(t *testing.T) {
+	resetCommandsWithBuiltins(t)
+	app, mgr, sess := newSlashCommandApp(t, nil)
+	sim := copyTestScreen(t, app)
+	if _, err := mgr.AppendMessage(sess.ID, llm.AssistantMessage("complete")); err != nil {
+		t.Fatalf("append complete: %v", err)
+	}
+	streamMsg, err := mgr.AppendMessage(sess.ID, llm.AssistantMessage("streaming"))
+	if err != nil {
+		t.Fatalf("append streaming: %v", err)
+	}
+	mgr.MarkStreamingMessage(sess.ID, streamMsg.ID, true)
+
+	app.chatMu.Lock()
+	app.running = true
+	app.agentCancel = func() {}
+	app.chatMu.Unlock()
+
+	app.submitMessage("/copy")
+
+	waitForCopyClipboard(t, app, sim, "complete")
+	waitForNotice(t, app, components.NoticeInfo, "Copied 1 assistant message")
+
+	app.chatMu.Lock()
+	running := app.running
+	app.chatMu.Unlock()
+	if !running {
+		t.Error("command submission must not change running state")
+	}
+	if msgs, err := mgr.Messages(sess.ID); err != nil {
+		t.Fatalf("messages: %v", err)
+	} else if len(msgs) != 2 {
+		t.Fatalf("session messages = %d, want 2", len(msgs))
+	}
+	if queue, err := mgr.Queue(sess.ID); err != nil {
+		t.Fatalf("queue: %v", err)
+	} else if len(queue) != 0 {
+		t.Fatalf("queue = %d, want 0", len(queue))
 	}
 }

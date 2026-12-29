@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as vscode from 'vscode';
 import { ChatController } from '../../src/chat/controller';
 import { Logger } from '../../src/logger';
 import { initialState } from '../../src/chat/state';
@@ -35,6 +36,10 @@ function setup(requestImpl: (method: string, params: any) => Promise<any>) {
 }
 
 describe('ChatController slash commands', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it('executes _pegg/command and adds an info notice for output', async () => {
     const { controller, requests, log } = setup(async (method) => {
       if (method !== '_pegg/command') throw new Error(`Unexpected method ${method}`);
@@ -158,6 +163,86 @@ describe('ChatController slash commands', () => {
       level: 'info',
       text: 'Session renamed to While running',
     });
+    log.dispose();
+  });
+
+  it('writes copy results to the clipboard and adds the confirmation notice', async () => {
+    const writeText = vi.spyOn(vscode.env.clipboard, 'writeText').mockResolvedValue(undefined);
+    const { controller, log } = setup(async (method) => {
+      if (method !== '_pegg/command') throw new Error(`Unexpected method ${method}`);
+      return { output: 'Copied 2 assistant messages', copy: 'first\nsecond' };
+    });
+    controller.state = {
+      ...initialState(),
+      connected: true,
+      acpSessionId: 'acp-1',
+      peggSessionId: 'pegg-1',
+      commands: [
+        {
+          name: 'copy',
+          description: 'Copy the last assistant outputs to the clipboard',
+          _meta: {
+            'com.pegg/command': true,
+            'com.pegg/source': 'builtin',
+            'com.pegg/requiresSession': true,
+            'com.pegg/allowIdle': true,
+            'com.pegg/allowRunning': true,
+          },
+        },
+      ],
+    };
+
+    const result = await controller.runCommand('copy', '2');
+
+    expect(writeText).toHaveBeenCalledWith('first\nsecond');
+    expect(result).toEqual({ output: 'Copied 2 assistant messages', copy: 'first\nsecond' });
+    expect(controller.state.items.at(-1)).toMatchObject({
+      kind: 'notice',
+      level: 'info',
+      text: 'Copied 2 assistant messages',
+    });
+    log.dispose();
+  });
+
+  it('adds an error notice when the clipboard write is rejected', async () => {
+    vi.spyOn(vscode.env.clipboard, 'writeText').mockRejectedValue(new Error('clipboard unavailable'));
+    const { controller, log } = setup(async (method) => {
+      if (method !== '_pegg/command') throw new Error(`Unexpected method ${method}`);
+      return { output: 'Copied 2 assistant messages', copy: 'first\nsecond' };
+    });
+    controller.state = {
+      ...initialState(),
+      connected: true,
+      acpSessionId: 'acp-1',
+      peggSessionId: 'pegg-1',
+      commands: [
+        {
+          name: 'copy',
+          description: 'Copy the last assistant outputs to the clipboard',
+          _meta: {
+            'com.pegg/command': true,
+            'com.pegg/source': 'builtin',
+            'com.pegg/requiresSession': true,
+            'com.pegg/allowIdle': true,
+            'com.pegg/allowRunning': true,
+          },
+        },
+      ],
+    };
+
+    const result = await controller.runCommand('copy', '2');
+
+    expect(result).toEqual({ output: 'Copied 2 assistant messages', copy: 'first\nsecond' });
+    expect(controller.state.items.at(-1)).toMatchObject({
+      kind: 'notice',
+      level: 'error',
+      text: 'Clipboard is unavailable',
+    });
+    expect(
+      controller.state.items.some(
+        (item) => item.kind === 'notice' && item.text === 'Copied 2 assistant messages',
+      ),
+    ).toBe(false);
     log.dispose();
   });
 
