@@ -42,6 +42,31 @@ running, and it does not interrupt, queue, or send anything to the model. The
 new title is stored on the session and advertised to clients through the normal
 session-title update.
 
+### `/usage`
+
+Shows a one-time usage snapshot for the current session:
+
+```
+/usage
+```
+
+Requires an active session and works whether the agent is idle or running. It does not
+call the model, interrupt the current run, or write anything to session history. The
+result is a compact usage card appended to the bottom of the live transcript in the TUI,
+Desktop, VS Code, and IntelliJ, and printed as text in the CLI:
+
+- Context window usage (used / window tokens and percentage)
+- Input, output, and total tokens for the last run
+- Cumulative session cost
+- Active provider and model
+
+The card is ephemeral UI state: it is not stored in the session database and disappears
+when the session is closed, reopened, or switched. Re-running `/usage` while the card is
+at the bottom of the transcript refreshes it in place.
+
+If the official `usage` plugin is installed, the builtin `/usage` command takes
+precedence over that plugin's `/usage` skill in the `/` picker.
+
 ### `/btw`
 
 Asks the agent a side question while it is working:

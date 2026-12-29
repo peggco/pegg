@@ -12,6 +12,7 @@ import (
 
 	"github.com/peggco/pegg/internal/agent"
 	"github.com/peggco/pegg/internal/core/event"
+	"github.com/peggco/pegg/internal/llm"
 	"github.com/peggco/pegg/internal/session"
 )
 
@@ -32,17 +33,19 @@ type State struct {
 }
 
 type Env struct {
-	SessionID string
-	Running   bool
-	Agent     *agent.Agent
-	Sessions  *session.Manager
-	Bus       event.Bus
+	SessionID    string
+	Running      bool
+	Agent        *agent.Agent
+	Sessions     *session.Manager
+	Bus          event.Bus
+	ResolveModel func(provider, model string) (llm.Model, error)
 }
 
 type Result struct {
 	Output  string
 	AgentID string
 	Title   string
+	Usage   *UsageCard
 }
 
 var (

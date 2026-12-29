@@ -127,6 +127,60 @@ func TestRunInterceptsSlashCommand(t *testing.T) {
 	}
 }
 
+func TestRunUsageCommandPrintsCardSummary(t *testing.T) {
+	resetCommandsWithBuiltins(t)
+	c, _, _ := newRunTestCLI(t)
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := c.sessions.Create(session.CreateOptions{
+		Title:      "Usage session",
+		Provider:   "runprov",
+		Model:      "m1",
+		ProjectDir: dir,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.sessions.AccumulateUsage(s.ID, llm.Usage{
+		PromptTokens:     1200,
+		CompletionTokens: 800,
+		TotalTokens:      2000,
+		Cost:             0.0123,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	var buf bytes.Buffer
+	c.root.SetOut(&buf)
+	if err := c.Execute([]string{"run", "--session", s.ID, "/usage"}); err != nil {
+		t.Fatal(err)
+	}
+
+	out := buf.String()
+	for _, want := range []string{
+		"Usage · runprov/m1",
+		"Context  2.0K",
+		"Input    1.2K · Output 800 · Total 2.0K",
+		"Cost     $0.0123",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("output missing %q: %q", want, out)
+		}
+	}
+	if strings.Contains(out, "Running orchestrator") {
+		t.Fatalf("usage command must not start an agent run: %q", out)
+	}
+	msgs, err := c.sessions.Messages(s.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(msgs) != 0 {
+		t.Fatalf("messages = %d, want 0", len(msgs))
+	}
+}
+
 func TestRunSlashCommandErrorPrinted(t *testing.T) {
 	resetCommandsWithBuiltins(t)
 	c, _, _ := newRunTestCLI(t)

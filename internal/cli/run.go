@@ -510,12 +510,19 @@ func (c *CLI) runChatAgent(ctx context.Context, orch *agent.Agent, line string, 
 }
 
 func (c *CLI) executeSlashCommand(ctx context.Context, sessionID, name, args string) (string, error) {
-	res, err := command.Execute(ctx, command.Env{
+	env := command.Env{
 		SessionID: sessionID,
 		Running:   false,
 		Sessions:  c.sessions,
 		Bus:       c.bus,
-	}, name, args)
+	}
+	if c.llmMgr != nil {
+		env.ResolveModel = func(provider, model string) (llm.Model, error) {
+			res := c.llmMgr.SelectNow(llm.SelectRequest{Provider: provider, Model: model, Mode: llm.SelectModeExact})
+			return res.Model, res.Err
+		}
+	}
+	res, err := command.Execute(ctx, env, name, args)
 	if err != nil {
 		return "", err
 	}

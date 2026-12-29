@@ -67,6 +67,52 @@ describe('ChatController slash commands', () => {
     log.dispose();
   });
 
+  it('adds a usage card instead of an info notice when _pegg/command returns usage', async () => {
+    const usage = {
+      provider: 'anthropic',
+      model: 'claude-sonnet',
+      inputTokens: 8100,
+      outputTokens: 4400,
+      totalTokens: 12500,
+      cost: 0.0123,
+      contextUsed: 12500,
+      contextWindow: 200000,
+      contextPercent: 6.25,
+    };
+    const { controller, log } = setup(async (method) => {
+      if (method !== '_pegg/command') throw new Error(`Unexpected method ${method}`);
+      return { output: 'Usage text', agentId: '', title: '', usage };
+    });
+    controller.state = {
+      ...initialState(),
+      connected: true,
+      acpSessionId: 'acp-1',
+      peggSessionId: 'pegg-1',
+      commands: [
+        {
+          name: 'usage',
+          description: 'Show token usage',
+          _meta: {
+            'com.pegg/command': true,
+            'com.pegg/source': 'builtin',
+            'com.pegg/requiresSession': true,
+            'com.pegg/allowIdle': true,
+            'com.pegg/allowRunning': true,
+          },
+        },
+      ],
+    };
+
+    const result = await controller.runCommand('usage', '');
+
+    expect(result?.usage).toEqual(usage);
+    const usageItems = controller.state.items.filter((item) => item.kind === 'usage');
+    expect(usageItems).toHaveLength(1);
+    expect(usageItems[0]).toMatchObject({ id: 'usage-1', usage });
+    expect(controller.state.items.some((item) => item.kind === 'notice')).toBe(false);
+    log.dispose();
+  });
+
   it('adds an error notice when _pegg/command fails', async () => {
     const { controller, log } = setup(async () => {
       throw new Error('rename requires a session');

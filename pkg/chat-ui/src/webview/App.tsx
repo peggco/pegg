@@ -25,6 +25,7 @@ import { DiffView } from './DiffView';
 import { WriteView } from './WriteView';
 import { ActiveWorkControl } from './ActiveWork';
 import { QueueStrip } from './QueueStrip';
+import { UsageCard } from './UsageCard';
 import { useAnchoredScroll } from './useAnchoredScroll';
 import {
   mergeNotice,
@@ -1854,6 +1855,7 @@ function ItemView({
     if (isTodoTool(item.tool)) return <ToolPlanCard tool={item.tool} />;
     return <ToolCard tool={item.tool} />;
   }
+  if (item.kind === 'usage') return <UsageCard usage={item.usage} />;
   if (item.kind === 'error') return <div className="notice error">{item.text}</div>;
   return <div className={`notice ${item.level}`}>{item.text}</div>;
 }

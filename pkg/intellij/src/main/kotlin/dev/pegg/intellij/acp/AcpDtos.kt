@@ -125,6 +125,20 @@ data class CommandResult(
     val output: String = "",
     val agentId: String? = null,
     val title: String? = null,
+    val usage: UsageCardData? = null,
+)
+
+@Serializable
+data class UsageCardData(
+    val provider: String? = null,
+    val model: String? = null,
+    val inputTokens: Int = 0,
+    val outputTokens: Int = 0,
+    val totalTokens: Int = 0,
+    val cost: Double = 0.0,
+    val contextUsed: Int = 0,
+    val contextWindow: Int = 0,
+    val contextPercent: Double = 0.0,
 )
 
 @Serializable
@@ -676,6 +690,14 @@ sealed class ChatItem {
     data class Error(
         override val id: String,
         val text: String,
+        override val createdAt: Long,
+    ) : ChatItem()
+
+    @Serializable
+    @SerialName("usage")
+    data class Usage(
+        override val id: String,
+        val usage: UsageCardData,
         override val createdAt: Long,
     ) : ChatItem()
 }

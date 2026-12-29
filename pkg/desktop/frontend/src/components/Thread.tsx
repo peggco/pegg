@@ -25,6 +25,7 @@ import { PermissionCard, SubagentCard } from './Cards';
 import { planEntriesFromInput, filterTodoTools } from '../lib/plan';
 import { TaskCard } from './TaskCard';
 import { PluginCard, ViewEmpty } from './ViewChrome';
+import { UsageCard } from './UsageCard';
 
 export function Thread() {
   const mainItems = useStore((s) => s.chat.items);
@@ -432,6 +433,8 @@ function Item({
           <span>{item.text}</span>
         </div>
       );
+    case 'usage':
+      return <UsageCard usage={item.usage} />;
     case 'error':
       return (
         <div className="notice error">
@@ -776,6 +779,8 @@ function estimateItemHeight(item: ChatItem): number {
       return estimateToolHeight(item.tool);
     case 'subagent':
       return 140;
+    case 'usage':
+      return 150;
     default:
       return 48;
   }

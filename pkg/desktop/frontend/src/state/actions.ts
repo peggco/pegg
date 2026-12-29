@@ -32,6 +32,7 @@ import {
   addAsk,
   addNotice,
   addPermission,
+  addUsageCard,
   appendUser,
   applyUpdates,
   attachmentType,
@@ -706,6 +707,11 @@ async function executeSlashCommand(
       name: parsed.name,
       args: parsed.args,
     });
+    if (res?.usage) {
+      const usage = res.usage;
+      store.setChat((chat) => addUsageCard(chat, usage));
+      return;
+    }
     const output = (res?.output ?? "").trim();
     if (output) store.toast("info", output);
   } catch (err) {

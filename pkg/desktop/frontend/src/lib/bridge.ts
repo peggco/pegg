@@ -21,6 +21,7 @@ import type {
   SessionListResult,
   SettingsSnapshot,
   SlashCommand,
+  UsageCardData,
   ProviderCatalogEntry,
   GeneralSettings,
   CompactionSettings,
@@ -102,6 +103,7 @@ export interface CommandResult {
   output?: string;
   agentId?: string;
   title?: string;
+  usage?: UsageCardData;
 }
 
 export interface QueueResult {

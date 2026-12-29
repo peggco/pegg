@@ -8,6 +8,7 @@ import (
 	json "github.com/goccy/go-json"
 
 	"github.com/peggco/pegg/internal/command"
+	"github.com/peggco/pegg/internal/llm"
 )
 
 type commandsListResult struct {
@@ -22,9 +23,10 @@ type commandParams struct {
 }
 
 type commandResult struct {
-	Output  string `json:"output"`
-	AgentID string `json:"agentId"`
-	Title   string `json:"title"`
+	Output  string             `json:"output"`
+	AgentID string             `json:"agentId"`
+	Title   string             `json:"title"`
+	Usage   *command.UsageCard `json:"usage,omitempty"`
 }
 
 func (s *Server) handleCommandsList(_ context.Context, _ json.RawMessage) (any, error) {
@@ -49,6 +51,7 @@ func (s *Server) handleCommand(ctx context.Context, params json.RawMessage) (any
 		Output:  res.Output,
 		AgentID: res.AgentID,
 		Title:   res.Title,
+		Usage:   res.Usage,
 	}, nil
 }
 
@@ -76,6 +79,12 @@ func (s *Server) commandEnv(acpSess *ACPSession, sessionID string) command.Env {
 		SessionID: sessionID,
 		Sessions:  s.sessions,
 		Bus:       s.bus,
+	}
+	if s.llmMgr != nil {
+		env.ResolveModel = func(provider, model string) (llm.Model, error) {
+			res := s.llmMgr.SelectNow(llm.SelectRequest{Provider: provider, Model: model, Mode: llm.SelectModeExact})
+			return res.Model, res.Err
+		}
 	}
 	if acpSess == nil {
 		return env

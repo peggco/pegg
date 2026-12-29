@@ -41,6 +41,7 @@ import {
 } from '../../../chat-ui/src/commands';
 import {
   addNotice,
+  addUsageCard,
   appendUser,
   applyHistory,
   applyUpdate,
@@ -53,6 +54,7 @@ import {
   truncateFrom,
   userMessageOrdinal,
   type AttachmentInfo,
+  type UsageCardData,
   PendingInteraction,
   PendingPermission,
   PendingQuestion,
@@ -67,6 +69,7 @@ export interface CommandResult {
   output?: string;
   agentId?: string;
   title?: string;
+  usage?: UsageCardData;
 }
 
 interface PendingResolver {
@@ -337,7 +340,9 @@ export class ChatController extends EventEmitter {
         60000,
       );
       if (result?.title) this.state = { ...this.state, title: result.title };
-      if (result?.output?.trim()) {
+      if (result?.usage) {
+        this.state = addUsageCard(this.state, result.usage);
+      } else if (result?.output?.trim()) {
         this.state = addNotice(this.state, result.output.trim(), 'info');
       }
       this.emitState();

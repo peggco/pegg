@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"math"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -352,5 +353,175 @@ func TestTUIUnknownSlashStillDispatchesToAgent(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("unknown slash command was not dispatched to agent; messages = %+v", prov.lastReq.Messages)
+	}
+}
+
+func usageItemFromApp(app *App) *components.ChatItem {
+	app.chatMu.Lock()
+	defer app.chatMu.Unlock()
+	if app.main == nil {
+		return nil
+	}
+	for i := len(app.main.items) - 1; i >= 0; i-- {
+		if app.main.items[i].Kind == components.ItemUsage {
+			return app.main.items[i]
+		}
+	}
+	return nil
+}
+
+func TestTUICommandUsageAppendsEphemeralCard(t *testing.T) {
+	resetCommandsWithBuiltins(t)
+	app, mgr, sess := newSlashCommandApp(t, nil)
+	if err := mgr.AccumulateUsage(sess.ID, llm.Usage{
+		PromptTokens:     1000,
+		CompletionTokens: 500,
+		TotalTokens:      1500,
+		Cost:             0.0123,
+	}); err != nil {
+		t.Fatalf("accumulate usage: %v", err)
+	}
+
+	app.submitMessage("/usage")
+
+	var item *components.ChatItem
+	waitFor(t, 3*time.Second, func() bool {
+		item = usageItemFromApp(app)
+		return item != nil && item.Usage != nil
+	})
+
+	app.chatMu.Lock()
+	mainItems := 0
+	if app.main != nil {
+		mainItems = len(app.main.items)
+	}
+	chatItems := len(app.chat.Items())
+	shared := app.main != nil && len(app.main.items) > 0 && len(app.chat.Items()) > 0 &&
+		app.main.items[len(app.main.items)-1] == app.chat.Items()[len(app.chat.Items())-1]
+	app.chatMu.Unlock()
+	if mainItems != 1 || chatItems != 1 {
+		t.Fatalf("main items = %d, chat items = %d, want 1 each", mainItems, chatItems)
+	}
+	if !shared {
+		t.Fatal("usage card should be the shared trailing transcript item")
+	}
+
+	app.chatMu.Lock()
+	u := *item.Usage
+	app.chatMu.Unlock()
+	if u.Provider != "p" || u.Model != "m" {
+		t.Fatalf("provider/model = %q/%q, want p/m", u.Provider, u.Model)
+	}
+	if u.InputTokens != 1000 || u.OutputTokens != 500 || u.TotalTokens != 1500 {
+		t.Fatalf("tokens = %d/%d/%d, want 1000/500/1500", u.InputTokens, u.OutputTokens, u.TotalTokens)
+	}
+	if math.Abs(u.Cost-0.0123) > 1e-9 {
+		t.Fatalf("cost = %v, want 0.0123", u.Cost)
+	}
+	if u.ContextWindow != 0 || u.ContextPercent != 0 {
+		t.Fatalf("context = %d/%.2f, want 0/0", u.ContextWindow, u.ContextPercent)
+	}
+	if snap := app.noticeCenter().Snapshot(); len(snap) != 0 {
+		t.Fatalf("usage card should not push a notice: %+v", snap)
+	}
+}
+
+func TestTUICommandUsageUpdatesTrailingCard(t *testing.T) {
+	resetCommandsWithBuiltins(t)
+	app, mgr, sess := newSlashCommandApp(t, nil)
+	if err := mgr.AccumulateUsage(sess.ID, llm.Usage{
+		PromptTokens:     100,
+		CompletionTokens: 50,
+		TotalTokens:      150,
+		Cost:             0.001,
+	}); err != nil {
+		t.Fatalf("accumulate usage: %v", err)
+	}
+
+	app.submitMessage("/usage")
+	var first *components.ChatItem
+	waitFor(t, 3*time.Second, func() bool {
+		first = usageItemFromApp(app)
+		return first != nil && first.Usage != nil && first.Usage.TotalTokens == 150
+	})
+
+	if err := mgr.AccumulateUsage(sess.ID, llm.Usage{
+		PromptTokens:     700,
+		CompletionTokens: 300,
+		TotalTokens:      1000,
+		Cost:             0.004,
+	}); err != nil {
+		t.Fatalf("accumulate usage: %v", err)
+	}
+
+	app.submitMessage("/usage")
+	waitFor(t, 3*time.Second, func() bool {
+		item := usageItemFromApp(app)
+		return item != nil && item.Usage != nil && item.Usage.TotalTokens == 1000
+	})
+
+	app.chatMu.Lock()
+	mainItems := 0
+	var last *components.ChatItem
+	if app.main != nil {
+		mainItems = len(app.main.items)
+		if mainItems > 0 {
+			last = app.main.items[mainItems-1]
+		}
+	}
+	u := *first.Usage
+	app.chatMu.Unlock()
+	if mainItems != 1 {
+		t.Fatalf("main items = %d, want 1 (usage card updated in place)", mainItems)
+	}
+	if last != first {
+		t.Fatal("second /usage should update the trailing usage item in place")
+	}
+	if u.InputTokens != 700 || u.OutputTokens != 300 || u.TotalTokens != 1000 {
+		t.Fatalf("tokens = %d/%d/%d, want 700/300/1000", u.InputTokens, u.OutputTokens, u.TotalTokens)
+	}
+	if math.Abs(u.Cost-0.005) > 1e-9 {
+		t.Fatalf("cost = %v, want 0.005", u.Cost)
+	}
+	if snap := app.noticeCenter().Snapshot(); len(snap) != 0 {
+		t.Fatalf("usage card should not push a notice: %+v", snap)
+	}
+}
+
+func TestTUICommandUsageCardDroppedOnSessionReload(t *testing.T) {
+	resetCommandsWithBuiltins(t)
+	app, mgr, sess := newSlashCommandApp(t, nil)
+	if err := mgr.AccumulateUsage(sess.ID, llm.Usage{
+		PromptTokens:     10,
+		CompletionTokens: 5,
+		TotalTokens:      15,
+	}); err != nil {
+		t.Fatalf("accumulate usage: %v", err)
+	}
+
+	app.submitMessage("/usage")
+	waitFor(t, 3*time.Second, func() bool {
+		item := usageItemFromApp(app)
+		return item != nil && item.Usage != nil
+	})
+
+	app.chatMu.Lock()
+	app.loadSessionIntoChatLocked()
+	mainItems := 0
+	if app.main != nil {
+		mainItems = len(app.main.items)
+	}
+	chatItems := len(app.chat.Items())
+	app.chatMu.Unlock()
+	if mainItems != 0 {
+		t.Fatalf("main items after reload = %d, want 0", mainItems)
+	}
+	if chatItems != 0 {
+		t.Fatalf("chat items after reload = %d, want 0", chatItems)
+	}
+	if msgs, err := mgr.Messages(sess.ID); err != nil {
+		t.Fatalf("messages: %v", err)
+	} else if len(msgs) != 0 {
+		t.Fatalf("session messages = %d, want 0 (usage card is ephemeral)", len(msgs))
 	}
 }

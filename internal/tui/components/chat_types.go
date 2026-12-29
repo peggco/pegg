@@ -19,6 +19,7 @@ const (
 	ItemCompaction
 	ItemCompactionDivider
 	ItemNotice
+	ItemUsage
 )
 
 type ChatItem struct {
@@ -62,6 +63,20 @@ type ChatItem struct {
 
 	Duration time.Duration
 	Expanded bool
+
+	Usage *UsageCard
+}
+
+type UsageCard struct {
+	Provider       string
+	Model          string
+	InputTokens    int
+	OutputTokens   int
+	TotalTokens    int
+	Cost           float64
+	ContextWindow  int
+	ContextPercent float64
+	AnimationStart time.Duration
 }
 
 type flatItem struct {

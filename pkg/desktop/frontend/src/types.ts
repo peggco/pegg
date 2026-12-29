@@ -64,6 +64,18 @@ export interface SlashCommand {
   _meta?: Record<string, unknown>;
 }
 
+export interface UsageCardData {
+  provider?: string;
+  model?: string;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  cost: number;
+  contextUsed: number;
+  contextWindow: number;
+  contextPercent: number;
+}
+
 export interface SessionConfigSelectOption {
   value: string;
   name: string;
