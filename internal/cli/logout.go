@@ -15,7 +15,7 @@ func (c *CLI) newLogoutCommand() *cobra.Command {
 	var provider string
 	cmd := &cobra.Command{
 		Use:   "logout [provider]",
-		Short: "Log out of a provider and remove its saved API key",
+		Short: "Log out of a provider and remove it from the config",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			name := strings.TrimSpace(provider)
@@ -76,11 +76,8 @@ func (c *CLI) runLogout(out io.Writer, provider string, selectProvider func([]co
 		return fmt.Errorf("cli: provider %q is not logged in", provider)
 	}
 
-	if err := config.Update(func(cfg *config.Config) error {
-		clearProviderAPIKey(cfg, provider)
-		return nil
-	}); err != nil {
-		return fmt.Errorf("cli: clear provider credentials: %w", err)
+	if err := c.removeProvider(provider); err != nil {
+		return fmt.Errorf("cli: remove provider: %w", err)
 	}
 	fmt.Fprintf(out, "Logged out of %s\n", provider)
 	return nil
@@ -115,23 +112,4 @@ func selectLoggedInProvider(providers []config.LLMConfig) (string, error) {
 		return "", fmt.Errorf("cli: select provider: %w", err)
 	}
 	return result, nil
-}
-
-func clearProviderAPIKey(cfg *config.Config, provider string) {
-	for i := range cfg.Providers {
-		if cfg.Providers[i].Provider == provider {
-			cfg.Providers[i].APIKey = ""
-		}
-	}
-	if cfg.STT == nil {
-		return
-	}
-	for i := range cfg.STT.Providers {
-		if cfg.STT.Providers[i].Provider == provider {
-			cfg.STT.Providers[i].APIKey = ""
-		}
-	}
-	if cfg.STT.Provider == provider {
-		cfg.STT.APIKey = ""
-	}
 }

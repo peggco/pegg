@@ -227,6 +227,7 @@ pegg providers list                    # name, masked key, cached model count
 pegg providers refresh                 # re-fetch models for every provider
 pegg providers refresh --provider xai  # re-fetch one provider
 pegg providers remove groq             # remove provider and its cached models
+pegg logout --provider groq            # same removal, from the logged-in provider picker
 pegg models                            # list cached models
 pegg models --provider deepseek        # filter by provider
 ```
