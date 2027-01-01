@@ -105,7 +105,7 @@ internal class E2eWorkspace(
         "XDG_DATA_HOME" to File(home, ".local/share").path,
         "PEGG_SCHEDULER" to "0",
         "PEGG_LOG_LEVEL" to "error",
-        "PEGG_MODELS_DATA_URL" to "$url/models.json",
+        "PEGG_MODELS_DATA_URL" to "$url/models-v2.json",
     )
 
     init {

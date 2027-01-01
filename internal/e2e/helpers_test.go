@@ -61,7 +61,7 @@ func seedLLMCache(t *testing.T, ws *harness.Workspace) {
 	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS cache (key TEXT PRIMARY KEY, value BLOB);`); err != nil {
 		t.Fatalf("create cache table: %v", err)
 	}
-	if _, err := db.Exec(`INSERT INTO cache (key, value) VALUES ('models_cache', '{}') ON CONFLICT(key) DO UPDATE SET value = excluded.value`); err != nil {
+	if _, err := db.Exec(`INSERT INTO cache (key, value) VALUES ('models_cache_v2', '{}') ON CONFLICT(key) DO UPDATE SET value = excluded.value`); err != nil {
 		t.Fatalf("seed model prices: %v", err)
 	}
 }

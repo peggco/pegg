@@ -14,9 +14,9 @@ import (
 	"github.com/peggco/pegg/internal/core/config"
 )
 
-const ModelsDataURL = "https://cdn.pegg.dev/models.json"
+const ModelsDataURL = "https://cdn.pegg.dev/models-v2.json"
 
-const PricesCacheKey = "models_cache"
+const PricesCacheKey = "models_cache_v2"
 
 var ErrModelConfigNotFound = errors.New("llm: model config not found")
 
@@ -26,12 +26,6 @@ type (
 	Interleaved     = config.Interleaved
 	Modalities      = config.Modalities
 )
-
-type apiProvider struct {
-	ID     string                   `json:"id"`
-	Name   string                   `json:"name"`
-	Models map[string]apiModelEntry `json:"models"`
-}
 
 type apiModelEntry struct {
 	ID               string            `json:"id"`
@@ -88,43 +82,40 @@ func fetchPricesFrom(ctx context.Context, url string) (map[string]ModelConfig, e
 		return nil, fmt.Errorf("llm: fetch prices: status %d", resp.StatusCode)
 	}
 
-	var providers map[string]apiProvider
-	if err := json.NewDecoder(resp.Body).Decode(&providers); err != nil {
+	var models map[string]apiModelEntry
+	if err := json.NewDecoder(resp.Body).Decode(&models); err != nil {
 		return nil, fmt.Errorf("llm: decode prices: %w", err)
 	}
 
-	out := make(map[string]ModelConfig)
-	for _, prov := range providers {
-		for modelID, entry := range prov.Models {
-			cfg := ModelConfig{
-				MaxInputTokens:  entry.Limit.Input,
-				MaxOutputTokens: entry.Limit.Output,
-				MaxTokens:       entry.Limit.Context,
+	out := make(map[string]ModelConfig, len(models))
+	for modelID, entry := range models {
+		cfg := ModelConfig{
+			MaxInputTokens:  entry.Limit.Input,
+			MaxOutputTokens: entry.Limit.Output,
+			MaxTokens:       entry.Limit.Context,
 
-				InputCostPerToken:     entry.Cost.Input / 1_000_000,
-				OutputCostPerToken:    entry.Cost.Output / 1_000_000,
-				CacheReadCostPerToken: entry.Cost.CacheRead / 1_000_000,
+			InputCostPerToken:     entry.Cost.Input / 1_000_000,
+			OutputCostPerToken:    entry.Cost.Output / 1_000_000,
+			CacheReadCostPerToken: entry.Cost.CacheRead / 1_000_000,
 
-				SupportsReasoning: entry.Reasoning,
+			SupportsReasoning: entry.Reasoning,
 
-				Family:      entry.Family,
-				Description: entry.Description,
-				Knowledge:   entry.Knowledge,
-				ReleaseDate: entry.ReleaseDate,
-				LastUpdated: entry.LastUpdated,
-				OpenWeights: entry.OpenWeights,
-				Attachment:  entry.Attachment,
-				ToolCall:    entry.ToolCall,
+			Family:      entry.Family,
+			Description: entry.Description,
+			Knowledge:   entry.Knowledge,
+			ReleaseDate: entry.ReleaseDate,
+			LastUpdated: entry.LastUpdated,
+			OpenWeights: entry.OpenWeights,
+			Attachment:  entry.Attachment,
+			ToolCall:    entry.ToolCall,
 
-				StructuredOutput: entry.StructuredOutput,
-				Temperature:      entry.Temperature,
-				ReasoningOptions: entry.ReasoningOptions,
-				Interleaved:      entry.Interleaved,
-				Modalities:       entry.Modalities,
-			}
-			out[modelID] = cfg
-			out[prov.ID+"/"+modelID] = cfg
+			StructuredOutput: entry.StructuredOutput,
+			Temperature:      entry.Temperature,
+			ReasoningOptions: entry.ReasoningOptions,
+			Interleaved:      entry.Interleaved,
+			Modalities:       entry.Modalities,
 		}
+		out[modelID] = cfg
 	}
 	return out, nil
 }
