@@ -395,20 +395,9 @@ func (c *CLI) newProviderRemoveCommand() *cobra.Command {
 }
 
 func (c *CLI) runProviderRemove(name string) error {
-	if err := config.RemoveProvider(name); err != nil {
+	if err := c.removeProvider(name); err != nil {
 		return fmt.Errorf("cli: remove provider: %w", err)
 	}
-
-	cfg, err := config.Load()
-	if err == nil {
-		if store, cerr := cache.CacheModule(cfg.Cache); cerr == nil {
-			_ = store.Delete(name)
-			_ = store.Close()
-		}
-	}
-
-	c.bus.Publish(event.TopicProviderRemoved, name)
-	c.log.Finfo("provider %q removed", name)
 	return nil
 }
 

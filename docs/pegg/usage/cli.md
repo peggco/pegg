@@ -207,7 +207,7 @@ changes and skips unless `--defaults` is set. See
 
 ## `pegg logout`
 
-Log out of a provider by deleting its saved API key.
+Log out of a provider and remove its configuration.
 
 ```bash
 pegg logout
@@ -216,9 +216,11 @@ pegg logout openai
 ```
 
 With no provider argument, Pegg lists the providers that currently have a saved
-API key and lets you choose one. Selecting a provider clears its `api_key` in
-`~/.pegg/pegg.json` — and any matching `stt.providers` entry — while keeping the
-rest of its configuration. `--provider` or a positional name skips the picker.
+API key and lets you choose one. Selecting a provider removes it from
+`~/.pegg/pegg.json` — including any matching `stt.providers` entry and
+references in `smart_router`, `agent_defaults`, `memory`, `compaction`, and
+`permission` — and deletes its cached models. `--provider` or a positional name
+skips the picker. Other providers are left untouched.
 
 ## `pegg team`
 
