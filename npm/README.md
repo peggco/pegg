@@ -25,6 +25,10 @@ models and keys you already trust.
 curl -fsSL https://pegg.dev/install | bash
 ```
 
+Offline build (embedded models-v2, no startup update checks):
+`curl -fsSL https://pegg.dev/install | bash -s -- --offline` or
+`PEGG_OFFLINE=1 npm i -g @peggco/pegg`.
+
 </div>
 
 ```text

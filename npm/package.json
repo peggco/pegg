@@ -1,15 +1,17 @@
 {
   "name": "@peggco/pegg",
   "version": "0.2.5",
-  "description": "pegg — hands-free AI coding agent. Installs the native pegg binary for your platform.",
+  "description": "pegg — hands-free AI coding agent. Installs the native pegg binary for your platform (set PEGG_OFFLINE=1 to install pegg-offline).",
   "bin": {
-    "pegg": "bin/pegg.js"
+    "pegg": "bin/pegg.js",
+    "pegg-offline": "bin/pegg-offline.js"
   },
   "scripts": {
     "postinstall": "node install.js"
   },
   "files": [
     "bin/pegg.js",
+    "bin/pegg-offline.js",
     "install.js"
   ],
   "engines": {

@@ -1,16 +1,18 @@
 #requires -Version 5.1
 # pegg installer for Windows - checks the system, downloads the latest GitHub
 # release asset with a live progress bar, verifies it against checksums.txt,
-# and installs pegg.exe.
+# and installs pegg.exe (or pegg-offline.exe when PEGG_OFFLINE is set).
 #
 # Usage:
 #   irm https://pegg.dev/install.ps1 | iex
+#   $env:PEGG_OFFLINE='1'; irm https://pegg.dev/install.ps1 | iex
 #   powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
 #   $env:VERSION='v0.1.8'; .\install.ps1
 #
 # Env vars:
 #   VERSION                  Release tag to install (default: latest)
 #   PEGG_VERSION             Alias for VERSION
+#   PEGG_OFFLINE             Set to 1/true to install pegg-offline instead of pegg
 #   PREFIX                   Install directory (default: %LOCALAPPDATA%\Programs\pegg)
 #   NO_COLOR                 Set to any value to disable colors
 #   PEGG_NO_PATH             Set to any value to skip user PATH updates
@@ -24,7 +26,11 @@
 	$ProgressPreference = 'SilentlyContinue'
 
 	$Repo = 'peggco/pegg'
-	$Binary = 'pegg'
+	$Offline = $false
+	if ($env:PEGG_OFFLINE -and @('1', 'true', 'yes', 'offline') -contains $env:PEGG_OFFLINE.Trim().ToLowerInvariant()) {
+		$Offline = $true
+	}
+	$Binary = if ($Offline) { 'pegg-offline' } else { 'pegg' }
 	$State = @{
 		StepLabel    = ''
 		Interactive  = $true
@@ -258,13 +264,18 @@
    @@@@                              @@@@@@@@@@@@@  @@@@@@@@@@@@@
                                      @@@@@@@        @@@@@@@@
 '@
+		$subtitle = if ($Offline) {
+			'hands-free AI coding agent  -  offline mode  -  https://pegg.dev'
+		} else {
+			'hands-free AI coding agent  -  https://pegg.dev'
+		}
 		Write-Host ''
 		if ($State.UseColor) {
 			Write-Host $art -ForegroundColor Cyan
-			Write-Host '   hands-free AI coding agent  -  https://pegg.dev' -ForegroundColor DarkGray
+			Write-Host "   $subtitle" -ForegroundColor DarkGray
 		} else {
 			Write-Host $art
-			Write-Host '   hands-free AI coding agent  -  https://pegg.dev'
+			Write-Host "   $subtitle"
 		}
 		Write-Host ''
 	}
@@ -627,7 +638,12 @@
 			Fail 'PowerShell 5.1 or newer is required.'
 		}
 		if ($env:OS -ne 'Windows_NT') {
-			Fail 'install.ps1 is for Windows. On macOS or Linux use: curl -fsSL https://pegg.dev/install | bash'
+			$unixInstall = if ($Offline) {
+				'curl -fsSL https://pegg.dev/install | bash -s -- --offline'
+			} else {
+				'curl -fsSL https://pegg.dev/install | bash'
+			}
+			Fail "install.ps1 is for Windows. On macOS or Linux use: $unixInstall"
 		}
 
 		try {
@@ -721,16 +737,17 @@
 			} catch {
 				Fail "failed to extract $($assetFile): $($_.Exception.Message)"
 			}
-			$binary = Get-ChildItem -LiteralPath $extractDir -Recurse -File -Filter 'pegg.exe' | Select-Object -First 1
-			if (-not $binary) { Fail "pegg.exe not found inside $assetFile" }
-			Complete-Step 'pegg.exe unpacked'
+			$binary = Get-ChildItem -LiteralPath $extractDir -Recurse -File -Filter "${Binary}.exe" | Select-Object -First 1
+			if (-not $binary) { Fail "${Binary}.exe not found inside $assetFile" }
+			Complete-Step "${Binary}.exe unpacked"
 
 			Begin-Step 'Install'
 			$prefix = $null
 			if ($env:PREFIX) {
 				$prefix = $env:PREFIX.Trim()
 			} elseif ($env:LOCALAPPDATA) {
-				$prefix = Join-Path $env:LOCALAPPDATA 'Programs\pegg'
+				$programsDir = if ($Offline) { 'Programs\pegg-offline' } else { 'Programs\pegg' }
+				$prefix = Join-Path $env:LOCALAPPDATA $programsDir
 			}
 			if (-not $prefix) {
 				Fail 'could not determine the install directory; set PREFIX'
@@ -742,11 +759,11 @@
 				Fail "failed to create $prefix (try a user-writable PREFIX): $($_.Exception.Message)"
 			}
 
-			$dest = Join-Path $prefix 'pegg.exe'
+			$dest = Join-Path $prefix "${Binary}.exe"
 			try {
 				Copy-Item -LiteralPath $binary.FullName -Destination $dest -Force
 			} catch {
-				Fail "failed to install to $dest - close any running pegg process and retry ($($_.Exception.Message))"
+				Fail "failed to install to $dest - close any running $Binary process and retry ($($_.Exception.Message))"
 			}
 			try { Unblock-File -LiteralPath $dest -ErrorAction Stop } catch { }
 			Complete-Step $dest
@@ -774,9 +791,9 @@
 
 			Write-Host ''
 			if ($State.UseColor) {
-				Write-Host "   [ok] pegg $tag installed successfully" -ForegroundColor Green
+				Write-Host "   [ok] $Binary $tag installed successfully" -ForegroundColor Green
 			} else {
-				Write-Host "   [ok] pegg $tag installed successfully"
+				Write-Host "   [ok] $Binary $tag installed successfully"
 			}
 			Write-Host "   $dest"
 
@@ -786,15 +803,15 @@
 
 			if ($env:PEGG_NO_PATH) {
 				if ($State.UseColor) {
-					Write-Host "   -> add $prefix to your PATH to run 'pegg' from any directory" -ForegroundColor Yellow
+					Write-Host "   -> add $prefix to your PATH to run '$Binary' from any directory" -ForegroundColor Yellow
 				} else {
-					Write-Host "   -> add $prefix to your PATH to run 'pegg' from any directory"
+					Write-Host "   -> add $prefix to your PATH to run '$Binary' from any directory"
 				}
 			} elseif ($pathStatus -eq 'added') {
 				if ($State.UseColor) {
-					Write-Host "   -> PATH updated; restart your terminal to use 'pegg' everywhere" -ForegroundColor Yellow
+					Write-Host "   -> PATH updated; restart your terminal to use '$Binary' everywhere" -ForegroundColor Yellow
 				} else {
-					Write-Host "   -> PATH updated; restart your terminal to use 'pegg' everywhere"
+					Write-Host "   -> PATH updated; restart your terminal to use '$Binary' everywhere"
 				}
 			} elseif ($pathStatus -eq 'failed') {
 				if ($State.UseColor) {
@@ -805,7 +822,11 @@
 			}
 
 			Write-Host ''
-			Write-Host '   next: pegg login    -    pegg'
+			if ($Offline) {
+				Write-Host '   next: pegg-offline    -    https://docs.pegg.dev/pegg/offline/'
+			} else {
+				Write-Host '   next: pegg login    -    pegg'
+			}
 			Write-Host ''
 		} finally {
 			if ($tmpDir -and (Test-Path -LiteralPath $tmpDir)) {

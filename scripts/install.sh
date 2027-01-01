@@ -5,12 +5,17 @@
 #
 # Usage:
 #   curl -fsSL https://pegg.dev/install | sh
-#   sh install.sh
+#   curl -fsSL https://pegg.dev/install | bash -s -- --offline
+#   sh install.sh [--offline]
 #   VERSION=v1.2.3 PREFIX=$HOME/.local/bin sh install.sh
+#
+# Options:
+#   --offline         Install pegg-offline instead of pegg
 #
 # Env vars:
 #   VERSION           Release tag to install (default: latest)
 #   PREFIX            Install directory (default: /usr/local/bin, falls back to ~/.local/bin)
+#   PEGG_OFFLINE      Set to 1/true to install pegg-offline instead of pegg
 #   NO_COLOR          Set to any value to disable colors
 #   PEGG_PLUGINS      Comma-separated official plugins to install without prompting (none = skip)
 #   PEGG_NO_PLUGINS   Set to any value to skip the plugin picker
@@ -45,6 +50,7 @@ fi
 
 REPO="peggco/pegg"
 BINARY="pegg"
+OFFLINE=0
 DEFAULT_PREFIX="/usr/local/bin"
 BAR_WIDTH=24
 STEP_LABEL=""
@@ -79,8 +85,12 @@ print_logo() {
                                      @@@@@@@        @@@@@@@@
 EOF
 	printf '%s' "$C_RESET"
-	printf '\n   %shands-free AI coding agent%s  %s·%s  %shttps://pegg.dev%s\n\n' \
-		"$C_DIM" "$C_RESET" "$C_DIM" "$C_RESET" "$C_DIM" "$C_RESET"
+	_subtitle="hands-free AI coding agent"
+	if [ "$OFFLINE" -eq 1 ]; then
+		_subtitle="hands-free AI coding agent · offline mode"
+	fi
+	printf '\n   %s%s%s  %s·%s  %shttps://pegg.dev%s\n\n' \
+		"$C_DIM" "$_subtitle" "$C_RESET" "$C_DIM" "$C_RESET" "$C_DIM" "$C_RESET"
 }
 
 die() {
@@ -774,7 +784,7 @@ path_profile() {
 			fi
 			;;
 		fish)
-			printf '%s' "${XDG_CONFIG_HOME:-$HOME/.config}/fish/conf.d/pegg.fish"
+			printf '%s' "${XDG_CONFIG_HOME:-$HOME/.config}/fish/conf.d/$BINARY.fish"
 			;;
 		ksh|mksh|dash|sh|ash)
 			if [ "$os" = "darwin" ]; then
@@ -856,6 +866,31 @@ ensure_on_path() {
 		path_manual
 	fi
 }
+
+for arg in "$@"; do
+	case "$arg" in
+		--offline)
+			OFFLINE=1
+			;;
+		-h|--help)
+			printf 'Usage: curl -fsSL https://pegg.dev/install | bash -s -- [--offline]\n'
+			printf '\nOptions:\n  --offline  Install pegg-offline instead of pegg.\n'
+			exit 0
+			;;
+		*)
+			die "unknown option: $arg"
+			;;
+	esac
+done
+
+case "${PEGG_OFFLINE:-}" in
+	1|true|TRUE|yes|YES|offline) OFFLINE=1 ;;
+esac
+
+if [ "$OFFLINE" -eq 1 ]; then
+	BINARY="pegg-offline"
+	PATH_MARK="# added by the pegg-offline installer"
+fi
 
 print_logo
 
@@ -948,14 +983,14 @@ if [ ! -d "$prefix" ] || [ ! -w "$prefix" ]; then
 fi
 
 run_animated do_install \
-	|| die "failed to install to $prefix (close any running pegg process and retry, or set PREFIX=\$HOME/.local/bin)"
+	|| die "failed to install to $prefix (close any running $BINARY process and retry, or set PREFIX=\$HOME/.local/bin)"
 chmod +x "$prefix/$installed_name"
 draw_done "$prefix/$installed_name"
 
 install_plugins
 
 printf '\n'
-printf '   %s✓ pegg %s installed successfully%s\n' "$C_GREEN$C_BOLD" "$tag" "$C_RESET"
+printf '   %s✓ %s %s installed successfully%s\n' "$C_GREEN$C_BOLD" "$BINARY" "$tag" "$C_RESET"
 printf '   %s%s%s\n' "$C_DIM" "$prefix/$installed_name" "$C_RESET"
 _version=$("$prefix/$installed_name" version 2>/dev/null) || _version=""
 if [ -n "$_version" ]; then
@@ -964,5 +999,10 @@ fi
 
 ensure_on_path
 
-printf '\n   %snext:%s pegg login    %s·%s    pegg\n\n' \
-	"$C_BOLD" "$C_RESET" "$C_DIM" "$C_RESET"
+if [ "$OFFLINE" -eq 1 ]; then
+	printf '\n   %snext:%s pegg-offline    %s·%s    https://docs.pegg.dev/pegg/offline/\n\n' \
+		"$C_BOLD" "$C_RESET" "$C_DIM" "$C_RESET"
+else
+	printf '\n   %snext:%s pegg login    %s·%s    pegg\n\n' \
+		"$C_BOLD" "$C_RESET" "$C_DIM" "$C_RESET"
+fi

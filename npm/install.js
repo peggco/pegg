@@ -17,6 +17,10 @@ const DL_BASE =
 const LATEST_CKSUM = `https://github.com/${REPO}/releases/latest/download/checksums.txt`;
 const UA = 'pegg-installer';
 const MAX_REDIRECTS = 5;
+const OFFLINE = ['1', 'true', 'yes', 'offline'].includes(
+  String(process.env.PEGG_OFFLINE || '').trim().toLowerCase()
+);
+const BINARY = OFFLINE ? 'pegg-offline' : 'pegg';
 
 function detectPlatform() {
   let plat;
@@ -37,7 +41,7 @@ function detectPlatform() {
     );
 
   const ext = plat === 'windows' ? 'zip' : 'tar.gz';
-  return { plat, arch, ext, assetFile: `pegg_${plat}_${arch}.${ext}` };
+  return { plat, arch, ext, assetFile: `${BINARY}_${plat}_${arch}.${ext}` };
 }
 
 function existingBinaryWorks(dest) {
@@ -200,8 +204,8 @@ function extract(archivePath, destDir, assetFile) {
 
 function locateBinary(dir) {
   const direct = [
-    path.join(dir, 'pegg'),
-    path.join(dir, 'pegg.exe'),
+    path.join(dir, BINARY),
+    path.join(dir, BINARY + '.exe'),
   ].filter((p) => fs.existsSync(p));
   if (direct.length) return direct[0];
 
@@ -211,7 +215,7 @@ function locateBinary(dir) {
     for (const entry of fs.readdirSync(cur, { withFileTypes: true })) {
       const p = path.join(cur, entry.name);
       if (entry.isDirectory()) stack.push(p);
-      else if (entry.name === 'pegg' || entry.name === 'pegg.exe') return p;
+      else if (entry.name === BINARY || entry.name === BINARY + '.exe') return p;
     }
   }
   return null;
@@ -219,7 +223,7 @@ function locateBinary(dir) {
 
 function installBinary(src, plat) {
   const destDir = path.join(__dirname, 'bin');
-  const dest = path.join(destDir, plat === 'windows' ? 'pegg.exe' : 'pegg');
+  const dest = path.join(destDir, plat === 'windows' ? BINARY + '.exe' : BINARY);
   fs.mkdirSync(destDir, { recursive: true });
   try {
     fs.renameSync(src, dest);
@@ -237,10 +241,10 @@ function installBinary(src, plat) {
 
 async function main() {
   const { plat, ext, assetFile } = detectPlatform();
-  const dest = path.join(__dirname, 'bin', plat === 'windows' ? 'pegg.exe' : 'pegg');
+  const dest = path.join(__dirname, 'bin', plat === 'windows' ? BINARY + '.exe' : BINARY);
 
   if (existingBinaryWorks(dest)) {
-    console.log('pegg: native binary already installed; skipping download');
+    console.log(`${BINARY}: native binary already installed; skipping download`);
     return;
   }
 
@@ -261,10 +265,10 @@ async function main() {
     const extractDir = path.join(tmp, 'extract');
     extract(archivePath, extractDir, assetFile);
     const bin = locateBinary(extractDir);
-    if (!bin) throw new Error(`pegg binary not found inside ${assetFile}`);
+    if (!bin) throw new Error(`${BINARY} binary not found inside ${assetFile}`);
     fs.chmodSync(bin, 0o755);
     const placed = installBinary(bin, plat);
-    console.log(`pegg: installed ${assetFile} (${tag}) → ${placed}`);
+    console.log(`${BINARY}: installed ${assetFile} (${tag}) → ${placed}`);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -278,11 +282,12 @@ main().catch((err) => {
     code === 'ENOTFOUND' ||
     code === 'EAI_AGAIN' ||
     code === 'ETIMEDOUT';
-  console.error(`pegg install failed: ${msg}`);
+  console.error(`${BINARY} install failed: ${msg}`);
   if (network) {
     console.error('  no network access to github.com — check your connection/proxy and retry');
   }
-  console.error('  retry: npm i -g @peggco/pegg');
-  console.error('  pin:   PEGG_VERSION=v0.1.5 npm i -g @peggco/pegg');
+  const prefix = OFFLINE ? 'PEGG_OFFLINE=1 ' : '';
+  console.error(`  retry: ${prefix}npm i -g @peggco/pegg`);
+  console.error(`  pin:   PEGG_VERSION=v0.1.5 ${prefix}npm i -g @peggco/pegg`);
   process.exit(1);
 });

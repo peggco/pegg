@@ -4,9 +4,42 @@ icon: lucide/wifi-off
 
 # Offline mode
 
-Pegg can be built as an offline variant (`pegg-offline`) for air-gapped and
-privacy-sensitive environments where the binary must run without internet access,
-for example with local model providers such as Ollama, LM Studio, or vLLM.
+Pegg can be installed or built as an offline variant (`pegg-offline`) for
+air-gapped and privacy-sensitive environments where the binary must run without
+internet access, for example with local model providers such as Ollama, LM Studio,
+or vLLM.
+
+## Install
+
+The regular installers take an offline flag and install `pegg-offline` instead
+of `pegg`.
+
+macOS / Linux:
+
+```bash
+curl -fsSL https://pegg.dev/install | bash -s -- --offline
+```
+
+Windows (PowerShell):
+
+```powershell
+$env:PEGG_OFFLINE = '1'; irm https://pegg.dev/install.ps1 | iex
+```
+
+npm:
+
+```bash
+PEGG_OFFLINE=1 npm i -g @peggco/pegg
+```
+
+The installers download the `pegg-offline_<os>_<arch>` archive, verify it against
+the release `checksums.txt`, and install `pegg-offline`. They accept the same
+`VERSION` and `PREFIX` environment variables as the regular installer. On Windows
+the default install directory is `%LOCALAPPDATA%\Programs\pegg-offline`.
+
+`PEGG_OFFLINE=1` is the environment equivalent of `--offline`. For npm, `--offline`
+is reserved by npm itself for cache-only mode, so use the environment variable;
+the package then installs the `pegg-offline` binary and `pegg-offline` command.
 
 ## Build
 
