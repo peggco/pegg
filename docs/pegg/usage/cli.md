@@ -205,6 +205,21 @@ changes, and asks before writing them. In a non-interactive session it prints th
 changes and skips unless `--defaults` is set. See
 [Forever defaults](../features/forever-defaults.md) for the document format.
 
+## `pegg logout`
+
+Log out of a provider by deleting its saved API key.
+
+```bash
+pegg logout
+pegg logout --provider openai
+pegg logout openai
+```
+
+With no provider argument, Pegg lists the providers that currently have a saved
+API key and lets you choose one. Selecting a provider clears its `api_key` in
+`~/.pegg/pegg.json` — and any matching `stt.providers` entry — while keeping the
+rest of its configuration. `--provider` or a positional name skips the picker.
+
 ## `pegg team`
 
 Connect this machine to a team's BYOK configuration. The command opens the
