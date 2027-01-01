@@ -146,6 +146,15 @@ export interface SessionConfigOption {
   options?: SessionConfigSelectOption[] | SessionConfigSelectGroup[];
 }
 
+export interface UsageLimitWindow {
+  window: string;
+  percent: number;
+}
+
+export interface UsageLimits {
+  windows?: UsageLimitWindow[];
+}
+
 export interface UsageCardData {
   provider?: string;
   model?: string;
@@ -156,6 +165,7 @@ export interface UsageCardData {
   contextUsed: number;
   contextWindow: number;
   contextPercent: number;
+  limits?: UsageLimits;
 }
 
 export type NoticeSeverity = 'info' | 'warning' | 'error';

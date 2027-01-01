@@ -70,6 +70,13 @@ class ChatStateSerializationTest {
                         contextUsed = 2000,
                         contextWindow = 10000,
                         contextPercent = 20.0,
+                        limits = dev.pegg.intellij.acp.UsageLimits(
+                            windows = listOf(
+                                dev.pegg.intellij.acp.UsageLimitWindow("5h", 50.0),
+                                dev.pegg.intellij.acp.UsageLimitWindow("1w", 12.5),
+                                dev.pegg.intellij.acp.UsageLimitWindow("1m", 80.0),
+                            ),
+                        ),
                     ),
                     8,
                 ),
@@ -107,6 +114,11 @@ class ChatStateSerializationTest {
         assertEquals("test-provider", usage["provider"]?.jsonPrimitive?.content)
         assertEquals(1200, usage["inputTokens"]?.jsonPrimitive?.content?.toInt())
         assertEquals(20.0, usage["contextPercent"]?.jsonPrimitive?.content?.toDouble())
+        val limits = usage["limits"]?.jsonObject ?: error("missing limits payload")
+        val windows = limits["windows"]?.jsonArray ?: error("missing limit windows")
+        assertEquals(3, windows.size)
+        assertEquals("5h", windows[0].jsonObject["window"]?.jsonPrimitive?.content)
+        assertEquals(12.5, windows[1].jsonObject["percent"]?.jsonPrimitive?.content?.toDouble())
         val tool = items[2].jsonObject
         assertTrue(tool.containsKey("tool"))
         assertEquals("bash", tool["tool"]?.jsonObject?.get("name")?.jsonPrimitive?.content)

@@ -88,6 +88,9 @@ func (s *Server) commandEnv(acpSess *ACPSession, sessionID string) command.Env {
 			return res.Model, res.Err
 		}
 	}
+	if s.cfg != nil {
+		env.ProviderConfig = s.cfg.LLMProvider
+	}
 	if acpSess == nil {
 		return env
 	}

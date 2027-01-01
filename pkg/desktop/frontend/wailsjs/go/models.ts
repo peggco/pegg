@@ -452,6 +452,50 @@ export namespace binary {
 
 export namespace command {
 	
+	export class UsageLimitWindow {
+	    window: string;
+	    percent: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new UsageLimitWindow(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.window = source["window"];
+	        this.percent = source["percent"];
+	    }
+	}
+	export class UsageLimits {
+	    windows?: UsageLimitWindow[];
+	
+	    static createFrom(source: any = {}) {
+	        return new UsageLimits(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.windows = this.convertValues(source["windows"], UsageLimitWindow);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class UsageCard {
 	    provider?: string;
 	    model?: string;
@@ -462,6 +506,7 @@ export namespace command {
 	    contextUsed: number;
 	    contextWindow: number;
 	    contextPercent: number;
+	    limits?: UsageLimits;
 	
 	    static createFrom(source: any = {}) {
 	        return new UsageCard(source);
@@ -478,6 +523,7 @@ export namespace command {
 	        this.contextUsed = source["contextUsed"];
 	        this.contextWindow = source["contextWindow"];
 	        this.contextPercent = source["contextPercent"];
+	        this.limits = source["limits"] ? new UsageLimits(source["limits"]) : undefined;
 	    }
 	}
 

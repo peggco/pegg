@@ -766,6 +766,46 @@
   white-space: nowrap;
 }
 
+.usage-limits {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--pg-border);
+}
+
+.usage-limits-title {
+  color: var(--pg-muted);
+  font-size: 10px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.usage-limit-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 3px;
+  font-size: 11.5px;
+}
+
+.usage-limit-label {
+  color: var(--pg-muted);
+}
+
+.usage-limit-value {
+  color: var(--pg-text-2);
+  font-family: var(--pg-font-mono);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.usage-bar.usage-limit-bar {
+  height: 5px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .usage-card,
   .usage-bar-fill,

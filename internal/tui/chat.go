@@ -1541,6 +1541,9 @@ func (a *App) submitCommand(name, args string) {
 			return res.Model, res.Err
 		}
 	}
+	if a.deps.Config != nil {
+		env.ProviderConfig = a.deps.Config.LLMProvider
+	}
 	ctx := a.ctx
 	if ctx == nil {
 		ctx = context.Background()
@@ -1603,6 +1606,14 @@ func (a *App) showUsageCard(u *command.UsageCard, sessionID string) {
 		Cost:           u.Cost,
 		ContextWindow:  u.ContextWindow,
 		ContextPercent: u.ContextPercent,
+	}
+	if u.Limits != nil {
+		for _, w := range u.Limits.Windows {
+			card.Limits = append(card.Limits, components.UsageLimitWindow{
+				Window:  w.Window,
+				Percent: w.Percent,
+			})
+		}
 	}
 	viewingMain := a.viewID == a.main.id
 	var item *components.ChatItem

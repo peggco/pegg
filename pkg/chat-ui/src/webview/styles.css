@@ -3019,6 +3019,46 @@ button {
   white-space: nowrap;
 }
 
+.usage-limits {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--vscode-panel-border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.usage-limits-title {
+  color: var(--vscode-descriptionForeground);
+  font-size: 9.5px;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.usage-limit-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 3px;
+  font-size: 11px;
+}
+
+.usage-limit-label {
+  color: var(--vscode-descriptionForeground);
+}
+
+.usage-limit-value {
+  color: var(--vscode-foreground);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.usage-bar.usage-limit-bar {
+  height: 5px;
+  margin-bottom: 0;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .usage-card,
   .usage-bar-fill {

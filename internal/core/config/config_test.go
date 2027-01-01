@@ -11,6 +11,28 @@ func findProvider(cfg *Config, name string) *LLMConfig {
 	return nil
 }
 
+func TestConfigLLMProvider(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.Providers = []LLMConfig{
+		{Provider: "openai", APIKey: "a"},
+		{Provider: "pegg-forever", APIKey: "b", BaseURL: "https://example.test/v1"},
+	}
+	got, ok := cfg.LLMProvider("pegg-forever")
+	if !ok {
+		t.Fatal("expected pegg-forever provider")
+	}
+	if got.APIKey != "b" || got.BaseURL != "https://example.test/v1" {
+		t.Fatalf("provider = %+v", got)
+	}
+	if _, ok := cfg.LLMProvider("missing"); ok {
+		t.Fatal("unexpected provider for missing name")
+	}
+	var nilCfg *Config
+	if _, ok := nilCfg.LLMProvider("pegg-forever"); ok {
+		t.Fatal("nil config should not return a provider")
+	}
+}
+
 func TestDefaultConfigHasNoProviders(t *testing.T) {
 	cfg := DefaultConfig()
 	if len(cfg.Providers) != 0 {

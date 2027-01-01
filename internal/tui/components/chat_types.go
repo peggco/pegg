@@ -76,7 +76,13 @@ type UsageCard struct {
 	Cost           float64
 	ContextWindow  int
 	ContextPercent float64
+	Limits         []UsageLimitWindow
 	AnimationStart time.Duration
+}
+
+type UsageLimitWindow struct {
+	Window  string
+	Percent float64
 }
 
 type flatItem struct {
