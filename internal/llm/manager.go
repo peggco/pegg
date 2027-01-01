@@ -1,6 +1,7 @@
 package llm
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -177,6 +178,17 @@ func (m *Manager) Ready() bool {
 }
 
 func (m *Manager) EnsurePricesCached(ctx context.Context) error {
+	if data := embeddedModels(); len(data) > 0 {
+		prices, err := decodePrices(bytes.NewReader(data))
+		if err != nil {
+			return fmt.Errorf("llm: decode embedded prices: %w", err)
+		}
+		m.pricesOnce = sync.Once{}
+		m.prices = prices
+		m.pricesOnce.Do(func() {})
+		m.log.DebugFields("llm: embedded model prices loaded", map[string]any{"entries": len(prices)})
+		return nil
+	}
 	if m.cacheStore == nil {
 		return errors.New("llm: no cache store available")
 	}
@@ -211,6 +223,15 @@ func (m *Manager) ModelConfigFor(provider, model string) (*ModelConfig, error) {
 
 func (m *Manager) loadPrices() (map[string]ModelConfig, error) {
 	m.pricesOnce.Do(func() {
+		if data := embeddedModels(); len(data) > 0 {
+			prices, err := decodePrices(bytes.NewReader(data))
+			if err != nil {
+				m.log.Fwarn("llm: decode embedded prices: %v", err)
+				return
+			}
+			m.prices = prices
+			return
+		}
 		if m.cacheStore == nil {
 			return
 		}

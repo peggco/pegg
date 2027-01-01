@@ -350,7 +350,14 @@ func (a *App) PickBinary() (string, error) {
 }
 
 func (a *App) InstallBinary() (binary.Status, error) {
+	a.mu.Lock()
+	current := a.binary
+	a.mu.Unlock()
 	dl := binary.NewDownloader()
+	dl.Offline = current.Offline
+	if current.Offline && current.Found && current.Path != "" {
+		dl.Dir = filepath.Dir(current.Path)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
 	st, err := dl.Install(ctx, "latest", func(p binary.Progress) {
@@ -360,10 +367,16 @@ func (a *App) InstallBinary() (binary.Status, error) {
 		a.emit("binary:progress", binary.Progress{Stage: "Error", Percent: 100, Detail: err.Error()})
 		return st, err
 	}
-	_ = a.prefs.SetBinary("")
+	if current.Offline {
+		_ = a.prefs.SetBinary(st.Path)
+		st.Source = "custom"
+	} else {
+		_ = a.prefs.SetBinary("")
+	}
 	a.mu.Lock()
 	a.binary = st
 	a.mu.Unlock()
+	a.selfUpdateStatus()
 	return st, nil
 }
 

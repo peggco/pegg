@@ -431,6 +431,7 @@ export namespace binary {
 	    version?: string;
 	    source?: string;
 	    managed?: boolean;
+	    offline?: boolean;
 	    error?: string;
 	
 	    static createFrom(source: any = {}) {
@@ -444,6 +445,7 @@ export namespace binary {
 	        this.version = source["version"];
 	        this.source = source["source"];
 	        this.managed = source["managed"];
+	        this.offline = source["offline"];
 	        this.error = source["error"];
 	    }
 	}

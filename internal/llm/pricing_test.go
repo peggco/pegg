@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"sync/atomic"
 	"testing"
 
 	json "github.com/goccy/go-json"
@@ -289,5 +290,55 @@ func TestManagerEnrichesModelsWithConfig(t *testing.T) {
 	reloaded, ok := mgr.loadCachedModels("enrich-prov")
 	if !ok || len(reloaded) != 3 || reloaded[0].Config == nil {
 		t.Fatalf("reloaded = %+v", reloaded)
+	}
+}
+
+func TestFetchPricesUsesEmbeddedModelsWithoutNetwork(t *testing.T) {
+	prev := embeddedModels
+	embeddedModels = func() []byte {
+		return []byte(`{"embedded-model":{"id":"embedded-model","limit":{"context":4096,"input":2048},"cost":{"input":3}}}`)
+	}
+	defer func() { embeddedModels = prev }()
+
+	var hits atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		_, _ = w.Write([]byte(`{"network-model":{"id":"network-model","limit":{"context":1}}}`))
+	}))
+	defer srv.Close()
+	t.Setenv("PEGG_MODELS_DATA_URL", srv.URL+"/models-v2.json")
+
+	prices, err := FetchPrices(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hits.Load() != 0 {
+		t.Fatalf("embedded prices must not perform HTTP requests, got %d", hits.Load())
+	}
+	if len(prices) != 1 || prices["embedded-model"].MaxInputTokens != 2048 {
+		t.Fatalf("prices = %+v", prices)
+	}
+}
+
+func TestEnsurePricesCachedUsesEmbeddedModels(t *testing.T) {
+	prev := embeddedModels
+	embeddedModels = func() []byte {
+		return []byte(`{"embedded-model":{"id":"embedded-model","limit":{"context":4096,"input":2048},"cost":{"input":3}}}`)
+	}
+	defer func() { embeddedModels = prev }()
+
+	mgr, _, store := newTestManagerWithCache(t)
+	if err := store.Set(PricesCacheKey, []byte("{}")); err != nil {
+		t.Fatal(err)
+	}
+	if err := mgr.EnsurePricesCached(context.Background()); err != nil {
+		t.Fatalf("EnsurePricesCached: %v", err)
+	}
+	cfg, err := mgr.ModelConfigFor("any", "embedded-model")
+	if err != nil {
+		t.Fatalf("ModelConfigFor: %v", err)
+	}
+	if cfg.MaxInputTokens != 2048 || cfg.InputCostPerToken != 3.0/1_000_000 {
+		t.Fatalf("cfg = %+v", cfg)
 	}
 }

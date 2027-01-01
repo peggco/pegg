@@ -605,7 +605,9 @@ pegg version
 
 ## `pegg update`
 
-Check for a newer release and install it in place.
+Check for a newer release and install it in place. In an [offline build](../offline.md)
+(`pegg-offline update`), the command is manual-only and installs the
+`pegg-offline` release asset rather than plain `pegg`.
 
 ```
 Current version: 0.1.0

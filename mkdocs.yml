@@ -134,6 +134,7 @@ nav:
       - Overview: pegg/overview.md
       - Architecture: pegg/architecture.md
       - Installation: pegg/installation.md
+      - Offline mode: pegg/offline.md
       - Providers & Models: pegg/providers-and-models.md
       - Config: pegg/config.md
       - Troubleshooting: pegg/troubleshooting.md

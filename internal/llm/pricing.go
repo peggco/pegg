@@ -1,9 +1,11 @@
 package llm
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"strings"
@@ -57,7 +59,12 @@ type apiModelEntry struct {
 	} `json:"cost"`
 }
 
+var embeddedModels = embeddedModelsData
+
 func FetchPrices(ctx context.Context) (map[string]ModelConfig, error) {
+	if data := embeddedModels(); len(data) > 0 {
+		return decodePrices(bytes.NewReader(data))
+	}
 	url := ModelsDataURL
 	if override := strings.TrimSpace(os.Getenv("PEGG_MODELS_DATA_URL")); override != "" {
 		url = override
@@ -83,8 +90,12 @@ func fetchPricesFrom(ctx context.Context, url string) (map[string]ModelConfig, e
 		return nil, fmt.Errorf("llm: fetch prices: status %d", resp.StatusCode)
 	}
 
+	return decodePrices(resp.Body)
+}
+
+func decodePrices(r io.Reader) (map[string]ModelConfig, error) {
 	var models map[string]apiModelEntry
-	if err := json.NewDecoder(resp.Body).Decode(&models); err != nil {
+	if err := json.NewDecoder(r).Decode(&models); err != nil {
 		return nil, fmt.Errorf("llm: decode prices: %w", err)
 	}
 

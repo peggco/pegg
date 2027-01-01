@@ -25,6 +25,12 @@ var releaseAssets = []string{
 	"pegg_linux_arm64.tar.gz",
 	"pegg_windows_amd64.zip",
 	"pegg_windows_arm64.zip",
+	"pegg-offline_darwin_amd64.tar.gz",
+	"pegg-offline_darwin_arm64.tar.gz",
+	"pegg-offline_linux_amd64.tar.gz",
+	"pegg-offline_linux_arm64.tar.gz",
+	"pegg-offline_windows_amd64.zip",
+	"pegg-offline_windows_arm64.zip",
 }
 
 func TestAgentAssetsForPlatform(t *testing.T) {
@@ -130,6 +136,65 @@ func TestAgentAssetName(t *testing.T) {
 		filter := regexp.MustCompile(agentAssetsFor(tc.goos, tc.goarch)[0])
 		if !filter.MatchString(got) {
 			t.Errorf("%s/%s filter does not match its own asset name %q", tc.goos, tc.goarch, got)
+		}
+	}
+}
+
+func TestAgentAssetsForOfflinePlatform(t *testing.T) {
+	cases := []struct {
+		goos   string
+		goarch string
+		want   string
+	}{
+		{"linux", "amd64", "pegg-offline_linux_amd64.tar.gz"},
+		{"linux", "arm64", "pegg-offline_linux_arm64.tar.gz"},
+		{"darwin", "amd64", "pegg-offline_darwin_amd64.tar.gz"},
+		{"darwin", "arm64", "pegg-offline_darwin_arm64.tar.gz"},
+		{"windows", "amd64", "pegg-offline_windows_amd64.zip"},
+		{"windows", "arm64", "pegg-offline_windows_arm64.zip"},
+	}
+	for _, tc := range cases {
+		filter := regexp.MustCompile(agentAssetsForVariant(tc.goos, tc.goarch, true)[0])
+		matches := 0
+		for _, name := range releaseAssets {
+			got := filter.MatchString(name)
+			want := name == tc.want
+			if got != want {
+				t.Errorf("%s/%s match(%q) = %v, want %v", tc.goos, tc.goarch, name, got, want)
+			}
+			if got {
+				matches++
+			}
+		}
+		if matches != 1 {
+			t.Fatalf("%s/%s filter matched %d assets, want exactly 1", tc.goos, tc.goarch, matches)
+		}
+	}
+}
+
+func TestAgentAssetNameForVariant(t *testing.T) {
+	if got := AgentAssetNameFor("linux", "amd64", false); got != "pegg_linux_amd64.tar.gz" {
+		t.Fatalf("online asset = %q", got)
+	}
+	if got := AgentAssetNameFor("windows", "arm64", true); got != "pegg-offline_windows_arm64.zip" {
+		t.Fatalf("offline asset = %q", got)
+	}
+}
+
+func TestAgentBinaryName(t *testing.T) {
+	cases := []struct {
+		goos    string
+		offline bool
+		want    string
+	}{
+		{"linux", false, "pegg"},
+		{"linux", true, "pegg-offline"},
+		{"windows", false, "pegg.exe"},
+		{"windows", true, "pegg-offline.exe"},
+	}
+	for _, tc := range cases {
+		if got := AgentBinaryName(tc.goos, tc.offline); got != tc.want {
+			t.Errorf("AgentBinaryName(%q, %v) = %q, want %q", tc.goos, tc.offline, got, tc.want)
 		}
 	}
 }

@@ -30,7 +30,7 @@ func (a *App) initSelfUpdate() {
 		cache = os.TempDir()
 	}
 	manager := selfupdate.NewManager(appVersion, exe, filepath.Join(cache, "pegg", "updates"))
-	manager.SetAgent(a.agentUpdateInfo())
+	a.syncSelfUpdateAgent(manager)
 	manager.Cleanup()
 	a.mu.Lock()
 	a.selfUpdate = manager
@@ -43,7 +43,7 @@ func (a *App) updateManager() *selfupdate.Manager {
 	return a.selfUpdate
 }
 
-func (a *App) agentUpdateInfo() (string, bool, string) {
+func (a *App) agentUpdateInfo() (string, bool, string, bool) {
 	a.mu.Lock()
 	state := a.binary
 	initRes := a.initRes
@@ -59,7 +59,19 @@ func (a *App) agentUpdateInfo() (string, bool, string) {
 	} else {
 		target = filepath.Join(binary.ManagedDir(), binary.Name())
 	}
-	return version, selfupdate.SupportedTarget(runtime.GOOS, filepath.Dir(target)), target
+	return version, selfupdate.SupportedTarget(runtime.GOOS, filepath.Dir(target)), target, state.Offline
+}
+
+func (a *App) syncSelfUpdateAgent(manager *selfupdate.Manager) {
+	version, supported, target, offline := a.agentUpdateInfo()
+	manager.SetAgentOffline(offline)
+	manager.SetAgent(version, supported, target)
+}
+
+func (a *App) binaryOffline() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.binary.Offline
 }
 
 func (a *App) selfUpdateStatus() selfupdate.Status {
@@ -67,7 +79,7 @@ func (a *App) selfUpdateStatus() selfupdate.Status {
 	if manager == nil {
 		return selfupdate.Status{CurrentVersion: appVersion, State: selfupdate.StateIdle}
 	}
-	manager.SetAgent(a.agentUpdateInfo())
+	a.syncSelfUpdateAgent(manager)
 	return manager.Status()
 }
 
@@ -80,7 +92,7 @@ func (a *App) CheckDesktopUpdate() (selfupdate.Status, error) {
 	if manager == nil {
 		return selfupdate.Status{}, errors.New("self-update is unavailable")
 	}
-	manager.SetAgent(a.agentUpdateInfo())
+	a.syncSelfUpdateAgent(manager)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	status, err := manager.Check(ctx)
@@ -93,7 +105,7 @@ func (a *App) DownloadDesktopUpdate() (selfupdate.Status, error) {
 	if manager == nil {
 		return selfupdate.Status{}, errors.New("self-update is unavailable")
 	}
-	manager.SetAgent(a.agentUpdateInfo())
+	a.syncSelfUpdateAgent(manager)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	defer cancel()
 	status, err := manager.Download(ctx, func(update selfupdate.Status) {
@@ -108,7 +120,7 @@ func (a *App) RestartToUpdate() error {
 	if manager == nil {
 		return errors.New("self-update is unavailable")
 	}
-	manager.SetAgent(a.agentUpdateInfo())
+	a.syncSelfUpdateAgent(manager)
 	status := manager.Status()
 	applyDesktop := status.DesktopAvailable && status.Supported && status.DesktopReady
 	applyAgent := status.AgentAvailable && status.AgentSupported && status.AgentReady
@@ -144,12 +156,15 @@ func (a *App) RestartToUpdate() error {
 }
 
 func (a *App) autoCheckDesktopUpdate() {
+	if a.binaryOffline() {
+		return
+	}
 	time.Sleep(3 * time.Second)
 	manager := a.updateManager()
 	if manager == nil {
 		return
 	}
-	manager.SetAgent(a.agentUpdateInfo())
+	a.syncSelfUpdateAgent(manager)
 	status, err := a.CheckDesktopUpdate()
 	if err != nil || !status.Available {
 		return

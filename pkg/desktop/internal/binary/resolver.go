@@ -16,6 +16,7 @@ type Status struct {
 	Version string `json:"version,omitempty"`
 	Source  string `json:"source,omitempty"`
 	Managed bool   `json:"managed,omitempty"`
+	Offline bool   `json:"offline,omitempty"`
 	Error   string `json:"error,omitempty"`
 }
 
@@ -98,11 +99,11 @@ func Probe(ctx context.Context, path string) Status {
 	if err != nil {
 		return Status{Path: path, Error: strings.TrimSpace(string(out)) + " " + err.Error()}
 	}
-	version := parseVersion(string(out))
+	version, offline := parseProbeOutput(string(out))
 	if version == "" {
 		return Status{Path: path, Error: "unexpected version output"}
 	}
-	return Status{Found: true, Path: path, Version: version}
+	return Status{Found: true, Path: path, Version: version, Offline: offline}
 }
 
 func Resolve(ctx context.Context, custom string, extra ...string) Status {
@@ -135,6 +136,12 @@ func firstErrOr(v, fallback string) string {
 }
 
 func parseVersion(out string) string {
+	version, _ := parseProbeOutput(out)
+	return version
+}
+
+func parseProbeOutput(out string) (string, bool) {
+	offline := strings.Contains(out, "pegg-offline")
 	for _, line := range strings.Split(out, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
@@ -143,12 +150,12 @@ func parseVersion(out string) string {
 		fields := strings.Fields(line)
 		for i, f := range fields {
 			if f == "version" && i+1 < len(fields) {
-				return strings.TrimSpace(fields[i+1])
+				return strings.TrimSpace(fields[i+1]), offline
 			}
 		}
 		if strings.HasPrefix(line, "v") || strings.Contains(line, ".") {
-			return line
+			return line, offline
 		}
 	}
-	return ""
+	return "", offline
 }

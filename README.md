@@ -483,6 +483,7 @@ The essentials to get up and running.
 
 - **[Documentation](https://docs.pegg.dev)** — Explore the full documentation
 - **[Installation](https://docs.pegg.dev/pegg/installation/)** — Set up Pegg in minutes
+- **[Offline mode](https://docs.pegg.dev/pegg/offline/)** — Build and run `pegg-offline` in air-gapped environments
 - **[TUI Guide](https://docs.pegg.dev/pegg/usage/tui/)** — Navigate the terminal interface
 - **[CLI Reference](https://docs.pegg.dev/pegg/usage/cli/)** — Master the command line
 - **[Troubleshooting](https://docs.pegg.dev/pegg/troubleshooting/)** — Find answers and fixes
@@ -520,11 +521,20 @@ Requires Go 1.26.5+.
 ```bash
 git clone https://github.com/peggco/pegg
 cd pegg
-make build     # ./bin/pegg
+make build          # ./bin/pegg
+make build-offline  # ./bin/pegg-offline
 make test
-make bench     # performance benchmarks for core packages
+make bench          # performance benchmarks for core packages
 make lint
 ```
+
+**Offline mode.** `make build-offline` downloads models catalog at build time and
+embeds it into `pegg-offline`, so the binary never fetches the models catalog at
+runtime and disables automatic update checks. Manual updates (`pegg-offline update`,
+TUI **Settings → System**, Desktop) still download `pegg-offline` release assets when
+connectivity is available. Desktop can use `pegg-offline` as its custom agent binary.
+See **[Offline mode](https://docs.pegg.dev/pegg/offline/)** for build overrides and
+details.
 
 <details>
 <summary>Build the editor extensions</summary>
