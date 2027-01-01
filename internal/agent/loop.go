@@ -19,6 +19,7 @@ type runState struct {
 	history            []llm.Message
 	iterations         int
 	usage              llm.Usage
+	callBaseCost       float64
 	output             string
 	finishReason       llm.FinishReason
 	modelID            string
@@ -641,6 +642,7 @@ func (a *Agent) iterate(ctx context.Context, state *runState, prov llm.Provider)
 		return a.iterateStream(ctx, state, prov, req)
 	}
 
+	state.callBaseCost = state.usage.Cost
 	resp, err := a.chain.InvokeLLM(ctx, req, prov.Chat)
 	if err != nil {
 		return llm.Message{}, nil, err
@@ -669,6 +671,7 @@ func (a *Agent) iterate(ctx context.Context, state *runState, prov llm.Provider)
 
 func (a *Agent) iterateStream(ctx context.Context, state *runState, prov llm.Provider, req *llm.Request) (llm.Message, []llm.ToolCall, error) {
 	acc := newStreamAccumulator()
+	state.callBaseCost = state.usage.Cost
 	err := a.chain.InvokeLLMStream(ctx, req, func(chunk llm.StreamChunk) error {
 		chunk = a.applyChunkHook(ctx, a.Model.ID, chunk)
 		acc.append(chunk)
@@ -1037,7 +1040,14 @@ func (s *runState) accumulateUsage(u llm.Usage) {
 	s.usage.PromptTokens = u.PromptTokens
 	s.usage.CompletionTokens = u.CompletionTokens
 	s.usage.TotalTokens = u.TotalTokens
-	s.usage.Cost += u.Cost
+	callCost := u.Cost
+	if callCost <= 0 && s.agent != nil {
+		callCost = llm.CalculateUsageCost(s.agent.Model.Config, u)
+	}
+	if callCost < 0 {
+		callCost = 0
+	}
+	s.usage.Cost = s.callBaseCost + callCost
 }
 
 type accToolCall struct {

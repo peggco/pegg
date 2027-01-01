@@ -376,7 +376,7 @@ mirror or a test fixture). For each model this includes:
 |---|---|
 | `max_input_tokens`, `max_tokens` | Context-window usage indicator |
 | `max_output_tokens` | The request's output token budget (`max_tokens` / `max_output_tokens`) |
-| `input_cost_per_token`, `output_cost_per_token`, `cache_read_cost_per_token` | Cost display in the TUI status bar and session usage |
+| `input_cost_per_token`, `output_cost_per_token`, `cache_read_cost_per_token`, `cache_write_cost_per_token` | Cost display in the TUI status bar and session usage; used to compute cost when the provider does not report one |
 | `supports_reasoning`, `reasoning_options` | The TUI **Reasoning** setting (`default`, `low`, `medium`, `high`) |
 | `reasoning_options[].type`, `.values` | The effort levels offered for the model (`effort` values, `max_tokens` bounds) |
 | `modalities.input` | Whether image/audio/video attachments are allowed |

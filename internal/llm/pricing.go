@@ -50,9 +50,10 @@ type apiModelEntry struct {
 		Output  int `json:"output"`
 	} `json:"limit"`
 	Cost struct {
-		Input     float64 `json:"input"`
-		Output    float64 `json:"output"`
-		CacheRead float64 `json:"cache_read"`
+		Input      float64 `json:"input"`
+		Output     float64 `json:"output"`
+		CacheRead  float64 `json:"cache_read"`
+		CacheWrite float64 `json:"cache_write"`
 	} `json:"cost"`
 }
 
@@ -94,9 +95,10 @@ func fetchPricesFrom(ctx context.Context, url string) (map[string]ModelConfig, e
 			MaxOutputTokens: entry.Limit.Output,
 			MaxTokens:       entry.Limit.Context,
 
-			InputCostPerToken:     entry.Cost.Input / 1_000_000,
-			OutputCostPerToken:    entry.Cost.Output / 1_000_000,
-			CacheReadCostPerToken: entry.Cost.CacheRead / 1_000_000,
+			InputCostPerToken:      entry.Cost.Input / 1_000_000,
+			OutputCostPerToken:     entry.Cost.Output / 1_000_000,
+			CacheReadCostPerToken:  entry.Cost.CacheRead / 1_000_000,
+			CacheWriteCostPerToken: entry.Cost.CacheWrite / 1_000_000,
 
 			SupportsReasoning: entry.Reasoning,
 
