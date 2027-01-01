@@ -19,7 +19,6 @@ import (
 	"github.com/peggco/pegg/internal/core/config"
 	"github.com/peggco/pegg/internal/decision"
 	"github.com/peggco/pegg/internal/llm"
-	"github.com/peggco/pegg/internal/llm/subscription"
 	"github.com/peggco/pegg/internal/mcp"
 	memorystore "github.com/peggco/pegg/internal/memory"
 	"github.com/peggco/pegg/internal/pegglogin"
@@ -50,8 +49,6 @@ type ProviderOption struct {
 type ProviderCatalogEntry struct {
 	Name       string `json:"name"`
 	Configured bool   `json:"configured"`
-	Kind       string `json:"kind"`
-	Hint       string `json:"hint"`
 }
 
 type STTProviderEntry struct {
@@ -964,16 +961,7 @@ func (a *App) ProviderCatalog() []ProviderCatalogEntry {
 	}
 	out := make([]ProviderCatalogEntry, 0)
 	for _, name := range llm.ListProviderNames(cfg.Providers) {
-		kind := "api_key"
-		hint := "API key"
-		if info, ok := subscription.Get(name); ok {
-			kind = "subscription"
-			hint = info.Hint
-			if info.Status().LoggedIn {
-				hint = "Signed in"
-			}
-		}
-		out = append(out, ProviderCatalogEntry{Name: name, Configured: configured[name], Kind: kind, Hint: hint})
+		out = append(out, ProviderCatalogEntry{Name: name, Configured: configured[name]})
 	}
 	return out
 }
@@ -1033,18 +1021,16 @@ func (a *App) AddProvider(name, apiKey, baseURL string) error {
 	}
 	catalog := a.ProviderCatalog()
 	known := false
-	var entry ProviderCatalogEntry
 	for _, item := range catalog {
 		if item.Name == name {
 			known = true
-			entry = item
 			break
 		}
 	}
 	if !known {
 		return fmt.Errorf("unknown provider %q", name)
 	}
-	if entry.Kind != "subscription" && strings.TrimSpace(apiKey) == "" {
+	if strings.TrimSpace(apiKey) == "" {
 		return fmt.Errorf("API key is required for %s", name)
 	}
 	if name == peggForeverProviderID {

@@ -11,7 +11,6 @@ import (
 	"github.com/peggco/pegg/internal/core/config"
 	"github.com/peggco/pegg/internal/core/event"
 	"github.com/peggco/pegg/internal/llm"
-	"github.com/peggco/pegg/internal/llm/subscription"
 	"github.com/peggco/pegg/internal/pegglogin"
 	"github.com/peggco/pegg/internal/router"
 	"github.com/peggco/pegg/internal/tui/components"
@@ -163,10 +162,6 @@ func (s *Settings) openProviders() {
 	l.SetItems(items)
 	l.SetOnSelect(func(_ int, item components.ListItem) {
 		name, _ := item.Data.(string)
-		if info, ok := subscription.Get(name); ok {
-			s.openSubscription(name, info)
-			return
-		}
 		if name == pegglogin.ProviderName {
 			if s.peggForeverConfigured() {
 				s.openProviderChoice(name)
@@ -182,44 +177,6 @@ func (s *Settings) openProviders() {
 		}
 	})
 	s.openSub(&listModal{title: i18n.T("settings.provider.selectSearch"), list: l, onBack: s.back})
-}
-
-func (s *Settings) openSubscription(name string, info subscription.Info) {
-	if !info.Status().LoggedIn {
-		l := components.NewList(i18n.T("settings.provider.signInRequired"))
-		l.SetItems([]components.ListItem{
-			{Label: info.Hint, Disabled: true},
-			{Label: i18n.T("settings.provider.retry"), Detail: i18n.T("settings.provider.retryDetail")},
-			{Label: i18n.T("settings.provider.cancel"), Detail: i18n.T("settings.provider.cancelDetail")},
-		})
-		l.SelectFirstEnabled()
-		l.SetOnSelect(func(i int, _ components.ListItem) {
-			if i == 1 {
-				s.openSubscription(name, info)
-			} else {
-				s.back()
-			}
-		})
-		s.openSub(&listModal{title: i18n.Tf("settings.provider.notSignedIn", name), list: l, onBack: s.back})
-		return
-	}
-
-	cfg, _ := config.GetProvider(name)
-	cfg.Provider = name
-	if err := config.UpsertProvider(cfg); err != nil {
-		s.errMsg = i18n.Tf("settings.provider.saveError", err.Error())
-		s.back()
-		return
-	}
-	if fresh, err := config.Load(); err == nil {
-		s.deps.Config = fresh
-	}
-	if s.deps.Bus != nil {
-		s.deps.Bus.Publish(event.TopicProviderAdded, cfg)
-	}
-	s.errMsg = ""
-	s.notifyProviderChange()
-	s.back()
 }
 
 func (s *Settings) openProviderChoice(name string) {

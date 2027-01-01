@@ -4,9 +4,9 @@ icon: lucide/boxes
 
 # Provider catalog
 
-Pegg ships 237 providers out of the box. Most are declared as rows in the
+Pegg ships 233 providers out of the box. Most are declared as rows in the
 spec table in `internal/llm/providers/registry.go`; providers that need custom
-wiring (subscriptions, extra headers, request rewriting, or static model lists)
+wiring (extra headers, request rewriting, or static model lists)
 keep a dedicated package under `internal/llm/providers/`. Credentials are
 supplied per provider in your config (`api_key`). The API key env column lists
 the conventional variable name used by the upstream SDK, for reference.
@@ -19,9 +19,6 @@ speech-to-text (`whisper-large-v3-turbo` at `/audio/transcriptions`).
 
 Base URLs containing `${VAR}` are resolved from the environment when the
 provider is configured; Pegg reports an error if the variable is unset.
-
-The `claude`, `codex`, `cline`, and `cline-pass` providers use subscriptions
-instead of API keys; see [Subscriptions](providers-and-models.md#subscriptions).
 
 Providers that require a dedicated, non-compatible SDK (for example Amazon
 Bedrock, Azure OpenAI, Google Vertex, GitLab, watsonx, SAP AI Core, and
@@ -67,13 +64,9 @@ Vercel) are not part of this catalog.
 | `cerebras` | openai | `https://api.cerebras.ai/v1` | — |
 | `chutes` | openai | `https://llm.chutes.ai/v1` | `CHUTES_API_KEY` |
 | `clarifai` | openai | `https://api.clarifai.com/v2/ext/openai/v1` | `CLARIFAI_PAT` |
-| `claude` | claude | `https://api.anthropic.com` | — |
 | `claudinio` | openai | `https://api.claudin.io/v1` | `CLAUDINIO_API_KEY` |
-| `cline` | openai | `https://api.cline.bot/api/v1` | — |
-| `cline-pass` | openai | `https://api.cline.bot/api/v1` | — |
 | `cloudferro-sherlock` | openai | `https://api-sherlock.cloudferro.com/openai/v1/` | `CLOUDFERRO_SHERLOCK_API_KEY` |
 | `cloudflare-workers-ai` | openai | `https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/ai/v1` | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_KEY` |
-| `codex` | codex | `https://chatgpt.com/backend-api/codex` | — |
 | `cohere` | openai | `https://api.cohere.com/compatibility/v1` | — |
 | `commandcode` | openai | `https://api.commandcode.ai/provider/v1` | `CMD_API_KEY` |
 | `coralbricks` | openai | `https://inference.coralbricks.ai/v1` | `CORAL_API_KEY` |

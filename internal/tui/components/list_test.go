@@ -221,7 +221,7 @@ func TestListLongHintRendersFully(t *testing.T) {
 
 	l := NewList("t")
 	l.SetItems([]ListItem{
-		{Label: "run `claude` to sign in, then retry", Disabled: true},
+		{Label: "enter credentials, then retry", Disabled: true},
 		{Label: "Retry", Detail: "re-check credentials"},
 		{Label: "Cancel", Detail: "go back"},
 	})
@@ -234,7 +234,7 @@ func TestListLongHintRendersFully(t *testing.T) {
 		ch, _, _, _ := s.GetContent(x, 0)
 		row = append(row, ch)
 	}
-	if got := strings.TrimRight(string(row), " "); !strings.Contains(got, "run `claude` to sign in, then retry") {
+	if got := strings.TrimRight(string(row), " "); !strings.Contains(got, "enter credentials, then retry") {
 		t.Fatalf("hint row = %q, want the full hint", got)
 	}
 }

@@ -1754,8 +1754,6 @@ export namespace main {
 	export class ProviderCatalogEntry {
 	    name: string;
 	    configured: boolean;
-	    kind: string;
-	    hint: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new ProviderCatalogEntry(source);
@@ -1765,8 +1763,6 @@ export namespace main {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.name = source["name"];
 	        this.configured = source["configured"];
-	        this.kind = source["kind"];
-	        this.hint = source["hint"];
 	    }
 	}
 	

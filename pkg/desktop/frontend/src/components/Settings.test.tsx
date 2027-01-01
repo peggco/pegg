@@ -103,7 +103,7 @@ beforeEach(() => {
   });
   settingsSnapshot.mockResolvedValue(snapshot());
   providerCatalog.mockResolvedValue([
-    { name: 'pegg-forever', configured: false, kind: 'api_key', hint: 'API key' },
+    { name: 'pegg-forever', configured: false },
   ]);
   peggLogin.mockResolvedValue({ state: 'starting', logs: [], configured: false, provider: 'pegg-forever' });
   peggCancel.mockResolvedValue({ state: 'idle', logs: [], configured: false, provider: 'pegg-forever' });

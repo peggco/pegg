@@ -122,7 +122,6 @@ func (c *CLI) registerDefaultCommands() {
 	c.OnRegisterCommand(func(cmds []*cobra.Command) []*cobra.Command {
 		return append(cmds,
 			c.newLoginCommand(),
-			c.newLogoutCommand(),
 			c.newForeverCommand(),
 			c.newLogsCommand(),
 			c.newFilesCommand(),
