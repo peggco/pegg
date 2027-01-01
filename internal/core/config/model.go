@@ -80,9 +80,10 @@ type ModelConfig struct {
 	MaxInputTokens  int `json:"max_input_tokens,omitempty"`
 	MaxOutputTokens int `json:"max_output_tokens,omitempty"`
 
-	InputCostPerToken     float64 `json:"input_cost_per_token,omitempty"`
-	OutputCostPerToken    float64 `json:"output_cost_per_token,omitempty"`
-	CacheReadCostPerToken float64 `json:"cache_read_cost_per_token,omitempty"`
+	InputCostPerToken      float64 `json:"input_cost_per_token,omitempty"`
+	OutputCostPerToken     float64 `json:"output_cost_per_token,omitempty"`
+	CacheReadCostPerToken  float64 `json:"cache_read_cost_per_token,omitempty"`
+	CacheWriteCostPerToken float64 `json:"cache_write_cost_per_token,omitempty"`
 
 	SupportsReasoning bool `json:"supports_reasoning,omitempty"`
 

@@ -70,7 +70,7 @@ func TestFetchPricesFrom(t *testing.T) {
 			"temperature": true,
 			"open_weights": false,
 			"limit": {"context": 128000, "input": 128000, "output": 16384},
-			"cost": {"input": 2.5, "output": 10, "cache_read": 1.25}
+			"cost": {"input": 2.5, "output": 10, "cache_read": 1.25, "cache_write": 3.75}
 		},
 		"o1": {
 			"id": "o1",
@@ -104,6 +104,9 @@ func TestFetchPricesFrom(t *testing.T) {
 	}
 	if cfg.InputCostPerToken != 2.5/1_000_000 {
 		t.Fatalf("gpt-4o input cost = %v, want %v", cfg.InputCostPerToken, 2.5/1_000_000)
+	}
+	if cfg.CacheWriteCostPerToken != 3.75/1_000_000 {
+		t.Fatalf("gpt-4o cache write cost = %v, want %v", cfg.CacheWriteCostPerToken, 3.75/1_000_000)
 	}
 	o1, ok := prices["o1"]
 	if !ok {
