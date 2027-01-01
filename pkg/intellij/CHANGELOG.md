@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.2.6] - 2027-01-01
+
 ### Added
 
 - Added the built-in `/copy [n]` command, which copies the last `n` completed
