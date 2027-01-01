@@ -112,15 +112,44 @@ func (p *Picker) Draw(s tcell.Screen, bounds layout.Region) {
 		it := p.filtered[idx]
 		y := inner.Top + 1 + i
 		style := bg
+		detailStyle := th.Base().Foreground(th.TextDim).Background(th.InputBg)
 		marker := "  "
 		if idx == p.index {
 			style = th.Base().Foreground(th.InputText).Background(th.Selection)
+			detailStyle = th.Base().Foreground(th.TextDim).Background(th.Selection)
 			marker = "> "
 		}
-		DrawText(s, inner.Left+1, y, marker+TruncateTo(it.Label, inner.Width-2), style)
+		textX := inner.Left + 1
+		textW := inner.Width - 2
+		avail := textW - DisplayWidth(marker)
+		if avail < 1 {
+			avail = 1
+		}
+		labelW := avail
+		if it.Detail != "" && avail > 10 {
+			reserve := avail / 3
+			if reserve > 10 {
+				reserve = 10
+			}
+			labelW = avail - 2 - reserve
+			if labelW < 4 {
+				labelW = 4
+			}
+		}
+		labelText := truncateToDisplayWidth(it.Label, labelW)
+		row := marker + labelText
+		gap := ""
+		detail := ""
 		if it.Detail != "" {
-			d := TruncateTo(it.Detail, inner.Width/3)
-			DrawText(s, inner.Right()-len(d)-1, y, d, style)
+			remaining := avail - DisplayWidth(labelText)
+			if remaining > 2 {
+				gap = "  "
+				detail = truncateToDisplayWidth(it.Detail, remaining-2)
+			}
+		}
+		DrawText(s, textX, y, row+gap, style)
+		if detail != "" {
+			DrawText(s, textX+DisplayWidth(row+gap), y, detail, detailStyle)
 		}
 	}
 }
