@@ -45,7 +45,7 @@ func TestForeverTokenSavesProviderAndPublishesEvent(t *testing.T) {
 
 	var buf bytes.Buffer
 	c.root.SetOut(&buf)
-	if err := c.Execute([]string{"login-pegg", "--token", "vsk_live_test"}); err != nil {
+	if err := c.Execute([]string{"login", "--provider", pegglogin.ProviderName, "--api-key", "vsk_live_test"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -97,7 +97,7 @@ func TestForeverVerificationFailureStillSaves(t *testing.T) {
 
 	var buf bytes.Buffer
 	c.root.SetOut(&buf)
-	if err := c.Execute([]string{"login-pegg", "--token", "vsk_live_bad"}); err != nil {
+	if err := c.Execute([]string{"login", "--provider", pegglogin.ProviderName, "--api-key", "vsk_live_bad"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -119,36 +119,27 @@ func TestForeverVerificationFailureStillSaves(t *testing.T) {
 	}
 }
 
-func TestForeverCommandRegisteredWithAliases(t *testing.T) {
+func TestLoginPeggForeverCommandFlagsAndNoLoginPegg(t *testing.T) {
 	c, _ := newTestCLI(t)
 
-	var forever *cobra.Command
+	var login *cobra.Command
 	for _, cmd := range c.commands.Apply(nil) {
-		if cmd.Name() == "login-pegg" {
-			forever = cmd
-			break
+		if cmd.Name() == "login-pegg" || cmd.Name() == "forever" || cmd.Name() == "pegg-login" {
+			t.Fatalf("legacy login command %q is still registered", cmd.Name())
+		}
+		if cmd.Name() == "login" {
+			login = cmd
 		}
 	}
-	if forever == nil {
-		t.Fatal("login-pegg command not registered")
+	if login == nil {
+		t.Fatal("login command not registered")
 	}
-
-	aliases := make(map[string]bool, len(forever.Aliases))
-	for _, alias := range forever.Aliases {
-		aliases[alias] = true
-	}
-	for _, want := range []string{"forever", "pegg-login"} {
-		if !aliases[want] {
-			t.Fatalf("alias %q missing from %v", want, forever.Aliases)
-		}
-	}
-	for _, flag := range []string{"token", "no-browser", "port", "device", "defaults", "no-defaults", "defaults-url"} {
-		if forever.Flags().Lookup(flag) == nil {
-			t.Fatalf("flag --%s not registered", flag)
+	for _, flag := range []string{"provider", "api-key", "no-browser", "port", "device", "defaults", "no-defaults", "defaults-url"} {
+		if login.Flags().Lookup(flag) == nil {
+			t.Fatalf("login flag --%s not registered", flag)
 		}
 	}
 }
-
 func TestForeverNoDefaultsSkips(t *testing.T) {
 	c, _ := newTestCLI(t)
 	registerTestProvider(t, pegglogin.ProviderName, llm.Model{ID: "pegg-test-model"})
@@ -161,7 +152,7 @@ func TestForeverNoDefaultsSkips(t *testing.T) {
 
 	var buf bytes.Buffer
 	c.root.SetOut(&buf)
-	if err := c.Execute([]string{"login-pegg", "--token", "vsk_live_test", "--no-defaults"}); err != nil {
+	if err := c.Execute([]string{"login", "--provider", pegglogin.ProviderName, "--api-key", "vsk_live_test", "--no-defaults"}); err != nil {
 		t.Fatal(err)
 	}
 	if called {
@@ -188,7 +179,7 @@ func TestForeverDefaultsApplied(t *testing.T) {
 
 	var buf bytes.Buffer
 	c.root.SetOut(&buf)
-	if err := c.Execute([]string{"login-pegg", "--token", "vsk_live_test", "--defaults"}); err != nil {
+	if err := c.Execute([]string{"login", "--provider", pegglogin.ProviderName, "--api-key", "vsk_live_test", "--defaults"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -220,7 +211,7 @@ func TestForeverDefaultsFetchWarningKeepsLogin(t *testing.T) {
 
 	var buf bytes.Buffer
 	c.root.SetOut(&buf)
-	if err := c.Execute([]string{"login-pegg", "--token", "vsk_live_test", "--defaults"}); err != nil {
+	if err := c.Execute([]string{"login", "--provider", pegglogin.ProviderName, "--api-key", "vsk_live_test", "--defaults"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -234,6 +225,53 @@ func TestForeverDefaultsFetchWarningKeepsLogin(t *testing.T) {
 	}
 	if lookupProvider(loaded, pegglogin.ProviderName) == nil {
 		t.Fatal("provider should still be saved when defaults fail")
+	}
+}
+
+func TestLoginPeggForeverBrowserFlow(t *testing.T) {
+	c, _ := newTestCLI(t)
+	registerTestProvider(t, pegglogin.ProviderName, llm.Model{ID: "pegg-test-model"})
+	stubForeverVerify(t, func(context.Context, string, string, *http.Client) error { return nil })
+	stubForeverDefaults(t, func(context.Context, string, *http.Client) (*pegglogin.Defaults, error) {
+		return nil, errors.New("no defaults in test")
+	})
+
+	oldLogin := foreverLogin
+	foreverLogin = func(_ context.Context, opts pegglogin.Options) (*pegglogin.Config, error) {
+		if opts.Device != "test-device" {
+			t.Fatalf("device = %q, want test-device", opts.Device)
+		}
+		if opts.OnURL != nil {
+			opts.OnURL("https://pegg.dev/app/pegg-forever?state=test")
+		}
+		return &pegglogin.Config{
+			Name:    pegglogin.ProviderName,
+			Driver:  "openai",
+			BaseURL: pegglogin.DefaultBaseURL,
+			APIKey:  "vsk_browser_test",
+			Timeout: pegglogin.DefaultTimeout,
+		}, nil
+	}
+	t.Cleanup(func() { foreverLogin = oldLogin })
+
+	var buf bytes.Buffer
+	c.root.SetOut(&buf)
+	if err := c.Execute([]string{"login", "--provider", pegglogin.ProviderName, "--no-browser", "--device", "test-device"}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(buf.String(), "https://pegg.dev/app/pegg-forever?state=test") {
+		t.Fatalf("output = %q, want browser approval URL", buf.String())
+	}
+	if !strings.Contains(buf.String(), "Logged in to Pegg") {
+		t.Fatalf("output = %q, want login confirmation", buf.String())
+	}
+	loaded, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider := lookupProvider(loaded, pegglogin.ProviderName)
+	if provider == nil || provider.APIKey != "vsk_browser_test" {
+		t.Fatalf("provider = %#v, want saved browser API key", provider)
 	}
 }
 
