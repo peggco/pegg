@@ -269,3 +269,85 @@ func TestUsageCardLiveAndAnimate(t *testing.T) {
 		t.Fatal("StartUsageAnimation should restart the animation")
 	}
 }
+
+func TestUsageCardWithPeggLimits(t *testing.T) {
+	c := setupUsageCard(t)
+	c.now = time.Second
+	it := usageCardItem()
+	it.Usage.Limits = []UsageLimitWindow{
+		{Window: "5h", Percent: 50},
+		{Window: "1w", Percent: 12.5},
+		{Window: "1m", Percent: 80},
+	}
+
+	out := flattenLines(c.usageCardLines(it, 40))
+	for _, want := range []string{
+		"│ 5h                               50% │",
+		"│ Weekly                         12.5% │",
+		"│ Monthly                          80% │",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("usage card missing %q:\n%s", want, out)
+		}
+	}
+	if got := strings.Count(out, "█") + strings.Count(out, "░"); got != 36*4 {
+		t.Fatalf("bar cells = %d, want context + 3 limit bars (%d)", got, 36*4)
+	}
+}
+
+func TestUsageCardPeggLimitsFitEveryWidth(t *testing.T) {
+	c := setupUsageCard(t)
+	c.now = time.Second
+	it := usageCardItem()
+	it.Usage.Limits = []UsageLimitWindow{
+		{Window: "5h", Percent: 50},
+		{Window: "1w", Percent: 12.5},
+		{Window: "1m", Percent: 80},
+	}
+	for w := 12; w <= 120; w++ {
+		lines := c.usageCardLines(it, w)
+		for i, l := range lines {
+			if lw := l.Width(); lw > w {
+				t.Fatalf("width %d: line %d is %d cells wide: %q", w, i, lw, flattenLines([]Line{l}))
+			}
+		}
+	}
+}
+
+func TestUsageCardPeggLimitThresholdColors(t *testing.T) {
+	c := setupUsageCard(t)
+	c.now = time.Second
+	th := styles.Current()
+	cases := []struct {
+		pct  float64
+		want tcell.Color
+	}{
+		{60, th.Success},
+		{75, th.Warning},
+		{95, th.Error},
+	}
+	for _, tc := range cases {
+		it := usageCardItem()
+		it.Usage.ContextWindow = 0
+		it.Usage.ContextPercent = 0
+		it.Usage.Limits = []UsageLimitWindow{{Window: "5h", Percent: tc.pct}}
+		lines := c.usageCardLines(it, 40)
+		bar, ok := usageBarLine(lines)
+		if !ok {
+			t.Fatalf("pct %.0f: limit bar missing:\n%s", tc.pct, flattenLines(lines))
+		}
+		found := false
+		for _, cell := range bar {
+			if cell.R == '█' {
+				if got := styleFG(cell.S); got != tc.want {
+					t.Fatalf("pct %.0f: limit fill color = %v, want %v", tc.pct, got, tc.want)
+				}
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("pct %.0f: limit bar has no filled cells:\n%s", tc.pct, flattenLines(lines))
+		}
+	}
+}

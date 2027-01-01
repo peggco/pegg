@@ -130,6 +130,17 @@ data class CommandResult(
 )
 
 @Serializable
+data class UsageLimitWindow(
+    val window: String,
+    val percent: Double,
+)
+
+@Serializable
+data class UsageLimits(
+    val windows: List<UsageLimitWindow> = emptyList(),
+)
+
+@Serializable
 data class UsageCardData(
     val provider: String? = null,
     val model: String? = null,
@@ -140,6 +151,7 @@ data class UsageCardData(
     val contextUsed: Int = 0,
     val contextWindow: Int = 0,
     val contextPercent: Double = 0.0,
+    val limits: UsageLimits? = null,
 )
 
 @Serializable

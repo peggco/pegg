@@ -59,6 +59,10 @@ Desktop, VS Code, and IntelliJ, and printed as text in the CLI:
 - Input, output, and total tokens for the last run
 - Cumulative session cost
 - Active provider and model
+- For `pegg-forever` sessions, the Pegg plan's request limits for the 5-hour,
+  weekly, and monthly windows, shown as quota-weighted usage percentages with
+  progress bars. Other providers — including `pegg team` — omit this section and
+  keep the existing card.
 
 The card is ephemeral UI state: it is not stored in the session database and disappears
 when the session is closed, reopened, or switched. Re-running `/usage` while the card is

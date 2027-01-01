@@ -3,6 +3,8 @@ package commands
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -140,5 +142,140 @@ func TestUsageCommandRunningAgentWindowAndFallback(t *testing.T) {
 	}
 	if _, err := command.Execute(context.Background(), command.Env{SessionID: "missing", Sessions: mgr}, "usage", ""); err == nil {
 		t.Fatal("expected error for missing session")
+	}
+}
+
+func TestUsageCommandShowsPeggForeverLimits(t *testing.T) {
+	command.Reset()
+	defer command.Reset()
+	if err := Create(); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	mgr := testManager(t)
+	sess, err := mgr.Create(session.CreateOptions{})
+	if err != nil {
+		t.Fatalf("create session: %v", err)
+	}
+	if err := mgr.SetModel(sess.ID, "pegg-forever", "test-model"); err != nil {
+		t.Fatalf("set model: %v", err)
+	}
+
+	var gotPath, gotAuth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotAuth = r.Header.Get("Authorization")
+		_, _ = w.Write([]byte(`{"object":"usage","windows":[{"window":"5h","percent":50},{"window":"1w","percent":12.5},{"window":"1m","percent":80}]}`))
+	}))
+	defer srv.Close()
+
+	res, err := command.Execute(context.Background(), command.Env{
+		SessionID: sess.ID,
+		Sessions:  mgr,
+		ProviderConfig: func(name string) (config.LLMConfig, bool) {
+			if name != "pegg-forever" {
+				t.Fatalf("provider config lookup = %q", name)
+			}
+			return config.LLMConfig{Provider: name, BaseURL: srv.URL, APIKey: "secret"}, true
+		},
+	}, "usage", "")
+	if err != nil {
+		t.Fatalf("execute usage: %v", err)
+	}
+	if gotPath != "/usage" || gotAuth != "Bearer secret" {
+		t.Fatalf("usage request path=%q auth=%q", gotPath, gotAuth)
+	}
+	if res.Usage.Limits == nil || len(res.Usage.Limits.Windows) != 3 {
+		t.Fatalf("limits = %#v", res.Usage.Limits)
+	}
+	if res.Usage.Limits.Windows[1].Window != "1w" || res.Usage.Limits.Windows[1].Percent != 12.5 {
+		t.Fatalf("limits windows = %#v", res.Usage.Limits.Windows)
+	}
+	if !strings.Contains(res.Output, "Pegg     5h 50% · Weekly 12.5% · Monthly 80%") {
+		t.Fatalf("output missing Pegg limits: %q", res.Output)
+	}
+}
+
+func TestUsageCommandOmitsLimitsForOtherProviders(t *testing.T) {
+	command.Reset()
+	defer command.Reset()
+	if err := Create(); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	mgr := testManager(t)
+	sess, err := mgr.Create(session.CreateOptions{})
+	if err != nil {
+		t.Fatalf("create session: %v", err)
+	}
+
+	for _, provider := range []string{"openai", "pegg-team acme"} {
+		if err := mgr.SetModel(sess.ID, provider, "test-model"); err != nil {
+			t.Fatalf("set model: %v", err)
+		}
+		res, err := command.Execute(context.Background(), command.Env{
+			SessionID: sess.ID,
+			Sessions:  mgr,
+			ProviderConfig: func(name string) (config.LLMConfig, bool) {
+				t.Fatalf("provider config must not be read for %q", name)
+				return config.LLMConfig{}, false
+			},
+		}, "usage", "")
+		if err != nil {
+			t.Fatalf("execute usage for %s: %v", provider, err)
+		}
+		if res.Usage.Limits != nil {
+			t.Fatalf("%s limits = %#v, want nil", provider, res.Usage.Limits)
+		}
+		if strings.Contains(res.Output, "Pegg") {
+			t.Fatalf("%s output should not show Pegg limits: %q", provider, res.Output)
+		}
+	}
+}
+
+func TestUsageCommandOmitsLimitsOnFetchFailure(t *testing.T) {
+	command.Reset()
+	defer command.Reset()
+	if err := Create(); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	mgr := testManager(t)
+	sess, err := mgr.Create(session.CreateOptions{})
+	if err != nil {
+		t.Fatalf("create session: %v", err)
+	}
+	if err := mgr.SetModel(sess.ID, "pegg-forever", "test-model"); err != nil {
+		t.Fatalf("set model: %v", err)
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "boom", http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+
+	res, err := command.Execute(context.Background(), command.Env{
+		SessionID: sess.ID,
+		Sessions:  mgr,
+		ProviderConfig: func(name string) (config.LLMConfig, bool) {
+			return config.LLMConfig{Provider: name, BaseURL: srv.URL, APIKey: "secret"}, true
+		},
+	}, "usage", "")
+	if err != nil {
+		t.Fatalf("execute usage: %v", err)
+	}
+	if res.Usage.Limits != nil {
+		t.Fatalf("limits = %#v, want nil on fetch failure", res.Usage.Limits)
+	}
+	if strings.Contains(res.Output, "Pegg") {
+		t.Fatalf("output should not show Pegg limits on failure: %q", res.Output)
+	}
+
+	res, err = command.Execute(context.Background(), command.Env{
+		SessionID: sess.ID,
+		Sessions:  mgr,
+	}, "usage", "")
+	if err != nil {
+		t.Fatalf("execute usage without provider config: %v", err)
+	}
+	if res.Usage.Limits != nil {
+		t.Fatalf("limits = %#v, want nil without provider config", res.Usage.Limits)
 	}
 }

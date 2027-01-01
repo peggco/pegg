@@ -3,6 +3,8 @@ package tui
 import (
 	"context"
 	"math"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -13,6 +15,7 @@ import (
 	"github.com/peggco/pegg/internal/agent"
 	"github.com/peggco/pegg/internal/builtin/commands"
 	"github.com/peggco/pegg/internal/command"
+	"github.com/peggco/pegg/internal/core/config"
 	"github.com/peggco/pegg/internal/core/logger"
 	"github.com/peggco/pegg/internal/llm"
 	"github.com/peggco/pegg/internal/session"
@@ -679,5 +682,39 @@ func TestTUICommandCopyWhileRunningExcludesStreamingMessage(t *testing.T) {
 		t.Fatalf("queue: %v", err)
 	} else if len(queue) != 0 {
 		t.Fatalf("queue = %d, want 0", len(queue))
+	}
+}
+
+func TestTUICommandUsageCardIncludesPeggLimits(t *testing.T) {
+	resetCommandsWithBuiltins(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/usage" || r.Header.Get("Authorization") != "Bearer secret" {
+			t.Fatalf("usage request path=%q auth=%q", r.URL.Path, r.Header.Get("Authorization"))
+		}
+		_, _ = w.Write([]byte(`{"object":"usage","windows":[{"window":"5h","percent":50},{"window":"1w","percent":12.5},{"window":"1m","percent":80}]}`))
+	}))
+	defer srv.Close()
+
+	app, mgr, sess := newSlashCommandApp(t, nil)
+	if err := mgr.SetModel(sess.ID, "pegg-forever", "m"); err != nil {
+		t.Fatalf("set model: %v", err)
+	}
+	app.deps.Config = &config.Config{Providers: []config.LLMConfig{{
+		Provider: "pegg-forever",
+		BaseURL:  srv.URL,
+		APIKey:   "secret",
+	}}}
+
+	app.submitMessage("/usage")
+	var item *components.ChatItem
+	waitFor(t, 3*time.Second, func() bool {
+		item = usageItemFromApp(app)
+		return item != nil && item.Usage != nil && len(item.Usage.Limits) > 0
+	})
+	app.chatMu.Lock()
+	limits := append([]components.UsageLimitWindow(nil), item.Usage.Limits...)
+	app.chatMu.Unlock()
+	if len(limits) != 3 || limits[0].Window != "5h" || limits[0].Percent != 50 || limits[1].Percent != 12.5 || limits[2].Percent != 80 {
+		t.Fatalf("limits = %+v", limits)
 	}
 }

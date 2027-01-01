@@ -31,6 +31,10 @@ The provider is also available under **Settings → General → Provider → peg
 after setup, where both login methods are offered. A failed `/models` check does
 not block saving; Pegg keeps the provider and retries model discovery later.
 
+For `pegg-forever` sessions, `/usage` also reads `GET <base_url>/usage` with the
+provider API key to show the plan's 5h, weekly, and monthly request-window usage
+percentages. Other providers (including `pegg-team`) do not show these limits.
+
 ### Team providers
 
 `pegg team` adds a provider named `pegg-team <team>`. It behaves like an

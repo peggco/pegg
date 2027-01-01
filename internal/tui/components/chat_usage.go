@@ -3,6 +3,7 @@ package components
 import (
 	"fmt"
 	"math"
+	"strings"
 	"time"
 
 	"github.com/gdamore/tcell/v2"
@@ -161,19 +162,19 @@ func (c *Chat) usageCardLines(it *ChatItem, width int) []Line {
 	}
 	lines = append(lines, cardLine(usageTwoColLine(i18n.T("chat.usage.context"), contextValue, dim, fore, inner)))
 
-	if hasWindow {
+	usageBar := func(percent float64) Line {
 		fillColor := th.Success
 		switch {
-		case u.ContextPercent >= 90:
+		case percent >= 90:
 			fillColor = th.Error
-		case u.ContextPercent >= 70:
+		case percent >= 70:
 			fillColor = th.Warning
 		}
 		fillStyle := th.Base().Foreground(fade(fillColor)).Background(th.Background)
 		trackStyle := th.Base().Foreground(fade(th.Border)).Background(th.Background)
 		progress := usageClamp01(float64(elapsed) / float64(usageCardBarGrow))
 		eased := usageEaseOutCubic(progress)
-		target := usageClamp01(u.ContextPercent / 100)
+		target := usageClamp01(percent / 100)
 		filled := int(math.Round(eased * target * float64(inner)))
 		if filled < 0 {
 			filled = 0
@@ -189,7 +190,11 @@ func (c *Chat) usageCardLines(it *ChatItem, width int) []Line {
 				bar = append(bar, Cell{R: '░', S: trackStyle})
 			}
 		}
-		lines = append(lines, cardRow(bar, width, border, th))
+		return bar
+	}
+
+	if hasWindow {
+		lines = append(lines, cardRow(usageBar(u.ContextPercent), width, border, th))
 	}
 
 	lines = append(lines, cardSep(border, width))
@@ -226,6 +231,34 @@ func (c *Chat) usageCardLines(it *ChatItem, width int) []Line {
 		lines = append(lines, cardLine(metricLine(pairs[2:])))
 	}
 
+	if len(u.Limits) > 0 {
+		lines = append(lines, cardSep(border, width))
+		for _, w := range u.Limits {
+			label := usageLimitLabel(w.Window)
+			value := formatUsageLimitPercent(w.Percent)
+			lines = append(lines, cardLine(usageTwoColLine(label, value, dim, fore, inner)))
+			lines = append(lines, cardRow(usageBar(w.Percent), width, border, th))
+		}
+	}
+
 	lines = append(lines, bottomEdge(border, width))
 	return lines
+}
+
+func usageLimitLabel(window string) string {
+	switch window {
+	case "5h":
+		return i18n.T("chat.usage.limit.5h")
+	case "1w":
+		return i18n.T("chat.usage.limit.weekly")
+	case "1m":
+		return i18n.T("chat.usage.limit.monthly")
+	default:
+		return window
+	}
+}
+
+func formatUsageLimitPercent(v float64) string {
+	rounded := math.Round(v*10) / 10
+	return strings.TrimSuffix(fmt.Sprintf("%.1f", rounded), ".0") + "%"
 }

@@ -6,6 +6,9 @@
 
 - Added the built-in `/copy [n]` command, which copies the last `n` completed
   assistant outputs to the clipboard (oldest first, separated by newlines).
+- `/usage` cards now show Pegg's 5-hour, weekly, and monthly request-limit usage
+  with progress bars for `pegg-forever` sessions; other providers and `pegg team`
+  sessions keep the existing card.
 - Added the built-in `/usage` command, which appends an ephemeral usage card to the
   chat transcript with context window usage, input/output/total tokens, cost, and the
   active model.

@@ -390,6 +390,18 @@ type Config struct {
 	LanguageServers map[string]LanguageServerConfig `json:"language_servers,omitempty"`
 }
 
+func (c *Config) LLMProvider(name string) (LLMConfig, bool) {
+	if c == nil {
+		return LLMConfig{}, false
+	}
+	for _, entry := range c.Providers {
+		if entry.Provider == name {
+			return entry, true
+		}
+	}
+	return LLMConfig{}, false
+}
+
 type HooksConfig struct {
 	Enabled        *bool    `json:"enabled,omitempty"`
 	Disabled       []string `json:"disabled,omitempty"`

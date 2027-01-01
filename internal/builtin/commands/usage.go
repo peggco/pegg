@@ -8,6 +8,7 @@ import (
 
 	"github.com/peggco/pegg/internal/command"
 	"github.com/peggco/pegg/internal/llm"
+	peggforever "github.com/peggco/pegg/internal/llm/providers/pegg-forever"
 )
 
 func usageCommand() command.Command {
@@ -57,6 +58,20 @@ func usageCommand() command.Command {
 				ContextWindow:  window,
 				ContextPercent: sess.Usage.ContextPercent(window),
 			}
+			if provider == peggforever.ProviderName && env.ProviderConfig != nil {
+				if cfg, ok := env.ProviderConfig(provider); ok && strings.TrimSpace(cfg.APIKey) != "" {
+					if windows, err := peggforever.FetchUsage(ctx, cfg); err == nil && len(windows) > 0 {
+						limits := &command.UsageLimits{Windows: make([]command.UsageLimitWindow, 0, len(windows))}
+						for _, w := range windows {
+							limits.Windows = append(limits.Windows, command.UsageLimitWindow{
+								Window:  w.Window,
+								Percent: w.Percent,
+							})
+						}
+						card.Limits = limits
+					}
+				}
+			}
 			return command.Result{
 				Output: formatUsageOutput(card),
 				Usage:  card,
@@ -91,5 +106,30 @@ func formatUsageOutput(card *command.UsageCard) string {
 		llm.FormatTokens(card.OutputTokens),
 		llm.FormatTokens(card.TotalTokens))
 	fmt.Fprintf(&b, "Cost     $%.4f", card.Cost)
+	if card.Limits != nil && len(card.Limits.Windows) > 0 {
+		parts := make([]string, 0, len(card.Limits.Windows))
+		for _, w := range card.Limits.Windows {
+			parts = append(parts, usageLimitLabel(w.Window)+" "+formatUsagePercent(w.Percent))
+		}
+		fmt.Fprintf(&b, "\nPegg     %s", strings.Join(parts, " · "))
+	}
 	return b.String()
+}
+
+func usageLimitLabel(window string) string {
+	switch window {
+	case "5h":
+		return "5h"
+	case "1w":
+		return "Weekly"
+	case "1m":
+		return "Monthly"
+	default:
+		return window
+	}
+}
+
+func formatUsagePercent(v float64) string {
+	rounded := math.Round(v*10) / 10
+	return strings.TrimSuffix(fmt.Sprintf("%.1f", rounded), ".0") + "%"
 }

@@ -523,6 +523,9 @@ func (c *CLI) executeSlashCommand(ctx context.Context, sessionID, name, args str
 			return res.Model, res.Err
 		}
 	}
+	if c.cfg != nil {
+		env.ProviderConfig = c.cfg.LLMProvider
+	}
 	res, err := command.Execute(ctx, env, name, args)
 	if err != nil {
 		return "", err
