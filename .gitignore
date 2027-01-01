@@ -38,3 +38,5 @@ go.work
 go.work.sum
 
 site/
+
+/internal/llm/models-v2.json

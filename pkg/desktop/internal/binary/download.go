@@ -16,6 +16,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/peggco/pegg/internal/core/update"
 )
 
 const (
@@ -34,6 +36,7 @@ type Downloader struct {
 	Dir     string
 	GOOS    string
 	GOARCH  string
+	Offline bool
 	HTTP    *http.Client
 }
 
@@ -56,7 +59,11 @@ func (d *Downloader) assetName() (string, string) {
 	if d.GOOS == "windows" {
 		ext = "zip"
 	}
-	return fmt.Sprintf("pegg_%s_%s.%s", d.GOOS, d.GOARCH, ext), ext
+	return update.AgentAssetNameFor(d.GOOS, d.GOARCH, d.Offline), ext
+}
+
+func (d *Downloader) binaryName() string {
+	return update.AgentBinaryName(d.GOOS, d.Offline)
 }
 
 func (d *Downloader) Install(ctx context.Context, version string, progress func(Progress)) (Status, error) {
@@ -105,11 +112,12 @@ func (d *Downloader) Install(ctx context.Context, version string, progress func(
 	}
 
 	report("Extracting", 82, asset)
-	binPath := filepath.Join(tmpDir, Name())
+	member := d.binaryName()
+	binPath := filepath.Join(tmpDir, member)
 	if strings.HasSuffix(ext, "zip") {
-		err = ExtractZip(archive, Name(), binPath)
+		err = ExtractZip(archive, member, binPath)
 	} else {
-		err = ExtractTarGz(archive, Name(), binPath)
+		err = ExtractTarGz(archive, member, binPath)
 	}
 	if err != nil {
 		return Status{}, fmt.Errorf("extract %s: %w", asset, err)
@@ -120,7 +128,7 @@ func (d *Downloader) Install(ctx context.Context, version string, progress func(
 		}
 	}
 
-	final := filepath.Join(d.Dir, Name())
+	final := filepath.Join(d.Dir, member)
 	report("Installing", 92, final)
 	_ = os.Remove(final)
 	if err := os.Rename(binPath, final); err != nil {

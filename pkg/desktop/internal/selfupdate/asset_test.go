@@ -91,6 +91,12 @@ var releaseAssets = []string{
 	"pegg_linux_arm64.tar.gz",
 	"pegg_windows_amd64.zip",
 	"pegg_windows_arm64.zip",
+	"pegg-offline_darwin_amd64.tar.gz",
+	"pegg-offline_darwin_arm64.tar.gz",
+	"pegg-offline_linux_amd64.tar.gz",
+	"pegg-offline_linux_arm64.tar.gz",
+	"pegg-offline_windows_amd64.zip",
+	"pegg-offline_windows_arm64.zip",
 }
 
 func TestAssetFilterMatchesExactlyOne(t *testing.T) {
@@ -142,5 +148,27 @@ func TestAgentAssetName(t *testing.T) {
 		if got := AgentAssetName(tc.goos, tc.goarch); got != tc.want {
 			t.Errorf("AgentAssetName(%q, %q) = %q, want %q", tc.goos, tc.goarch, got, tc.want)
 		}
+	}
+}
+
+func TestAgentAssetNameForOffline(t *testing.T) {
+	cases := []struct {
+		goos   string
+		goarch string
+		want   string
+	}{
+		{"linux", "amd64", "pegg-offline_linux_amd64.tar.gz"},
+		{"windows", "arm64", "pegg-offline_windows_arm64.zip"},
+	}
+	for _, tc := range cases {
+		if got := AgentAssetNameFor(tc.goos, tc.goarch, true); got != tc.want {
+			t.Errorf("AgentAssetNameFor(%q, %q, true) = %q, want %q", tc.goos, tc.goarch, got, tc.want)
+		}
+	}
+	if got := AgentBinaryNameFor("linux", true); got != "pegg-offline" {
+		t.Fatalf("offline binary = %q", got)
+	}
+	if got := AgentBinaryNameFor("windows", true); got != "pegg-offline.exe" {
+		t.Fatalf("offline windows binary = %q", got)
 	}
 }

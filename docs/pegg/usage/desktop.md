@@ -135,6 +135,11 @@ Resolution order:
 
 If nothing is found, Settings → Agent and the first-run screen offer **Download Pegg**. Downloads go to `~/.pegg/bin` and are verified against the release `checksums.txt` with SHA-256.
 
+You can also select an [offline build](../offline.md) (`pegg-offline`) as a custom
+binary from **Settings → System → Locate**. With `pegg-offline` selected, automatic
+startup update checks are skipped and manual updates keep the agent on the
+`pegg-offline` variant.
+
 ## Provider setup
 
 When no provider is configured, the desktop shows a first-run provider screen with three choices:

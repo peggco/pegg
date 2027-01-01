@@ -30,6 +30,14 @@ func AgentAssetName(goos, goarch string) string {
 	return update.AgentAssetName(goos, goarch)
 }
 
+func AgentAssetNameFor(goos, goarch string, offline bool) string {
+	return update.AgentAssetNameFor(goos, goarch, offline)
+}
+
+func AgentBinaryNameFor(goos string, offline bool) string {
+	return update.AgentBinaryName(goos, offline)
+}
+
 func SupportedTarget(goos, dir string) bool {
 	return supportedTarget(goos, dir)
 }

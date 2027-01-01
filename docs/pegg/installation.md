@@ -135,12 +135,14 @@ are produced for Linux, macOS, and Windows on both `amd64` and `arm64`.
     ```bash
     git clone https://github.com/peggco/pegg.git
     cd pegg
-    make build        # produces ./bin/pegg
-    make run          # or run it immediately
+    make build          # produces ./bin/pegg
+    make build-offline  # produces ./bin/pegg-offline
+    make run            # or run it immediately
     ```
 
     Other useful targets: `make test`, `make bench`, `make lint`, `make fmt`,
-    `make vet`, `make clean`.
+    `make vet`, `make clean`. See [Offline mode](offline.md) for the
+    `pegg-offline` build, embedded models catalog, and manual update behavior.
 
 ## Verify
 

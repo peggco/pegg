@@ -414,7 +414,9 @@ func (a *App) build() {
 
 	a.selectPreferred()
 
-	go a.checkForUpdates()
+	if !config.Offline {
+		go a.checkForUpdates()
+	}
 
 	if a.agent != nil {
 		a.viewID = a.agent.ID
@@ -586,6 +588,9 @@ func (a *App) providerAdded(cfg config.LLMConfig) {
 }
 
 func (a *App) checkForUpdates() {
+	if config.Offline {
+		return
+	}
 	current := config.AppVersion
 	ctx := context.Background()
 	rel, found, err := detectLatest(ctx)

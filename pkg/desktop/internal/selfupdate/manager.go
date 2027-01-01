@@ -56,6 +56,8 @@ type Manager struct {
 	agentAssetName     string
 	agentStagedPath    string
 	agentStagedVersion string
+	agentStagedAsset   string
+	agentOffline       bool
 }
 
 func NewManager(currentVersion, targetPath, cacheDir string) *Manager {
@@ -90,11 +92,24 @@ func (m *Manager) SetAgent(version string, supported bool, target string) {
 	m.agentVersion = version
 	m.agentSupported = supported
 	m.agentTarget = target
+	if m.agentStagedVersion != "" && m.agentStagedAsset != "" && m.agentStagedAsset != AgentAssetNameFor(m.GOOS, m.GOARCH, m.agentOffline) {
+		m.clearAgentStagedLocked()
+	}
 	if m.agentStagedVersion != "" && (version == "" || !update.IsNewerThan(version, m.agentStagedVersion)) {
 		m.clearAgentStagedLocked()
 	}
 	if m.status.LatestVersion == "" && m.agentStagedVersion != "" {
 		m.status.LatestVersion = m.agentStagedVersion
+	}
+	m.recomputeLocked()
+}
+
+func (m *Manager) SetAgentOffline(offline bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.agentOffline = offline
+	if m.agentStagedVersion != "" && m.agentStagedAsset != "" && m.agentStagedAsset != AgentAssetNameFor(m.GOOS, m.GOARCH, m.agentOffline) {
+		m.clearAgentStagedLocked()
 	}
 	m.recomputeLocked()
 }
@@ -130,7 +145,7 @@ func (m *Manager) Check(ctx context.Context) (Status, error) {
 	m.mu.Lock()
 	m.assetName = release.AssetName
 	m.assetURL = release.AssetURL
-	m.agentAssetName = AgentAssetName(m.GOOS, m.GOARCH)
+	m.agentAssetName = AgentAssetNameFor(m.GOOS, m.GOARCH, m.agentOffline)
 	m.status.LatestVersion = latest
 	m.status.ReleaseURL = release.URL
 	if m.stagedVersion != "" && m.stagedVersion != latest {
@@ -164,6 +179,7 @@ func (m *Manager) Download(ctx context.Context, progress func(Status)) (Status, 
 	m.mu.Lock()
 	assetName := m.assetName
 	agentAssetName := m.agentAssetName
+	agentOffline := m.agentOffline
 	latest := m.status.LatestVersion
 	m.mu.Unlock()
 	if assetName == "" || agentAssetName == "" {
@@ -215,14 +231,16 @@ func (m *Manager) Download(ctx context.Context, progress func(Status)) (Status, 
 	}
 
 	if agentNeeded {
-		dest := filepath.Join(m.CacheDir, latest, binary.Name())
-		sha, err := m.stage(ctx, workDir, agentAssetName, m.assetURLFor(latest, agentAssetName), m.assetURLFor(latest, "checksums.txt"), binary.Name(), dest, agentRange)
+		agentBinary := AgentBinaryNameFor(m.GOOS, agentOffline)
+		dest := filepath.Join(m.CacheDir, latest, agentBinary)
+		sha, err := m.stage(ctx, workDir, agentAssetName, m.assetURLFor(latest, agentAssetName), m.assetURLFor(latest, "checksums.txt"), agentBinary, dest, agentRange)
 		if err != nil {
 			return m.fail(err)
 		}
 		m.mu.Lock()
 		m.agentStagedPath = dest
 		m.agentStagedVersion = latest
+		m.agentStagedAsset = agentAssetName
 		m.mu.Unlock()
 		if err := writeManifest(filepath.Join(m.CacheDir, agentManifestName), manifest{Version: latest, Asset: agentAssetName, SHA256: sha, Path: dest}); err != nil {
 			return m.fail(err)
@@ -421,6 +439,7 @@ func (m *Manager) loadStaged() {
 			if _, err := os.Stat(item.Path); err == nil {
 				m.agentStagedPath = item.Path
 				m.agentStagedVersion = item.Version
+				m.agentStagedAsset = item.Asset
 				if m.status.LatestVersion == "" || update.IsNewerThan(m.status.LatestVersion, item.Version) {
 					m.status.LatestVersion = item.Version
 				}
@@ -472,6 +491,7 @@ func (m *Manager) clearAgentStagedLocked() {
 	_ = os.Remove(filepath.Join(m.CacheDir, agentManifestName))
 	m.agentStagedPath = ""
 	m.agentStagedVersion = ""
+	m.agentStagedAsset = ""
 	m.status.AgentReady = false
 }
 

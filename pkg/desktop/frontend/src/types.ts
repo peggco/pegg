@@ -299,6 +299,7 @@ export interface BinaryStatus {
   version?: string;
   source?: string;
   managed?: boolean;
+  offline?: boolean;
   error?: string;
 }
 

@@ -1,8 +1,30 @@
 version: 2
 
+before:
+  hooks:
+    - make models-v2
+
 builds:
-  - main: ./cmd/pegg
+  - id: pegg
+    main: ./cmd/pegg
     binary: pegg
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+      - windows
+    goarch:
+      - amd64
+      - arm64
+    ldflags:
+      - -s -w
+      - -X github.com/peggco/pegg/internal/core/config.AppVersion={{ .Version }}
+  - id: pegg-offline
+    main: ./cmd/pegg
+    binary: pegg-offline
+    tags:
+      - offline
     env:
       - CGO_ENABLED=0
     goos:
@@ -17,9 +39,23 @@ builds:
       - -X github.com/peggco/pegg/internal/core/config.AppVersion={{ .Version }}
 
 archives:
-  - formats: ["tar.gz"]
+  - id: pegg
+    ids:
+      - pegg
+    formats: ["tar.gz"]
     name_template: >-
-      {{ .ProjectName }}_
+      pegg_
+      {{- .Os }}_
+      {{- .Arch }}
+    format_overrides:
+      - goos: windows
+        formats: ["zip"]
+  - id: pegg-offline
+    ids:
+      - pegg-offline
+    formats: ["tar.gz"]
+    name_template: >-
+      pegg-offline_
       {{- .Os }}_
       {{- .Arch }}
     format_overrides:

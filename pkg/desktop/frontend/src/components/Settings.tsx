@@ -1230,7 +1230,9 @@ function SystemPanel({ snap }: { snap: SettingsSnapshot }) {
           </Field>
           <Field label="Binary">
             <div className="settings-row-value">
-              {binary.version ? `${binary.version} · ${binary.source || 'found'}` : 'Not resolved'}
+              {binary.version
+                ? `${binary.version}${binary.offline ? ' · offline' : ''} · ${binary.source || 'found'}`
+                : 'Not resolved'}
             </div>
           </Field>
         </div>

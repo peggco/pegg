@@ -54,27 +54,29 @@ func (c *CLI) runDoctor(out io.Writer) error {
 		fmt.Fprintf(out, "  %-12s OK (%d models)\n", p.Provider, count)
 	}
 
-	fmt.Fprintln(out, "\nchecking for updates...")
-	current := config.AppVersion
-	ctx := context.Background()
-	rel, found, err := update.DetectLatest(ctx)
-	if err != nil {
-		fmt.Fprintf(out, "  Update check failed: %v\n", err)
-	} else if found && update.IsNewerThan(current, rel.Version) {
-		fmt.Fprintf(out, "  New version available: %s (current: %s)\n", rel.Version, current)
-		fmt.Print("  Do you want to update? (y/N): ")
-		var response string
-		fmt.Scanln(&response)
-		if response == "y" || response == "Y" {
-			fmt.Fprintln(out, "  Updating...")
-			if err := update.UpdateToLatest(ctx); err != nil {
-				fmt.Fprintf(out, "  Update failed: %v\n", err)
-			} else {
-				fmt.Fprintf(out, "  Successfully updated to version %s\n", rel.Version)
+	if !config.Offline {
+		fmt.Fprintln(out, "\nchecking for updates...")
+		current := config.AppVersion
+		ctx := context.Background()
+		rel, found, err := update.DetectLatest(ctx)
+		if err != nil {
+			fmt.Fprintf(out, "  Update check failed: %v\n", err)
+		} else if found && update.IsNewerThan(current, rel.Version) {
+			fmt.Fprintf(out, "  New version available: %s (current: %s)\n", rel.Version, current)
+			fmt.Print("  Do you want to update? (y/N): ")
+			var response string
+			fmt.Scanln(&response)
+			if response == "y" || response == "Y" {
+				fmt.Fprintln(out, "  Updating...")
+				if err := update.UpdateToLatest(ctx); err != nil {
+					fmt.Fprintf(out, "  Update failed: %v\n", err)
+				} else {
+					fmt.Fprintf(out, "  Successfully updated to version %s\n", rel.Version)
+				}
 			}
+		} else {
+			fmt.Fprintln(out, "  You are running the latest version")
 		}
-	} else {
-		fmt.Fprintln(out, "  You are running the latest version")
 	}
 
 	return nil

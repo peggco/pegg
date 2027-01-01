@@ -4,6 +4,8 @@ ICON_HASH := $(shell sha256sum pkg/desktop/assets/appicon.png 2>/dev/null | cut 
 ICON_NAME := pegg-$(if $(ICON_HASH),$(ICON_HASH),latest)
 BENCHTIME ?= 1s
 BENCH_PKGS ?= ./internal/...
+MODELS_V2_URL ?= https://cdn.pegg.dev/models-v2.json
+MODELS_V2_EMBED ?= internal/llm/models-v2.json
 
 vet:
 	go vet ./...
@@ -32,6 +34,13 @@ bench-save:
 build:
 	go build -o bin/pegg cmd/pegg/main.go
 
+models-v2:
+	@mkdir -p $(dir $(MODELS_V2_EMBED))
+	@if [ -n "$(MODELS_V2_FILE)" ]; then cp "$(MODELS_V2_FILE)" "$(MODELS_V2_EMBED)"; else curl -fsSL "$(MODELS_V2_URL)" -o "$(MODELS_V2_EMBED)"; fi
+
+build-offline: models-v2
+	go build -tags offline -o bin/pegg-offline cmd/pegg/main.go
+
 run:
 	./bin/pegg
 
@@ -39,7 +48,7 @@ e2e: build
 	bash scripts/e2e/run.sh
 
 clean:
-	rm -rf bin pkg/desktop/build/bin pkg/desktop/frontend/dist
+	rm -rf bin pkg/desktop/build/bin pkg/desktop/frontend/dist $(MODELS_V2_EMBED)
 
 desktop-deps:
 	npm --prefix pkg/chat-ui install --no-audit --no-fund
@@ -76,4 +85,4 @@ desktop-install: desktop-build
 	@command -v kbuildsycoca6 >/dev/null 2>&1 && kbuildsycoca6 --noincremental >/dev/null 2>&1 || true
 	@command -v kbuildsycoca5 >/dev/null 2>&1 && kbuildsycoca5 --noincremental >/dev/null 2>&1 || true
 
-.PHONY: vet fmt lint test bench bench-save build run clean e2e desktop-deps desktop-frontend desktop-icon desktop-dev desktop-build desktop-test desktop-install
+.PHONY: vet fmt lint test bench bench-save build models-v2 build-offline run clean e2e desktop-deps desktop-frontend desktop-icon desktop-dev desktop-build desktop-test desktop-install

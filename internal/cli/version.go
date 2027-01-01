@@ -14,7 +14,7 @@ func (c *CLI) newVersionCommand() *cobra.Command {
 		Short: "Print version information",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			fmt.Fprintf(cmd.OutOrStdout(), "pegg version %s\n", config.AppVersion)
+			fmt.Fprintf(cmd.OutOrStdout(), "%s version %s\n", config.BinaryName, config.AppVersion)
 			return nil
 		},
 	}

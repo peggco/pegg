@@ -144,3 +144,40 @@ func TestCleanupRemovesOldFiles(t *testing.T) {
 		}
 	}
 }
+
+func TestSetAgentOfflineClearsMismatchedStagedAgent(t *testing.T) {
+	_, target, cache := newTestManager(t, "0.2.4")
+	version := "0.2.5"
+	stageDir := filepath.Join(cache, version)
+	if err := os.MkdirAll(stageDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	staged := filepath.Join(stageDir, "pegg")
+	if err := os.WriteFile(staged, []byte("new-agent"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(manifest{
+		Version: version,
+		Asset:   AgentAssetNameFor(runtime.GOOS, runtime.GOARCH, false),
+		Path:    staged,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cache, agentManifestName), data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	manager := NewManager("0.2.4", target, cache)
+	manager.SetAgent("0.2.4", true, filepath.Join(target+".agent"))
+	if !manager.Status().AgentReady {
+		t.Fatalf("expected online staged agent to be ready: %#v", manager.Status())
+	}
+	manager.SetAgentOffline(true)
+	if manager.Status().AgentReady {
+		t.Fatalf("offline variant must not reuse staged online agent: %#v", manager.Status())
+	}
+	if _, err := os.Stat(staged); !os.IsNotExist(err) {
+		t.Fatalf("staged online agent should be removed")
+	}
+}

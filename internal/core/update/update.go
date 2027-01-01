@@ -14,16 +14,39 @@ import (
 
 const repoSlug = "peggco/pegg"
 
-func AgentAssetName(goos, goarch string) string {
+func AgentBinaryName(goos string, offline bool) string {
+	name := "pegg"
+	if offline {
+		name = "pegg-offline"
+	}
+	if goos == "windows" {
+		return name + ".exe"
+	}
+	return name
+}
+
+func AgentAssetNameFor(goos, goarch string, offline bool) string {
 	ext := "tar.gz"
 	if goos == "windows" {
 		ext = "zip"
 	}
-	return fmt.Sprintf("pegg_%s_%s.%s", goos, goarch, ext)
+	prefix := "pegg"
+	if offline {
+		prefix = "pegg-offline"
+	}
+	return fmt.Sprintf("%s_%s_%s.%s", prefix, goos, goarch, ext)
+}
+
+func AgentAssetName(goos, goarch string) string {
+	return AgentAssetNameFor(goos, goarch, config.Offline)
+}
+
+func agentAssetsForVariant(goos, goarch string, offline bool) []string {
+	return []string{`(?i)^` + regexp.QuoteMeta(AgentAssetNameFor(goos, goarch, offline)) + `$`}
 }
 
 func agentAssetsFor(goos, goarch string) []string {
-	return []string{`(?i)^` + regexp.QuoteMeta(AgentAssetName(goos, goarch)) + `$`}
+	return agentAssetsForVariant(goos, goarch, config.Offline)
 }
 
 type Release struct {
