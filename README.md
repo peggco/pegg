@@ -528,12 +528,19 @@ make bench          # performance benchmarks for core packages
 make lint
 ```
 
-**Offline mode.** `make build-offline` downloads models catalog at build time and
-embeds it into `pegg-offline`, so the binary never fetches the models catalog at
-runtime and disables automatic update checks. Manual updates (`pegg-offline update`,
-TUI **Settings → System**, Desktop) still download `pegg-offline` release assets when
-connectivity is available. Desktop can use `pegg-offline` as its custom agent binary.
-See **[Offline mode](https://docs.pegg.dev/pegg/offline/)** for build overrides and
+**Offline mode.** Install `pegg-offline` with the same installer:
+
+```bash
+curl -fsSL https://pegg.dev/install | bash -s -- --offline
+```
+
+On Windows: `$env:PEGG_OFFLINE = '1'; irm https://pegg.dev/install.ps1 | iex`; with
+npm: `PEGG_OFFLINE=1 npm i -g @peggco/pegg`. It embeds the models-v2 catalog at build
+time, never fetches it at runtime, and disables automatic update checks. Manual
+updates (`pegg-offline update`, TUI **Settings → System**, Desktop) still download
+`pegg-offline` release assets when connectivity is available. Desktop can use
+`pegg-offline` as its custom agent binary. See
+**[Offline mode](https://docs.pegg.dev/pegg/offline/)** for build overrides and
 details.
 
 <details>
