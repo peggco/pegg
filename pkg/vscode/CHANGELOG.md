@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.6
+
 - Added the built-in `/copy [n]` command, which copies the last `n` completed
   assistant outputs to the clipboard (oldest first, separated by newlines).
 - `/usage` cards now show Pegg's 5-hour, weekly, and monthly request-limit usage
