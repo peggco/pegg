@@ -17,8 +17,8 @@ func TestGeneratedProvidersRegistered(t *testing.T) {
 }
 
 func TestProviderCount(t *testing.T) {
-	if got := len(llm.ListProviders()); got < 236 {
-		t.Fatalf("registered providers = %d, want at least 236", got)
+	if got := len(llm.ListProviders()); got < 233 {
+		t.Fatalf("registered providers = %d, want at least 233", got)
 	}
 }
 

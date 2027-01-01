@@ -865,8 +865,6 @@ function AddProviderModal({
     });
   }, [loginState, onAdded, onClose]);
 
-  const entry = catalog.find((item) => item.name === name);
-  const subscription = entry?.kind === 'subscription';
   const isForever = name === 'pegg-forever';
   const isCustom = name === CUSTOM_PROVIDER;
   const canAdd = isCustom
@@ -902,7 +900,7 @@ function AddProviderModal({
       return;
     }
     if (!name) return;
-    if (!subscription && !apiKey.trim()) {
+    if (!apiKey.trim()) {
       store.toast('warn', 'An API key is required for this provider');
       return;
     }
@@ -1023,25 +1021,19 @@ function AddProviderModal({
               </>
             ) : (
               <>
-                <Field label="API key" hint={subscription ? 'Optional for subscription providers.' : 'Stored in ~/.pegg/pegg.json.'}>
+                <Field label="API key" hint="Stored in ~/.pegg/pegg.json.">
                   <input
                     className="input"
                     type="password"
                     autoComplete="off"
                     value={apiKey}
-                    placeholder={entry?.kind === 'subscription' ? 'Use pegg login if not signed in' : 'sk-…'}
+                    placeholder="sk-…"
                     onChange={(event) => setApiKey(event.target.value)}
                   />
-                </Field>
-                <Field label="Type">
-                  <div className="settings-row-value">{entry?.kind === 'subscription' ? 'Subscription / OAuth' : 'API key'}</div>
                 </Field>
               </>
             )}
           </div>
-          {entry?.kind === 'subscription' && entry.hint ? (
-            <p className="settings-footnote">{entry.hint}</p>
-          ) : null}
           {isCustom ? (
             <p className="settings-footnote">
               Custom endpoints require a driver and base URL. Add a name you can recognize in the model picker.

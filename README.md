@@ -17,7 +17,7 @@ models and keys you already trust.
 [![Go 1.26.5+](https://img.shields.io/badge/go-1.26.5%2B-00ADD8?style=flat-square&logo=go&logoColor=white)](go.mod)
 [![Platforms](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows-black?style=flat-square)](#install)
 
-<sub><strong>237</strong> providers · <strong>26</strong> themes · <strong>5</strong> permission modes · <strong>1</strong> binary · <strong>0</strong> runtime deps</sub>
+<sub><strong>233</strong> providers · <strong>26</strong> themes · <strong>5</strong> permission modes · <strong>1</strong> binary · <strong>0</strong> runtime deps</sub>
 
 **Install in one line**
 
@@ -60,9 +60,8 @@ $ pegg
 
 ### Your models, your keys
 
-37 providers, custom endpoints, local runtimes, and your existing Claude Code,
-Codex, Cline, or ClinePass subscription. BYOK requests go direct; Pegg Forever is
-an optional first-party gateway.
+233 providers, custom endpoints, and local runtimes. BYOK requests go direct;
+Pegg Forever is an optional first-party gateway.
 
 </td>
 <td width="50%" valign="top">
@@ -282,14 +281,10 @@ optional first-party gateway for `pegg-forever`.
 <tr>
 <td width="50%" valign="top">
 
-**33 API-key providers**
+**233 API-key providers**
 
 Anthropic, OpenAI, Google, xAI, Mistral, Cohere, DeepSeek, Groq, Cerebras,
 Fireworks, Together, OpenRouter, NVIDIA, Perplexity, Pegg Forever, and more.
-
-**4 subscription providers**
-
-Reuse credentials from Claude Code, Codex, Cline, and ClinePass.
 
 </td>
 <td width="50%" valign="top">

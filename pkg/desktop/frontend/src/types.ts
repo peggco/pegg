@@ -424,8 +424,6 @@ export interface ModelOption {
 export interface ProviderCatalogEntry {
   name: string;
   configured: boolean;
-  kind: string;
-  hint: string;
 }
 
 export interface ProviderOption {

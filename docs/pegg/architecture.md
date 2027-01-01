@@ -83,7 +83,7 @@ flowchart TB
 
     subgraph LLM["LLM layer"]
         direction LR
-        LMGR["LLM Manager"] --> DRV["drivers<br/>openai · claude · gemini · codex"] --> CAT["300+ providers"]
+        LMGR["LLM Manager"] --> DRV["drivers<br/>openai · claude · gemini"] --> CAT["300+ providers"]
     end
 
     subgraph DEC["Routing & decisions"]
@@ -143,7 +143,7 @@ flowchart TB
 ## Design principles
 
 - **Provider-agnostic core.** The agent talks to an `llm.Provider` interface, never to a
-  vendor SDK. Drivers (OpenAI, Claude, Gemini, Codex) and a catalog of 300+ providers
+  vendor SDK. Drivers (OpenAI, Claude, Gemini) and a catalog of 300+ providers
   plug in behind it. See [Providers & Models](providers-and-models.md).
 - **Event-driven.** Components communicate over an in-process event bus and a generic
   filter-hook system, so the TUI, memory, recorder, and live hub observe runs without
@@ -368,18 +368,16 @@ flowchart TB
     Reg --> D1["openai driver"]
     Reg --> D2["claude driver"]
     Reg --> D3["gemini driver"]
-    Reg --> D4["codex driver"]
     D1 --> Cat["300+ provider catalog"]
     D2 --> Cat
     D3 --> Cat
-    D4 --> Cat
     Cat --> API["Provider HTTP API"]
     Mgr --> Cache["Model + price cache"]
 ```
 
 - Models are discovered from the provider API, cached, and enriched with context-window,
   pricing, and capability metadata.
-- Credentials are read from provider config or local CLI credential stores.
+- Credentials are read from provider config.
 - The manager exposes `Select` (exact or preferred) and `Provider` lookups used by the
   router, scheduler, and every surface.
 
