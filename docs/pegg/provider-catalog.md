@@ -12,7 +12,7 @@ supplied per provider in your config (`api_key`). The API key env column lists
 the conventional variable name used by the upstream SDK, for reference.
 
 The first-party `pegg-forever` provider points at `https://forever.pegg.dev/v1`.
-Add it with an API key or sign in through the browser with `pegg login-pegg`;
+Add it with an API key or sign in through the browser with `pegg login --provider pegg-forever`;
 see [Pegg Forever](providers-and-models.md#pegg-forever). It also exposes decision
 models (`typesafe/jev-1.14`) alongside its chat models in `/models`, plus
 speech-to-text (`whisper-large-v3-turbo` at `/audio/transcriptions`).

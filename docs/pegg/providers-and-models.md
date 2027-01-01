@@ -20,11 +20,11 @@ their drivers, and default base URLs.
 `https://forever.pegg.dev/v1`, and it speaks the OpenAI wire protocol. You can add it
 in two ways:
 
-- **Browser login** — run `pegg login-pegg`, or choose **Login to Pegg** in the
+- **Browser login** — run `pegg login --provider pegg-forever`, or choose **Login to Pegg** in the
   TUI or desktop first-run screen. Pegg opens the website, asks you to approve a
   device, creates a revocable API key assigned to your user, and stores the
   provider in `~/.pegg/pegg.json`.
-- **API key** — paste an existing Pegg API key with `pegg login-pegg --token`,
+- **API key** — save an existing Pegg API key with `pegg login --provider pegg-forever --api-key <key>`,
   or use **Use API key** in the first-run screen.
 
 The provider is also available under **Settings → General → Provider → pegg-forever**

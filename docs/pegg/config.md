@@ -336,7 +336,7 @@ API key.
 ### `agent_defaults`
 
 Per-agent default and fallback models written by `pegg team` or the recommended
-defaults applied after `pegg login-pegg`. They are applied to the orchestrator at
+defaults applied after `pegg login --provider pegg-forever`. They are applied to the orchestrator at
 TUI startup and to subagents at spawn unless the smart router manages that agent.
 
 | Key | Type | Description |

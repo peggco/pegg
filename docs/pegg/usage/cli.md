@@ -163,58 +163,47 @@ See [HTTP](http.md) and [ACP](acp.md).
 
 ## `pegg login`
 
-Add or update a provider with an API key.
+Add or update a provider. For most providers this saves an API key; selecting
+`pegg-forever` starts the browser login automatically while `--api-key` saves an
+API key directly.
 
 ```bash
 pegg login
 pegg login --provider anthropic --api-key sk-ant-...
+pegg login --provider pegg-forever
+pegg login --provider pegg-forever --no-browser --port 8765
+pegg login --provider pegg-forever --api-key vsk_live_...
 ```
+
+For `pegg-forever`, the browser flow opens the website, waits for approval on a
+loopback callback, creates a revocable API key assigned to your user, and saves
+the `pegg-forever` provider with the default base URL
+`https://forever.pegg.dev/v1`. Passing `--api-key` skips the browser and saves
+that API key directly. Both paths verify the provider, register the same
+credentials for speech-to-text under `stt.providers`, and reuse the
+`pegg-forever` entry for discovered decision models.
 
 | Flag | Description |
 |---|---|
 | `--provider` | Provider name. Interactive picker when omitted |
-| `--api-key` | API key. Masked prompt when omitted; may be empty |
-
-The provider's model list is fetched before the config is saved, so a login only
-succeeds when the credentials work.
-
-## `pegg login-pegg`
-
-Sign in to Pegg Forever or save a Pegg Forever API key.
-
-```bash
-pegg login-pegg
-pegg login-pegg --no-browser --port 8765
-pegg login-pegg --token vsk_live_...
-```
-
-The browser flow opens the website, waits for approval on a loopback callback,
-creates a revocable API key assigned to your user, and saves the `pegg-forever`
-provider with the default base URL `https://forever.pegg.dev/v1`.
-
-| Flag | Description |
-|---|---|
-| `--token` | Save this API key directly and skip the browser |
-| `--no-browser` | Print the approval URL instead of opening a browser |
-| `--port` | Local callback port; `0` chooses a free port |
-| `--device` | Device name shown on the website and used in the key name |
+| `--api-key` | API key. Masked prompt when omitted for regular providers; for `pegg-forever`, saves this key directly and skips the browser |
+| `--no-browser` | For `pegg-forever`, print the approval URL instead of opening a browser |
+| `--port` | `pegg-forever` local callback port; `0` chooses a free port |
+| `--device` | `pegg-forever` device name shown on the website and used in the key name |
 | `--defaults` | Apply the recommended defaults without asking |
 | `--no-defaults` | Skip the recommended defaults |
 | `--defaults-url` | Override the recommended defaults endpoint |
 
-The same credentials are also registered for speech-to-text under
-`stt.providers`, and discovered decision models reuse the `pegg-forever` entry,
-so no separate login is needed for STT or decisions.
+The provider's model list is fetched before the config is saved, so a regular
+provider login only succeeds when the credentials work. For `pegg-forever`, the
+provider is still saved when the `GET /models` check fails; Pegg prints a
+warning and retries model discovery later.
 
-After the provider is saved, Pegg fetches the recommended defaults document
-from `https://cdn.pegg.dev/defaults.json`, prints the proposed changes, and asks
-before writing them. In a non-interactive session it prints the changes and
-skips unless `--defaults` is set. See
+For `pegg-forever`, after the provider is saved Pegg fetches the recommended
+defaults document from `https://cdn.pegg.dev/defaults.json`, prints the proposed
+changes, and asks before writing them. In a non-interactive session it prints the
+changes and skips unless `--defaults` is set. See
 [Forever defaults](../features/forever-defaults.md) for the document format.
-
-The command still saves the provider when the `GET /models` check fails; it
-prints a warning and Pegg retries model discovery later. The aliases `pegg
-forever` and `pegg pegg-login` are also accepted.
 
 ## `pegg team`
 

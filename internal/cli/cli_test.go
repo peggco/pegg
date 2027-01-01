@@ -140,7 +140,7 @@ func TestLoginInteractive(t *testing.T) {
 
 	selectProvider := func() (string, error) { return "interactiveprov", nil }
 	promptAPIKey := func() (string, error) { return "mykey", nil }
-	if err := c.runLogin("", "", selectProvider, promptAPIKey); err != nil {
+	if err := c.runLogin(nil, &loginOptions{}, selectProvider, promptAPIKey); err != nil {
 		t.Fatal(err)
 	}
 
@@ -156,7 +156,7 @@ func TestLoginInteractiveEmptyAPIKey(t *testing.T) {
 
 	selectProvider := func() (string, error) { return "emptyprov", nil }
 	promptAPIKey := func() (string, error) { return "", nil }
-	if err := c.runLogin("", "", selectProvider, promptAPIKey); err != nil {
+	if err := c.runLogin(nil, &loginOptions{}, selectProvider, promptAPIKey); err != nil {
 		t.Fatal(err)
 	}
 

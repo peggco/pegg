@@ -533,8 +533,10 @@ func printUpdateResult(cmd *cobra.Command, result *install.Result) {
 }
 
 func cliContext(cmd *cobra.Command) context.Context {
-	if ctx := cmd.Context(); ctx != nil {
-		return ctx
+	if cmd != nil {
+		if ctx := cmd.Context(); ctx != nil {
+			return ctx
+		}
 	}
 	return context.Background()
 }

@@ -4,7 +4,7 @@ icon: lucide/cloud-download
 
 # Forever defaults
 
-After `pegg login-pegg` succeeds, Pegg can fetch a recommended defaults document
+After `pegg login --provider pegg-forever` succeeds, Pegg can fetch a recommended defaults document
 from `https://cdn.pegg.dev/defaults.json` and apply it to `~/.pegg/pegg.json`.
 
 Pegg always shows the proposed changes first. Nothing is written until you

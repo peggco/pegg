@@ -126,7 +126,7 @@ func (a *App) PeggLogin() (ForeverStatus, error) {
 	if err != nil {
 		return ForeverStatus{}, err
 	}
-	cmd := exec.Command(bin, "login-pegg", "--no-browser", "--no-defaults")
+	cmd := exec.Command(bin, "login", "--provider", peggForeverProviderID, "--no-browser", "--no-defaults")
 	cmd.Dir = a.currentWorkspace()
 	hideWindow(cmd)
 
