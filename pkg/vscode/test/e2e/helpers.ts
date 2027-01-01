@@ -125,7 +125,7 @@ export async function setupEnv(options: EnvOptions = {}): Promise<IsolatedEnv> {
   process.env.USERPROFILE = home;
   process.env.PEGG_SCHEDULER = '0';
   process.env.PEGG_TEST_WORKSPACE = workspace;
-  process.env.PEGG_MODELS_DATA_URL = `${llmUrl}/models.json`;
+  process.env.PEGG_MODELS_DATA_URL = `${llmUrl}/models-v2.json`;
   __setConfig('pegg.executablePath', binary);
 
   const files: Record<string, string> = {

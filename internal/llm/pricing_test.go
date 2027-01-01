@@ -59,37 +59,31 @@ func TestLookupModelConfig(t *testing.T) {
 
 func TestFetchPricesFrom(t *testing.T) {
 	body := `{
-		"openai": {
-			"id": "openai",
-			"name": "OpenAI",
-			"models": {
-				"gpt-4o": {
-					"id": "gpt-4o",
-					"name": "GPT-4o",
-					"description": "Omni GPT",
-					"family": "gpt",
-					"reasoning": false,
-					"tool_call": true,
-					"structured_output": true,
-					"temperature": true,
-					"open_weights": false,
-					"limit": {"context": 128000, "input": 128000, "output": 16384},
-					"cost": {"input": 2.5, "output": 10, "cache_read": 1.25}
-				},
-				"o1": {
-					"id": "o1",
-					"name": "o1",
-					"description": "Reasoning model",
-					"family": "o-series",
-					"reasoning": true,
-					"reasoning_options": [{"type": "effort", "values": ["low", "medium", "high"]}],
-					"tool_call": true,
-					"temperature": false,
-					"open_weights": false,
-					"limit": {"context": 200000, "output": 100000},
-					"cost": {"input": 15, "output": 60, "cache_read": 7.5}
-				}
-			}
+		"gpt-4o": {
+			"id": "gpt-4o",
+			"name": "GPT-4o",
+			"description": "Omni GPT",
+			"family": "gpt",
+			"reasoning": false,
+			"tool_call": true,
+			"structured_output": true,
+			"temperature": true,
+			"open_weights": false,
+			"limit": {"context": 128000, "input": 128000, "output": 16384},
+			"cost": {"input": 2.5, "output": 10, "cache_read": 1.25}
+		},
+		"o1": {
+			"id": "o1",
+			"name": "o1",
+			"description": "Reasoning model",
+			"family": "o-series",
+			"reasoning": true,
+			"reasoning_options": [{"type": "effort", "values": ["low", "medium", "high"]}],
+			"tool_call": true,
+			"temperature": false,
+			"open_weights": false,
+			"limit": {"context": 200000, "output": 100000},
+			"cost": {"input": 15, "output": 60, "cache_read": 7.5}
 		}
 	}`
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -101,17 +95,17 @@ func TestFetchPricesFrom(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(prices) != 4 {
-		t.Fatalf("prices = %+v, want 4 entries (2 models x 2 key formats)", prices)
+	if len(prices) != 2 {
+		t.Fatalf("prices = %+v, want 2 flat model entries", prices)
 	}
-	cfg, ok := prices["openai/gpt-4o"]
+	cfg, ok := prices["gpt-4o"]
 	if !ok || cfg.MaxInputTokens != 128000 {
 		t.Fatalf("gpt-4o cfg = %+v", cfg)
 	}
 	if cfg.InputCostPerToken != 2.5/1_000_000 {
 		t.Fatalf("gpt-4o input cost = %v, want %v", cfg.InputCostPerToken, 2.5/1_000_000)
 	}
-	o1, ok := prices["openai/o1"]
+	o1, ok := prices["o1"]
 	if !ok {
 		t.Fatal("o1 missing")
 	}
@@ -133,7 +127,7 @@ func TestFetchPricesHonorsEnvOverride(t *testing.T) {
 			http.NotFound(w, r)
 			return
 		}
-		_, _ = w.Write([]byte(`{"openai":{"id":"openai","models":{"m1":{"id":"m1","limit":{"context":42}}}}}`))
+		_, _ = w.Write([]byte(`{"m1":{"id":"m1","limit":{"context":42}}}`))
 	}))
 	defer srv.Close()
 
@@ -155,6 +149,83 @@ func TestFetchPricesFromBadJSON(t *testing.T) {
 
 	if _, err := fetchPricesFrom(context.Background(), srv.URL); err == nil {
 		t.Fatal("want error for malformed json")
+	}
+}
+
+func TestFlatCatalogEnrichesAcrossProviders(t *testing.T) {
+	mgr, _, store := newTestManagerWithCache(t)
+	prices := map[string]ModelConfig{
+		"gpt-4o": {MaxInputTokens: 128000, MaxOutputTokens: 16384, Family: "gpt", InputCostPerToken: 2.5 / 1_000_000},
+	}
+	data, err := json.Marshal(prices)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Set(PricesCacheKey, data); err != nil {
+		t.Fatal(err)
+	}
+	RegisterProvider("flat-prov-a", func(config.LLMConfig) (Provider, error) {
+		return &declaredModelsProvider{models: []Model{{ID: "gpt-4o"}}}, nil
+	})
+	RegisterProvider("flat-prov-b", func(config.LLMConfig) (Provider, error) {
+		return &declaredModelsProvider{models: []Model{{ID: "gpt-4o"}}}, nil
+	})
+	mgr.Sync(context.Background(), []config.LLMConfig{
+		{Provider: "flat-prov-a"},
+		{Provider: "flat-prov-b"},
+	})
+	for _, name := range []string{"flat-prov-a", "flat-prov-b"} {
+		models, err := mgr.Models(name)
+		if err != nil {
+			t.Fatalf("%s models: %v", name, err)
+		}
+		if len(models) != 1 || models[0].Config == nil || models[0].Config.MaxInputTokens != 128000 {
+			t.Fatalf("%s models = %+v, want flat catalog metadata", name, models)
+		}
+		if models[0].Config.InputCostPerToken != 2.5/1_000_000 {
+			t.Fatalf("%s cost = %v", name, models[0].Config.InputCostPerToken)
+		}
+	}
+	cfg, err := mgr.ModelConfigFor("any-provider", "gpt-4o")
+	if err != nil {
+		t.Fatalf("ModelConfigFor: %v", err)
+	}
+	if cfg.MaxInputTokens != 128000 {
+		t.Fatalf("cfg = %+v", cfg)
+	}
+}
+
+func TestDeclaredModelUsesAndOverridesFlatCatalog(t *testing.T) {
+	mgr, _, store := newTestManagerWithCache(t)
+	prices := map[string]ModelConfig{
+		"gpt-4o": {MaxInputTokens: 128000, MaxOutputTokens: 16384, Family: "gpt", InputCostPerToken: 2.5 / 1_000_000},
+	}
+	data, _ := json.Marshal(prices)
+	if err := store.Set(PricesCacheKey, data); err != nil {
+		t.Fatal(err)
+	}
+	RegisterProvider("flat-declared", func(config.LLMConfig) (Provider, error) {
+		return &declaredModelsProvider{err: errors.New("no models endpoint")}, nil
+	})
+	mgr.Sync(context.Background(), []config.LLMConfig{{
+		Provider: "flat-declared",
+		Models: []config.Model{
+			{ID: "gpt-4o", Name: "Custom GPT-4o"},
+			{ID: "gpt-4o-mini", Name: "Mini", Config: &config.ModelConfig{MaxInputTokens: 4096}},
+		},
+	}})
+	models, err := mgr.Models("flat-declared")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(models) != 2 {
+		t.Fatalf("models = %+v, want 2", models)
+	}
+	if models[0].Name != "Custom GPT-4o" || models[0].Config == nil || models[0].Config.MaxInputTokens != 128000 {
+		t.Fatalf("declared model without config should keep flat catalog metadata: %+v", models[0])
+	}
+	if models[1].Config == nil || models[1].Config.MaxInputTokens != 4096 {
+		t.Fatalf("declared model config should override catalog metadata: %+v", models[1])
 	}
 }
 

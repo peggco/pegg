@@ -92,7 +92,7 @@ PEGG_E2E_LLM_URL="$(tr -d '\r\n' < "$URL_FILE")"
 export PEGG_TEST_BINARY="$REPO_ROOT/bin/pegg"
 export PEGG_E2E_FIXTURE_BIN="$REPO_ROOT/bin/pegg-e2e-fixture"
 export PEGG_E2E_LLM_URL
-export PEGG_MODELS_DATA_URL="$PEGG_E2E_LLM_URL/models.json"
+export PEGG_MODELS_DATA_URL="$PEGG_E2E_LLM_URL/models-v2.json"
 echo "Mock LLM listening at $PEGG_E2E_LLM_URL"
 
 STEP_NAMES=()

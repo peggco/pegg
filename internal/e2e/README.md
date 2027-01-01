@@ -68,7 +68,7 @@ GET    /health                  -> 200 {"ok":true}
 GET    /v1/models               -> scenario models plus decision models
 POST   /v1/chat/completions     -> OpenAI Chat Completions, streaming (SSE) and JSON
 POST   /decisions               -> decision.Response for noul/choice/score questions
-GET    /models.json             -> empty metadata map for offline pricing fetches
+GET    /models-v2.json          -> empty metadata map for offline pricing fetches
 GET    /__requests              -> recorded request log
 DELETE /__requests              -> clear the request log
 ```

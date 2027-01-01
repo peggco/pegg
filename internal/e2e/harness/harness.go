@@ -273,7 +273,7 @@ func (w *Workspace) Env(extra ...string) []string {
 	env["HOME"] = w.Home
 	env["USERPROFILE"] = w.Home
 	env["PEGG_SCHEDULER"] = "0"
-	env["PEGG_MODELS_DATA_URL"] = strings.TrimRight(w.URL, "/") + "/models.json"
+	env["PEGG_MODELS_DATA_URL"] = strings.TrimRight(w.URL, "/") + "/models-v2.json"
 	for _, kv := range extra {
 		if i := strings.IndexByte(kv, '='); i > 0 {
 			env[kv[:i]] = kv[i+1:]

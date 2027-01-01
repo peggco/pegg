@@ -140,7 +140,7 @@ func (s *serverState) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if path == "/models.json" && r.Method == http.MethodGet {
+	if (path == "/models.json" || path == "/models-v2.json") && r.Method == http.MethodGet {
 		writeJSON(w, http.StatusOK, map[string]any{})
 		return
 	}

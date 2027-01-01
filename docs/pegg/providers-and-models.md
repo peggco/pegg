@@ -365,9 +365,12 @@ The same resolution logic backs the HTTP `/api/run` endpoint and the ACP server.
 
 ## Model metadata
 
-Model lists are enriched with metadata fetched and cached under the `models_cache` key. Set
-`PEGG_MODELS_DATA_URL` to use a different metadata source (for example a local mirror or a
-test fixture). For each model this includes:
+Model lists are enriched with metadata fetched from
+`https://cdn.pegg.dev/models-v2.json`, cached under the `models_cache_v2` key. The
+catalog is a flat map keyed by model ID (provider-independent): each entry keeps the
+model's fields such as pricing, context limits, capabilities, and canonical model ID.
+Set `PEGG_MODELS_DATA_URL` to use a different metadata source (for example a local
+mirror or a test fixture). For each model this includes:
 
 | Field | Used for |
 |---|---|
